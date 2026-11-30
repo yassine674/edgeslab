@@ -2,6 +2,8 @@ package main
 
 // trouver le PC EdgesLab sur le réseau local, sans connaître son adresse : l'agent envoie
 // "EDGESLAB?" en diffusion UDP (port 8484) et chaque PC EdgesLab répond avec son adresse.
+// Cette réponse n'est qu'une indication : n'importe qui pourrait l'imiter, c'est pourquoi
+// l'agent vérifie ensuite l'empreinte du PC en TLS avant de lui envoyer quoi que ce soit.
 // Sert à l'installation (pas d'adresse à taper) et quand l'appareil change de réseau
 // (l'agent retrouve le PC tout seul). La diffusion ne traverse pas un routeur ni un
 // téléphone qui partage sa connexion : dans ce cas, on donne l'adresse à la main.
@@ -16,9 +18,10 @@ import (
 const PortDecouverte = 8484
 
 type PCTrouve struct {
-	URL     string `json:"url"`
-	Nom     string `json:"nom"`
-	Version string `json:"version"`
+	URL       string `json:"url"`
+	Empreinte string `json:"empreinte"` // version courte, pour information : la vraie vérification est faite en TLS
+	Nom       string `json:"nom"`
+	Version   string `json:"version"`
 }
 
 func adressesDiffusion() []net.IP {
@@ -49,8 +52,14 @@ func adressesDiffusion() []net.IP {
 	return r
 }
 
+// memePC : la nouvelle adresse mène-t-elle au PC dont on a retenu l'empreinte ?
+func memePC(url, empreinte string) bool {
+	e, err := LireEmpreinte(url)
+	return err == nil && empreinte != "" && e == empreinte
+}
+
 func pontDocker(url string) bool {
-	u := strings.TrimPrefix(url, "http://")
+	u := strings.TrimPrefix(strings.TrimPrefix(url, "https://"), "http://")
 	if i := strings.IndexByte(u, ':'); i >= 0 {
 		u = u[:i]
 	}

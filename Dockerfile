@@ -35,7 +35,7 @@ COPY --from=web /web/dist /opt/web
 COPY --from=agent /agent/dist /opt/agents
 COPY agent/install.sh /opt/agents/install.sh
 ENV EDGESLAB_DONNEES=/donnees EDGESLAB_WEB=/opt/web EDGESLAB_AGENTS=/opt/agents \
-    EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_PORT=8484
+    EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_PORT=8484 EDGESLAB_PORT_AGENTS=8485
 VOLUME /donnees
-EXPOSE 8484
+EXPOSE 8484 8485
 CMD ["edgeslab"]

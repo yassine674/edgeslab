@@ -14,9 +14,10 @@
 # entier avant d'exécuter la moindre commande.
 set -euo pipefail
 
-VERSION_SCRIPT="0.1.0"
+VERSION_SCRIPT="0.2.0"
 DEPOT="${EDGESLAB_DEPOT:-yassine674/edgeslab}"
-PC_DEFAUT=""   # rempli par le PC quand le script est servi par EdgesLab
+PC_DEFAUT=""          # rempli par le PC quand le script est servi par EdgesLab
+EMPREINTE_DEFAUT=""   # empreinte du certificat du PC, remplie de la même façon
 BIN_DIR="$HOME/.local/bin"
 AGENT="$BIN_DIR/edgeslab-agent"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/edgeslab"
@@ -24,10 +25,12 @@ DONNEES="$HOME/.local/share/edgeslab"
 SERVICE="edgeslab-agent"
 
 PC="${EDGESLAB_PC:-$PC_DEFAUT}"
+EMPREINTE="${EDGESLAB_EMPREINTE:-$EMPREINTE_DEFAUT}"
 JETON=""
 ACTION=""
 OUI=false
 DEPUIS_PC=false
+PC_OPTION=false
 
 # --- apparence ------------------------------------------------------------------------------
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
@@ -184,11 +187,15 @@ confirmer() {
 }
 
 carte_code() {
-  local code="$1" ligne1="$2" ligne2="$3"
+  # $1 valeur mise en avant, $2 et $3 explications, $4 titre de la carte
+  local code="$1" ligne1="$2" ligne2="$3" titre_carte="${4:-}"
+  [ -n "$titre_carte" ] || titre_carte="Code d'appairage"
+  local gauche=$(( (40 - ${#code}) / 2 )); [ $gauche -lt 0 ] && gauche=0
+  local droite=$(( 40 - ${#code} - gauche )); [ $droite -lt 0 ] && droite=0
   printf '\n  %s╭──────────────────────────────────────────╮%s\n' "$D" "$R"
-  printf '  %s│%s  %sCode d'"'"'appairage%s                         %s│%s\n' "$D" "$R" "$D" "$R" "$D" "$R"
+  printf '  %s│%s  %s%-40s%s%s│%s\n' "$D" "$R" "$D" "$titre_carte" "$R" "$D" "$R"
   printf '  %s│%s                                          %s│%s\n' "$D" "$R" "$D" "$R"
-  printf '  %s│%s              %s%s%s%s                   %s│%s\n' "$D" "$R" "$G" "$BLEU" "$code" "$R" "$D" "$R"
+  printf '  %s│%s  %*s%s%s%s%s%*s%s│%s\n' "$D" "$R" "$gauche" "" "$G" "$BLEU" "$code" "$R" "$droite" "" "$D" "$R"
   printf '  %s│%s                                          %s│%s\n' "$D" "$R" "$D" "$R"
   printf '  %s│%s  %-40s%s│%s\n' "$D" "$R" "$ligne1" "$D" "$R"
   printf '  %s│%s  %s%-40s%s%s│%s\n' "$D" "$R" "$D" "$ligne2" "$R" "$D" "$R"
@@ -348,20 +355,30 @@ service_supprimer() {
 }
 
 # --- le programme ----------------------------------------------------------------------------
+# options de curl pour parler au PC : TLS, en n'acceptant que le certificat dont on connaît
+# l'empreinte (-k car il n'est signé par aucune autorité ; --pinnedpubkey fait la vraie vérification)
+options_pc() {
+  OPTS_PC=()
+  case "$PC" in https://*) OPTS_PC=(-k --pinnedpubkey "$EMPREINTE") ;; esac
+}
+
 recuperer_agent() {
   mkdir -p "$BIN_DIR"
   local tmp="$BIN_DIR/.edgeslab-agent.nouveau"
   local depuis_pc_ok=false
-  if [ -n "$PC" ] && { $DEPUIS_PC || [ -n "$PC_DEFAUT" ]; }; then
-    if telecharger "$PC/api/agent/binaire/$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis le PC"; then
+  options_pc
+  if [ -n "$PC" ] && [ -n "$EMPREINTE" ] && { $DEPUIS_PC || [ -n "$PC_DEFAUT" ]; }; then
+    if telecharger "$PC/api/agent/binaire/$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis le PC" ${OPTS_PC[@]+"${OPTS_PC[@]}"}; then
       depuis_pc_ok=true
     fi
   fi
   if ! $depuis_pc_ok; then
     if ! telecharger "https://github.com/$DEPOT/releases/latest/download/edgeslab-agent-$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis GitHub"; then
-      [ -n "$PC" ] || choisir_pc
-      telecharger "$PC/api/agent/binaire/$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis le PC" \
-        || echouer "Agent introuvable" "ni sur GitHub (pas d'Internet ?) ni sur le PC $PC"
+      # sans Internet, seule la commande copiée depuis EdgesLab permet de vérifier le PC
+      [ -n "$PC" ] && [ -n "$EMPREINTE" ] \
+        || echouer "GitHub injoignable (pas d'Internet ?)" "utilisez la commande affichée dans EdgesLab, Appareils > Ajouter : elle installe depuis le PC"
+      telecharger "$PC/api/agent/binaire/$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis le PC" ${OPTS_PC[@]+"${OPTS_PC[@]}"} \
+        || echouer "Agent introuvable" "ni sur GitHub ni sur le PC $PC"
     fi
   fi
   chmod +x "$tmp"
@@ -370,7 +387,44 @@ recuperer_agent() {
   ok "Agent installé" "$AGENT · $(octets_lisibles "$(wc -c <"$AGENT" | tr -d ' ')") · version $("$AGENT" version)"
 }
 
-pc_joignable() { curl -fsS --max-time 5 "$1/api/etat" >/dev/null 2>&1; }
+pc_joignable() { options_pc; curl -fsS --max-time 5 ${OPTS_PC[@]+"${OPTS_PC[@]}"} "$1/api/agent/sante" >/dev/null 2>&1; }
+
+# normalise l'adresse tapée : https, port des appareils 8485 par défaut
+normaliser_pc() {
+  local a="${1%/}"
+  a="${a#https://}"; a="${a#http://}"
+  case "$a" in *:8484) a="${a%:8484}:8485" ;; *:[0-9]*) ;; *) a="$a:8485" ;; esac
+  printf 'https://%s' "$a"
+}
+
+# vérifie l'identité du PC : on lit l'empreinte de son certificat et, si on ne la connaît pas
+# encore, on la fait comparer avec celle affichée dans EdgesLab (comme la première connexion SSH)
+verifier_empreinte() {
+  if ! attendre "Lecture de l'empreinte du PC" "$AGENT" empreinte "$PC"; then
+    attention "Le PC ne répond pas" "$PC"
+    return 1
+  fi
+  local e courte
+  e="$(printf '%s' "$SORTIE" | cut -f1)"; courte="$(printf '%s' "$SORTIE" | cut -f2)"
+  if [ -n "$EMPREINTE" ] && [ "$e" = "$EMPREINTE" ]; then
+    ok "PC reconnu" "empreinte $courte"
+    return 0
+  fi
+  [ -n "$EMPREINTE" ] && attention "L'empreinte du PC a changé" "nouveau PC, ou quelqu'un se fait passer pour lui"
+  carte_code "$courte" "Comparez avec celle affichée dans" "EdgesLab, Appareils > Ajouter" "Empreinte du PC"
+  # jamais acceptée d'office (même avec --oui) : c'est la seule protection contre un faux PC
+  $INTERACTIF || echouer "Empreinte non confirmée" "relancez dans un terminal, ou utilisez la commande affichée dans EdgesLab"
+  local oui_avant=$OUI; OUI=false
+  if confirmer "Est-ce exactement la même empreinte ?" n; then
+    OUI=$oui_avant
+    EMPREINTE="$e"
+    ok "PC vérifié"
+    return 0
+  fi
+  OUI=$oui_avant
+  erreur "Empreinte refusée" "rien n'a été envoyé à ce serveur"
+  return 1
+}
 
 choisir_pc() {
   local trouves=""
@@ -399,17 +453,19 @@ choisir_pc() {
   while [ -z "$PC" ]; do
     demander "Adresse du PC (affichée dans EdgesLab, Appareils > Ajouter) :" "${PC_DEFAUT:-}"
     PC="$REPONSE"
-    $INTERACTIF || [ -n "$PC" ] || echouer "Adresse du PC inconnue" "relancez avec --pc http://<adresse>:8484"
+    $INTERACTIF || [ -n "$PC" ] || echouer "Adresse du PC inconnue" "relancez avec --pc <adresse du PC>"
   done
-  case "$PC" in http://*|https://*) ;; *) PC="http://$PC" ;; esac
-  case "$PC" in *:[0-9]*) ;; *) PC="$PC:8484" ;; esac
-  PC="${PC%/}"
+  PC="$(normaliser_pc "$PC")"
+  if ! verifier_empreinte; then
+    if $INTERACTIF && confirmer "Essayer une autre adresse ?" o; then PC=""; choisir_pc; return; fi
+    echouer "PC non vérifié" "$PC"
+  fi
   if attendre "Vérification de la liaison avec le PC" pc_joignable "$PC"; then
     ok "PC joignable" "$PC"
   else
     attention "Le PC ne répond pas" "$PC"
     printf '    %sVérifiez qu'"'"'EdgesLab tourne sur le PC et que les deux appareils sont sur le même réseau.%s\n' "$D" "$R"
-    if confirmer "Essayer une autre adresse ?" o; then PC=""; choisir_pc; fi
+    if $INTERACTIF && confirmer "Essayer une autre adresse ?" o; then PC=""; choisir_pc; fi
   fi
 }
 
@@ -450,9 +506,17 @@ action_installer() {
   titre "Installation"
   info "Appareil" "$MODELE · $OS-$ARCH · ${RAM:-RAM inconnue}"
   recuperer_agent
-  [ -n "$PC" ] && [ -z "$PC_DEFAUT" ] && ! pc_joignable "$PC" && PC=""
-  if [ -z "$PC" ]; then choisir_pc; else ok "PC" "$PC"; fi
-  local code; code="$("$AGENT" configurer "$PC" "$JETON")"
+  if [ -n "$PC" ] && [ -n "$PC_DEFAUT" ] && [ "$PC" = "$PC_DEFAUT" ] && [ -n "$EMPREINTE" ]; then
+    # commande copiée depuis EdgesLab : adresse et empreinte viennent du PC lui-même
+    ok "PC" "$PC · empreinte $("$AGENT" empreinte "$PC" 2>/dev/null | cut -f2 || true)"
+  else
+    if [ -n "$PC" ]; then
+      PC="$(normaliser_pc "$PC")"
+      verifier_empreinte || PC=""
+    fi
+    [ -n "$PC" ] || choisir_pc
+  fi
+  local code; code="$("$AGENT" configurer "$PC" "$EMPREINTE" "$JETON")"
   ok "Configuration enregistrée" "$CONFIG_DIR/agent.json"
   service_installer
   if [ -n "$JETON" ]; then
@@ -465,7 +529,7 @@ action_installer() {
 
 fin_installation() {
   printf '\n  %sC'"'"'est prêt.%s Rien d'"'"'autre ne tourne sur cet appareil que l'"'"'agent (environ 10 Mo de RAM).\n' "$G" "$R"
-  printf '  %sPour revenir à ce menu :%s  curl -fsSL https://raw.githubusercontent.com/%s/main/agent/install.sh | bash\n\n' "$D" "$R" "$DEPOT"
+  printf '  %sPour revenir à ce menu :%s  curl -fsSL https://github.com/%s/releases/latest/download/install.sh | bash\n\n' "$D" "$R" "$DEPOT"
 }
 
 action_changer_pc() {
@@ -473,9 +537,15 @@ action_changer_pc() {
   installe || echouer "L'agent n'est pas installé" "choisissez d'abord « Installer »"
   local ancien; ancien="$(champ "$(etat_json)" pc)"
   [ -n "$ancien" ] && info "Adresse actuelle" "$ancien"
-  PC=""
-  choisir_pc
-  "$AGENT" configurer "$PC" >/dev/null
+  [ -n "$EMPREINTE" ] || EMPREINTE="$(champ "$(etat_json)" empreinte)"
+  if $PC_OPTION; then
+    PC="$(normaliser_pc "$PC")"
+    verifier_empreinte || echouer "PC non vérifié" "$PC"
+  else
+    PC=""
+    choisir_pc
+  fi
+  "$AGENT" configurer "$PC" "$EMPREINTE" >/dev/null
   ok "Nouvelle adresse enregistrée" "$PC"
   service_redemarrer || attention "Redémarrage impossible" "relancez « Redémarrer » dans le menu"
   ok "Agent redémarré"
@@ -487,6 +557,7 @@ action_mettre_a_jour() {
   installe || echouer "L'agent n'est pas installé" "choisissez d'abord « Installer »"
   local avant; avant="$("$AGENT" version 2>/dev/null || echo "?")"
   [ -n "$PC" ] || PC="$(champ "$(etat_json)" pc)"
+  [ -n "$EMPREINTE" ] || EMPREINTE="$(champ "$(etat_json)" empreinte)"
   recuperer_agent
   service_redemarrer || attention "Redémarrage impossible" "relancez « Redémarrer » dans le menu"
   ok "Agent à jour" "$avant → $("$AGENT" version)"
@@ -557,7 +628,8 @@ Actions
   --desinstaller       retirer l'agent
 
 Options
-  --pc URL             adresse du PC, ex. http://192.168.1.10:8484
+  --pc ADRESSE         adresse du PC, ex. 192.168.1.10 (port 8485, https)
+  --empreinte E        empreinte du certificat du PC (sha256//...), sinon elle est demandée
   --jeton JETON        jeton d'installation donné par EdgesLab (approbation automatique)
   --depuis-pc          télécharger l'agent depuis le PC plutôt que GitHub (sans Internet)
   --oui                répondre oui aux questions
@@ -573,7 +645,8 @@ main() {
       --etat) ACTION=etat ;;
       --redemarrer) ACTION=redemarrer ;;
       --desinstaller) ACTION=desinstaller ;;
-      --pc) [ $# -ge 2 ] || echouer "--pc demande une adresse"; PC="$2"; shift ;;
+      --pc) [ $# -ge 2 ] || echouer "--pc demande une adresse"; PC="$2"; PC_OPTION=true; shift ;;
+      --empreinte) [ $# -ge 2 ] || echouer "--empreinte demande une valeur"; EMPREINTE="$2"; shift ;;
       --jeton) [ $# -ge 2 ] || echouer "--jeton demande une valeur"; JETON="$2"; shift ;;
       --depuis-pc) DEPUIS_PC=true ;;
       --oui|-y) OUI=true ;;

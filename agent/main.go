@@ -7,7 +7,8 @@
 //
 //	edgeslab-agent            lance l'agent (service)
 //	edgeslab-agent code       affiche le code d'appairage à comparer avec celui du PC
-//	edgeslab-agent configurer <url du PC> [jeton]
+//	edgeslab-agent configurer <url du PC> [empreinte] [jeton]
+//	edgeslab-agent empreinte <url du PC>   lit l'empreinte du certificat du PC
 package main
 
 import (
@@ -24,10 +25,11 @@ import (
 	"time"
 )
 
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 type Config struct {
 	PC                string `json:"pc"`
+	Empreinte         string `json:"empreinte,omitempty"` // empreinte du certificat du PC (sha256//...)
 	ID                string `json:"id"`
 	Cle               string `json:"cle"`
 	Nom               string `json:"nom,omitempty"`
@@ -98,7 +100,7 @@ func cheminEtat(c *Config) string {
 }
 
 func EcrireEtat(c *Config, connecte bool, statut string) {
-	donnees, _ := json.Marshal(map[string]any{"connecte": connecte, "statut": statut, "pc": c.PC, "code": c.Code(),
+	donnees, _ := json.Marshal(map[string]any{"connecte": connecte, "statut": statut, "pc": c.PC, "empreinte": c.Empreinte, "code": c.Code(),
 		"version": Version, "t": time.Now().Unix()})
 	_ = os.MkdirAll(c.Dossier, 0o755)
 	_ = os.WriteFile(cheminEtat(c), donnees, 0o644)
@@ -128,11 +130,16 @@ func main() {
 			return
 		case "configurer":
 			if len(os.Args) < 3 {
-				log.Fatal("usage : edgeslab-agent configurer <url du PC> [jeton]")
+				log.Fatal("usage : edgeslab-agent configurer <url du PC> [empreinte] [jeton]")
 			}
 			c.PC = strings.TrimRight(os.Args[2], "/")
-			if len(os.Args) > 3 {
-				c.JetonInstallation = os.Args[3]
+			for _, arg := range os.Args[3:] {
+				switch {
+				case strings.HasPrefix(arg, prefixeEmpreinte):
+					c.Empreinte = arg
+				case arg != "":
+					c.JetonInstallation = arg
+				}
 			}
 			if err := c.enregistrer(); err != nil {
 				log.Fatal(err)
@@ -144,6 +151,18 @@ func main() {
 			for _, p := range ChercherPC(2 * time.Second) {
 				fmt.Printf("%s\t%s\t%s\n", p.URL, p.Nom, p.Version)
 			}
+			return
+		case "empreinte":
+			// empreinte complète puis version courte, séparées par une tabulation
+			if len(os.Args) < 3 {
+				log.Fatal("usage : edgeslab-agent empreinte <url du PC>")
+			}
+			e, err := LireEmpreinte(os.Args[2])
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			fmt.Printf("%s\t%s\n", e, EmpreinteCourte(e))
 			return
 		case "etat":
 			donnees, err := os.ReadFile(cheminEtat(c))
@@ -161,7 +180,7 @@ func main() {
 		}
 	}
 	if c.PC == "" {
-		log.Fatal("adresse du PC inconnue : lancez « edgeslab-agent configurer http://<PC>:8484 »")
+		log.Fatal("adresse du PC inconnue : relancez le script d'installation")
 	}
 	if err := os.MkdirAll(filepath.Join(c.Dossier, "modeles"), 0o755); err != nil {
 		log.Fatal(err)

@@ -16,6 +16,7 @@ from . import estimation as E
 from . import optimisation as O
 from .appareils import Concentrateur, ErreurAppareil
 from .catalogue import CATEGORIES, Catalogue, ErreurCatalogue
+from .securite import certificat, empreinte_courte
 from .essais import TESTS, Essais
 from .evenements import Diffuseur
 from .execution import Execution
@@ -24,7 +25,9 @@ from .stockage import Stockage
 from .taches import Taches
 
 DONNEES = Path(os.environ.get("EDGESLAB_DONNEES", Path.cwd() / "donnees"))
-PORT = int(os.environ.get("EDGESLAB_PORT", "8484"))
+PORT = int(os.environ.get("EDGESLAB_PORT", "8484"))            # interface web, seulement sur le PC
+# port des appareils : chiffré (TLS), ne sert que les adresses /api/agent/... (voir securite.py)
+PORT_AGENTS = int(os.environ.get("EDGESLAB_PORT_AGENTS", "8485"))
 # port UDP fixe où les agents cherchent le PC (indépendant du port de l'application)
 PORT_DECOUVERTE = int(os.environ.get("EDGESLAB_PORT_DECOUVERTE", "8484"))
 OUTILS = os.environ.get("EDGESLAB_OUTILS_LLAMA")
@@ -49,6 +52,15 @@ def adresse_locale():
         s.close()
 
 
+def empreinte_pc():
+    """Empreinte du certificat du PC, que chaque appareil retient (sha256//...)."""
+    return certificat(DONNEES)[2]
+
+
+def url_agents(ip=None):
+    return f"https://{ip or adresse_locale()}:{PORT_AGENTS}"
+
+
 class Etat:
     pass
 
@@ -71,7 +83,8 @@ class Decouverte(asyncio.DatagramProtocol):
             ip = adresse_locale()
         finally:
             s.close()
-        reponse = {"url": f"http://{ip}:{PORT}", "nom": socket.gethostname(), "version": __version__}
+        reponse = {"url": url_agents(ip), "nom": socket.gethostname(), "version": __version__,
+                   "empreinte": empreinte_courte(empreinte_pc())}
         self.transport.sendto(json.dumps(reponse).encode(), adresse)
 
 
@@ -118,14 +131,14 @@ def url_pc(appareil_id=None, request=None):
     lien = etat.concentrateur.liens.get(appareil_id) if appareil_id else None
     if lien and lien.bonjour.get("url_pc"):
         return lien.bonjour["url_pc"].rstrip("/")
-    return f"http://{adresse_locale()}:{PORT}"
+    return url_agents()
 
 
 # --- général --------------------------------------------------------------------------------
 @app.get("/api/etat")
 async def api_etat():
     taches = etat.stockage.taches(limite=30)
-    return {"version": __version__, "version_llama": VERSION_LLAMA, "adresse": f"{adresse_locale()}:{PORT}",
+    return {"version": __version__, "version_llama": VERSION_LLAMA, "adresse": url_agents(),
             "appareils": etat.concentrateur.etats(),
             "taches": taches, "categories": list(CATEGORIES), "objectifs": list(O.OBJECTIFS),
             "tests": TESTS, "stock": etat.stockage.modeles()}
@@ -182,8 +195,11 @@ async def api_oublier(id_: str):
 @app.post("/api/appareils/installation")
 async def api_installation():
     jeton = etat.concentrateur.nouveau_jeton()
-    base = f"http://{adresse_locale()}:{PORT}"
-    return {"commande": f"curl -fsSL {base}/installer.sh | bash -s -- --jeton {jeton}", "jeton": jeton, "adresse": base,
+    base, e = url_agents(), empreinte_pc()
+    # -k : le certificat du PC n'est signé par personne ; --pinnedpubkey : curl vérifie que c'est
+    # bien CE PC (même empreinte), sinon il refuse avant d'échanger quoi que ce soit
+    commande = f"curl -fsSLk --pinnedpubkey '{e}' {base}/installer.sh | bash -s -- --jeton {jeton}"
+    return {"commande": commande, "jeton": jeton, "adresse": base, "empreinte": empreinte_courte(e),
             "expire_s": 1800}
 
 
@@ -291,9 +307,16 @@ async def agent_binaire(plateforme: str):
     return FileResponse(chemin, media_type="application/octet-stream")
 
 
+@app.get("/api/agent/sante")
+async def agent_sante():
+    """Réponse minimale pour vérifier qu'on joint bien le PC (rien de privé)."""
+    return {"edgeslab": True, "version": __version__}
+
+
 @app.get("/installer.sh")
 async def installeur():
-    texte = INSTALLEUR.read_text().replace('PC_DEFAUT=""', f'PC_DEFAUT="http://{adresse_locale()}:{PORT}"', 1)
+    texte = (INSTALLEUR.read_text().replace('PC_DEFAUT=""', f'PC_DEFAUT="{url_agents()}"', 1)
+             .replace('EMPREINTE_DEFAUT=""', f'EMPREINTE_DEFAUT="{empreinte_pc()}"', 1))
     return PlainTextResponse(texte, media_type="text/x-shellscript")
 
 

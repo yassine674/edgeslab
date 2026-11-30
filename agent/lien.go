@@ -104,7 +104,9 @@ func (a *Agent) Boucle() {
 		EcrireEtat(a.c, false, a.statut)
 		// l'appareil a peut-être changé de réseau : on cherche le PC par diffusion
 		if echecs%3 == 0 {
-			if trouves := ChercherPC(2 * time.Second); len(trouves) == 1 && trouves[0].URL != a.c.PC {
+			// on ne suit la nouvelle adresse que si c'est bien le même PC (même empreinte)
+			if trouves := ChercherPC(2 * time.Second); len(trouves) == 1 && trouves[0].URL != a.c.PC &&
+				memePC(trouves[0].URL, a.c.Empreinte) {
 				log.Printf("PC retrouvé sur le réseau : %s (avant : %s)", trouves[0].URL, a.c.PC)
 				a.c.PC = trouves[0].URL
 				_ = a.c.enregistrer()
@@ -123,7 +125,11 @@ func (a *Agent) Boucle() {
 func (a *Agent) session() error {
 	ctx, annuler := context.WithCancel(context.Background())
 	defer annuler()
-	conn, _, err := websocket.Dial(ctx, urlWS(a.c.PC, "/api/agent/ws"), &websocket.DialOptions{})
+	client, err := a.c.ClientPC()
+	if err != nil {
+		return err
+	}
+	conn, _, err := websocket.Dial(ctx, urlWS(a.c.PC, "/api/agent/ws"), &websocket.DialOptions{HTTPClient: client})
 	if err != nil {
 		return err
 	}
@@ -288,7 +294,11 @@ func (a *Agent) recupererFichier(ctx context.Context, req string, p map[string]a
 	}
 	r, _ := http.NewRequestWithContext(ctx, "GET", adresse, nil)
 	a.authentifier(r)
-	rep, err := http.DefaultClient.Do(r)
+	client, err := a.c.ClientPC()
+	if err != nil {
+		return nil, err
+	}
+	rep, err := client.Do(r)
 	if err != nil {
 		return nil, err
 	}
@@ -385,7 +395,11 @@ func (a *Agent) ouvrirTunnel(p map[string]any) (map[string]any, error) {
 	entetes := http.Header{}
 	entetes.Set("X-Edgeslab-Id", a.c.ID)
 	entetes.Set("X-Edgeslab-Cle", a.c.Cle)
-	ws, _, err := websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: entetes})
+	client, err := a.c.ClientPC()
+	var ws *websocket.Conn
+	if err == nil {
+		ws, _, err = websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: entetes, HTTPClient: client})
+	}
 	if err != nil {
 		vnc.Close()
 		if lance != nil {

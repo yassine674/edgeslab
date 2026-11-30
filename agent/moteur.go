@@ -75,7 +75,11 @@ func portLibre() int {
 func (a *Agent) installerMoteur(ctx context.Context, url, variante string) error {
 	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
 	a.authentifier(req)
-	rep, err := http.DefaultClient.Do(req)
+	client, err := a.c.ClientPC()
+	if err != nil {
+		return err
+	}
+	rep, err := client.Do(req)
 	if err != nil {
 		return err
 	}

@@ -149,6 +149,15 @@ function Ajouter() {
               : "Un menu s'ouvre : installer, changer l'adresse du PC, mettre à jour, état, redémarrer, désinstaller. Le script trouve ce PC tout seul sur le réseau local ; s'il n'y arrive pas (appareil derrière un téléphone ou un autre appareil), tapez cette adresse :"}{" "}
             <span className="mono">{inst?.adresse ?? "…"}</span>
           </p>
+          <div className="cadre" style={{ padding: "10px 14px", display: "flex", gap: 16, alignItems: "baseline", flexWrap: "wrap" }}>
+            <span className="faible">{langueEn() ? "PC fingerprint" : "Empreinte du PC"}</span>
+            <span className="mono" style={{ fontSize: 17, letterSpacing: "0.04em" }}>{inst?.empreinte ?? "…"}</span>
+          </div>
+          <p className="faible">
+            {langueEn()
+              ? "The script shows the fingerprint of the PC it reached. Accept only if it is exactly this one: otherwise another machine is pretending to be this PC, and nothing is sent to it."
+              : "Le script affiche l'empreinte du PC qu'il a joint. N'acceptez que si c'est exactement celle-ci : sinon, une autre machine se fait passer pour ce PC, et rien ne lui est envoyé."}
+          </p>
           <p className="tres-faible petit">
             {langueEn()
               ? "Without a token, the device shows up on the left with a pairing code to approve."
