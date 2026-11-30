@@ -1,9 +1,11 @@
+import { ChartSpline, FlaskConical } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useEtat } from "../api";
-import { Barre, MarqueAppareil, Squelette } from "../components/commun";
+import { Barre, Squelette } from "../components/commun";
+import { MiniEcran } from "../components/Fluent";
 import { Barres, Courbe, Nuage, type Serie } from "../components/graphiques";
 import { langueActuelle, nomTest, t, useLangue } from "../i18n";
-import { duree, entier, identite, lien, naviguer, nombre, nomModele, octets, compact } from "../outils";
+import { duree, entier, identite, lien, nombre, nomModele, octets, compact } from "../outils";
 
 export function Tableau() {
   useLangue();
@@ -41,11 +43,12 @@ export function Tableau() {
 
 function Vide() {
   return (
-    <div className="vide">
-      <h3>{t("Aucun résultat pour l'instant")}</h3>
-      <p>{t("Lancez un test sur un appareil : les résultats s'affichent ici et se comparent entre appareils.")}</p>
-      <a className="btn" href="/tests" onClick={(e) => lien(e, "/tests")}>
-        {t("Tests")}
+    <div className="cadre" style={{ padding: "28px", display: "grid", gap: 12, justifyItems: "start", maxWidth: 620 }}>
+      <ChartSpline size={28} strokeWidth={1.6} style={{ color: "var(--accent)" }} />
+      <h3 style={{ fontSize: 18 }}>{t("Aucun résultat pour l'instant")}</h3>
+      <p className="faible">{t("Lancez un test sur un appareil : les résultats s'affichent ici et se comparent entre appareils.")}</p>
+      <a className="btn principal" href="/tests" onClick={(e) => lien(e, "/tests")}>
+        <FlaskConical size={15} /> {t("Tests")}
       </a>
     </div>
   );
@@ -68,44 +71,46 @@ function Simple({ d, nomA }: { d: any; nomA: (id: string) => string }) {
         <h2>{t("Meilleur résultat par appareil")}</h2>
         <span className="aide">{langueActuelle() === "fr" ? "Le score combine la vitesse d'écriture et la réactivité (premier mot)." : "The score combines writing speed and responsiveness (first token)."}</span>
       </div>
-      <div className="cadre">
-        <table className="donnees">
-          <thead>
-            <tr>
-              <th>{t("Appareil")}</th>
-              <th>{t("Modèle")}</th>
-              <th className="d">{t("Score")}</th>
-              <th className="d">{t("Écriture")}</th>
-              <th className="d">{t("Lecture")}</th>
-              <th className="d">{t("Premier mot")}</th>
-              <th className="d">{t("Mémoire mesurée")}</th>
-              <th className="d">{t("Énergie")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {[...meilleurs.values()].map((x) => {
-              const a = appareils[x.appareil];
-              const r = x.resultat;
-              return (
-                <tr key={x.id} className="cliquable" onClick={() => naviguer(`/tests/${x.id}`)}>
-                  <td>
-                    <span style={{ display: "inline-flex", gap: 8, alignItems: "center" }}>
-                      {a && <MarqueAppareil a={a} petite />}
-                      {nomA(x.appareil)}
-                    </span>
-                  </td>
-                  <td>{nomModele(x.modele)}</td>
-                  <td className="num d gras">{r.score ?? "–"}</td>
-                  <td className="num d">{nombre(r.ecriture_tokens_s, 1)} <span className="tres-faible">tok/s</span></td>
-                  <td className="num d">{nombre(r.prefill_tokens_s, 0)} <span className="tres-faible">tok/s</span></td>
-                  <td className="num d">{duree(r.ttft_s)}</td>
-                  <td className="num d">{octets(r.memoire_octets ?? r.ram_max_octets)}</td>
-                  <td className="num d">{r.joules_par_token ? `${nombre(r.joules_par_token, 2)} J/tok` : "–"}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="cartes-score">
+        {[...meilleurs.values()].map((x) => {
+          const a = appareils[x.appareil];
+          const r = x.resultat;
+          return (
+            <a key={x.id} className="carte-score" href={`/tests/${x.id}`} onClick={(e) => lien(e, `/tests/${x.id}`)}>
+              <span className="carte-score-tete">
+                {a ? <MiniEcran a={a} /> : <span />}
+                <span style={{ minWidth: 0 }}>
+                  <span className="carte-modele-nom" style={{ display: "block" }}>{nomA(x.appareil)}</span>
+                  <span className="tres-faible petit">{nomModele(x.modele)}</span>
+                </span>
+                <span className="carte-score-note num">
+                  {r.score ?? "–"}
+                  <span>/100</span>
+                </span>
+              </span>
+              <span className="carte-score-chiffres num">
+                <span>
+                  <b>{nombre(r.ecriture_tokens_s, 1)}</b> tok/s<i>{t("Écriture")}</i>
+                </span>
+                <span>
+                  <b>{nombre(r.prefill_tokens_s, 0)}</b> tok/s<i>{t("Lecture")}</i>
+                </span>
+                <span>
+                  <b>{duree(r.ttft_s)}</b>
+                  <i>{t("Premier mot")}</i>
+                </span>
+                <span>
+                  <b>{octets(r.memoire_octets ?? r.ram_max_octets)}</b>
+                  <i>{t("Mémoire mesurée")}</i>
+                </span>
+                <span>
+                  <b>{r.joules_par_token ? nombre(r.joules_par_token, 2) : "–"}</b> {r.joules_par_token ? "J/tok" : ""}
+                  <i>{t("Énergie")}</i>
+                </span>
+              </span>
+            </a>
+          );
+        })}
       </div>
 
       <div className="section">

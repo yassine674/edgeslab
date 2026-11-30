@@ -3,7 +3,7 @@
 services:
   edgeslab:
     build: .
-    image: edgeslab:0.2.2
+    image: edgeslab:0.2.3
     container_name: edgeslab
     restart: unless-stopped
     # réseau de l'hôte : le PC appelle les appareils par SSH et les trouve par mDNS.

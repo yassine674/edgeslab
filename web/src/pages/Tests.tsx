@@ -1,7 +1,8 @@
-import { ArrowLeft, Play, Square } from "lucide-react";
+import { BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskConical, Layers, MemoryStick, Play, ScrollText, Square, Timer, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, suivreTache, toast, useEtat, type Tache } from "../api";
 import { Barre, MarqueAppareil } from "../components/commun";
+import { Groupe, Rangee } from "../components/Fluent";
 import { Barres, Courbe } from "../components/graphiques";
 import { langueActuelle, nomTest, questionTest, t, useLangue } from "../i18n";
 import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, useRoute } from "../outils";
@@ -41,32 +42,47 @@ function Lanceur() {
     }
   }
 
+  const ic = { size: 20, strokeWidth: 1.6 };
+  const ICONES: Record<string, React.ReactNode> = {
+    rapide: <Zap {...ic} />,
+    general: <ClipboardList {...ic} />,
+    contexte_long: <ScrollText {...ic} />,
+    limite_memoire: <MemoryStick {...ic} />,
+    chauffe: <Flame {...ic} />,
+    gpu: <Cpu {...ic} />,
+    demarrage: <Timer {...ic} />,
+    energie: <BatteryCharging {...ic} />,
+    quantification: <Layers {...ic} />,
+  };
+  const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
+
   const ligneTest = (type: string) => {
     const def = definitions[type] ?? {};
     const impossible = def.accel && a?.acceleration === "cpu";
     return (
-      <div key={type} className="ligne" style={{ gridTemplateColumns: "minmax(0, 1fr) 150px auto" }}>
-        <div>
-          <div className="gras" style={{ fontWeight: 560 }}>{nomTest(type)}</div>
-          <div className="faible petit">{questionTest(type)}</div>
-          {type === "chauffe" && (
-            <label className="tres-faible petit" style={{ display: "inline-flex", gap: 8, alignItems: "center", marginTop: 6 }}>
-              {langueActuelle() === "fr" ? "Durée" : "Duration"}
-              <select className="champ" style={{ height: 28, width: 100 }} value={dureeChauffe} onChange={(e) => setDureeChauffe(+e.target.value)}>
+      <Rangee
+        key={type}
+        icone={ICONES[type] ?? <FlaskConical {...ic} />}
+        titre={nomTest(type)}
+        description={questionTest(type)}
+        droite={
+          <>
+            {type === "chauffe" && (
+              <select className="champ" style={{ width: 96 }} value={dureeChauffe} onChange={(e) => setDureeChauffe(+e.target.value)} aria-label={fr("Durée", "Duration")}>
                 {[120, 300, 600, 1200].map((s) => (
                   <option key={s} value={s}>
                     {s / 60} min
                   </option>
                 ))}
               </select>
-            </label>
-          )}
-        </div>
-        <span className="num tres-faible petit">{impossible ? t("Pas de GPU sur cet appareil") : type === "chauffe" ? `${dureeChauffe / 60} min` : def.duree}</span>
-        <button className="btn petit" disabled={!appareil || !modele || !a?.en_ligne || impossible} onClick={() => lancer(type)} title={impossible ? (langueActuelle() === "fr" ? "Pas de GPU utilisable" : "No usable GPU") : undefined}>
-          <Play size={12} /> {t("Lancer")}
-        </button>
-      </div>
+            )}
+            <span className="num tres-faible petit">{impossible ? t("Pas de GPU sur cet appareil") : type === "chauffe" ? "" : def.duree}</span>
+            <button className="btn" disabled={!appareil || !modele || !a?.en_ligne || impossible} onClick={() => lancer(type)}>
+              <Play size={13} /> {t("Lancer")}
+            </button>
+          </>
+        }
+      />
     );
   };
 
@@ -74,86 +90,81 @@ function Lanceur() {
     <>
       <Barre titre={t("Tests")} />
       <div className="page">
-        <div className="contenu large grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) 400px" }}>
+        <div className="contenu large grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) 380px" }}>
           <div>
-            <div className="grille-page" style={{ ["--cols" as any]: "1fr 1fr", ["--gap" as any]: "12px" }}>
-              <label style={{ display: "grid", gap: 6 }}>
-                <span className="tres-faible petit">{t("Appareil")}</span>
-                <select className="champ" value={appareil} onChange={(e) => setAppareil(e.target.value)}>
-                  <option value="" disabled>
-                    {t("Choisissez un appareil")}
-                  </option>
-                  {approuves.map((x) => (
-                    <option key={x.id} value={x.id}>
-                      {x.nom} · {x.fiche.nom_carte}
-                      {x.en_ligne ? "" : ` (${t("Hors ligne").toLowerCase()})`}
+            <Groupe titre={fr("Sur quoi", "What to test")}>
+              <Rangee
+                icone={<Cpu {...ic} />}
+                titre={t("Appareil")}
+                description={a ? `${a.fiche.nom_carte} · ${a.en_ligne ? t("En ligne") : t("Hors ligne")}` : t("Choisissez un appareil")}
+                droite={
+                  <select className="champ" value={appareil} onChange={(e) => setAppareil(e.target.value)} style={{ width: 240 }}>
+                    <option value="" disabled>
+                      {t("Choisissez un appareil")}
                     </option>
-                  ))}
-                </select>
-              </label>
-              <label style={{ display: "grid", gap: 6 }}>
-                <span className="tres-faible petit">{t("Modèle")} · {t("Stock du PC")}</span>
-                <select className="champ" value={modele} onChange={(e) => setModele(e.target.value)}>
-                  <option value="" disabled>
-                    {t("Choisissez un modèle")}
-                  </option>
-                  {stock.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {nomModele(m.id)} · {octets(m.taille_octets)}
+                    {approuves.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.nom}
+                        {x.en_ligne ? "" : ` (${t("Hors ligne").toLowerCase()})`}
+                      </option>
+                    ))}
+                  </select>
+                }
+              />
+              <Rangee
+                icone={<Boxes {...ic} />}
+                titre={t("Modèle")}
+                description={t("Stock du PC")}
+                droite={
+                  <select className="champ" value={modele} onChange={(e) => setModele(e.target.value)} style={{ width: 240 }}>
+                    <option value="" disabled>
+                      {t("Choisissez un modèle")}
                     </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+                    {stock.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {nomModele(m.id)} · {octets(m.taille_octets)}
+                      </option>
+                    ))}
+                  </select>
+                }
+              />
+            </Groupe>
             {stock.length === 0 && (
-              <div className="vide" style={{ marginTop: 16 }}>
-                <p>{t("Aucun modèle dans le stock du PC.")}</p>
-                <a className="btn" href="/modeles" onClick={(e) => lien(e, "/modeles")}>
+              <div className="info-bloc" style={{ marginTop: 12 }}>
+                {t("Aucun modèle dans le stock du PC.")}{" "}
+                <a href="/modeles" onClick={(e) => lien(e, "/modeles")}>
                   {t("Modèles")}
                 </a>
               </div>
             )}
             <p className="tres-faible petit" style={{ marginTop: 10 }}>
-              {langueActuelle() === "fr"
-                ? "Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, cache du prompt désactivé. Réglages : la proposition équilibrée d'EdgesLab pour l'appareil."
-                : "Same conditions for all: temperature 0, fixed seed, fixed answer length, prompt cache disabled. Settings: EdgesLab's balanced proposal for the device."}
+              {fr(
+                "Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, cache du prompt désactivé. Réglages : la proposition équilibrée d'EdgesLab pour l'appareil.",
+                "Same conditions for all: temperature 0, fixed seed, fixed answer length, prompt cache disabled. Settings: EdgesLab's balanced proposal for the device.",
+              )}
             </p>
-            <div className="section">
-              <div className="section-tete">
-                <h2>{t("Tests de base")}</h2>
-              </div>
-              <div className="cadre liste">{BASE.map(ligneTest)}</div>
-            </div>
-            <div className="section">
-              <div className="section-tete">
-                <h2>{t("Tests ciblés")}</h2>
-                <span className="aide">{langueActuelle() === "fr" ? "Une question précise chacun." : "One precise question each."}</span>
-              </div>
-              <div className="cadre liste">{CIBLES.map(ligneTest)}</div>
-            </div>
+            <Groupe titre={t("Tests de base")}>{BASE.map(ligneTest)}</Groupe>
+            <Groupe titre={`${t("Tests ciblés")} · ${fr("une question précise chacun", "one precise question each")}`}>{CIBLES.map(ligneTest)}</Groupe>
           </div>
           <aside>
-            <div className="section-tete">
-              <h2>{t("Historique")}</h2>
-            </div>
-            <div className="cadre liste">
-              {tests.length === 0 && <p className="tres-faible petit" style={{ padding: 16 }}>{t("Aucune tâche pour l'instant.")}</p>}
+            <Groupe titre={t("Historique")}>
+              {tests.length === 0 && <p className="tres-faible petit">{t("Aucune tâche pour l'instant.")}</p>}
               {tests.slice(0, 30).map((x) => (
-                <a key={x.id} className="ligne" href={`/tests/${x.id}`} onClick={(e) => lien(e, `/tests/${x.id}`)} style={{ gridTemplateColumns: "24px 1fr auto", padding: "10px 14px" }}>
+                <a key={x.id} className="rangee cliquable" href={`/tests/${x.id}`} onClick={(e) => lien(e, `/tests/${x.id}`)} style={{ minHeight: 56, gridTemplateColumns: "24px minmax(0, 1fr) auto" }}>
                   {x.appareil && appareils[x.appareil] ? <MarqueAppareil a={appareils[x.appareil]} petite /> : <span />}
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: 13.5 }}>
+                  <span className="rangee-texte">
+                    <span className="rangee-titre">
                       {nomTest(x.sous_type ?? "")}
                       {x.resultat?.score != null && <span className="num tres-faible"> · {x.resultat.score}/100</span>}
-                    </div>
-                    <div className="tres-faible petit" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                    </span>
+                    <span className="rangee-desc" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                       {nomModele(x.modele)} · {depuis(x.cree)}
-                    </div>
-                  </div>
+                    </span>
+                  </span>
                   <EtatTache x={x} />
                 </a>
               ))}
-            </div>
+            </Groupe>
           </aside>
         </div>
       </div>
@@ -191,9 +202,12 @@ function DetailTest({ id }: { id: string }) {
     <>
       <Barre
         fil={
-          <a href="/tests" className="btn fantome petit" onClick={(e) => lien(e, "/tests")}>
-            <ArrowLeft size={14} /> {t("Tests")}
-          </a>
+          <>
+            <a href="/tests" onClick={(e) => lien(e, "/tests")}>
+              {t("Tests")}
+            </a>
+            <ChevronRight size={22} strokeWidth={2} className="tres-faible" />
+          </>
         }
         titre={nomTest(type)}
         actions={

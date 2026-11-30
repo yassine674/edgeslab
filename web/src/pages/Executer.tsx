@@ -1,7 +1,8 @@
-import { FlaskConical, MessageSquare, RotateCcw, Sparkles } from "lucide-react";
+import { Boxes, Cpu, Database, FlaskConical, Gauge, Layers, Lightbulb, ListOrdered, MemoryStick, MessageSquare, RotateCcw, Rows3, Ruler, Scale, Sparkles, Terminal, Workflow, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, toast, useEtat } from "../api";
-import { Barre, MarqueAppareil, Squelette, Verdict } from "../components/commun";
+import { Barre, Squelette, Verdict } from "../components/commun";
+import { Depliable, Groupe, MiniEcran, Rangee } from "../components/Fluent";
 import { BarreMemoire } from "../components/graphiques";
 import { langueActuelle, raison, t, useLangue } from "../i18n";
 import { entier, lien, naviguer, nombre, octets, useRoute } from "../outils";
@@ -127,226 +128,239 @@ export function Executer() {
   const version = p?.version;
   const commande = p ? `llama-server -m ${p.format}.gguf -c ${p.contexte} -ctk ${p.type_k} -ctv ${p.type_v} -ub ${p.micro_lot} -t ${reglages!.threads} -ngl ${reglages!.couches_gpu} -fa ${reglages!.flash ? "on" : "auto"}` : "";
 
+  const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
+  const ic = { size: 20, strokeWidth: 1.6 };
+
   return (
     <>
       <Barre titre={t("Exécuter")} />
       <div className="page">
-        <div className="contenu large">
-          <div className="grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) minmax(0, 1fr) auto", ["--gap" as any]: "12px", alignItems: "end" }}>
-            <label style={{ display: "grid", gap: 6 }}>
-              <span className="tres-faible petit">{t("Modèle")}</span>
-              <select className="champ" value={depot} onChange={(e) => choisir("depot", e.target.value)}>
-                <option value="" disabled>
-                  {t("Choisissez un modèle")}
-                </option>
-                {depots.map(([d, n]) => (
-                  <option key={d} value={d}>
-                    {n} — {d.split("/")[0]}
+        <div className="contenu">
+          <Groupe>
+            <Rangee
+              icone={<Boxes {...ic} />}
+              titre={t("Modèle")}
+              description={fr("Un modèle du stock du PC ou de la sélection pour les edges", "A model from the PC stock or the edge selection")}
+              droite={
+                <select className="champ" value={depot} onChange={(e) => choisir("depot", e.target.value)} style={{ width: 280 }}>
+                  <option value="" disabled>
+                    {t("Choisissez un modèle")}
                   </option>
-                ))}
-              </select>
-            </label>
-            <label style={{ display: "grid", gap: 6 }}>
-              <span className="tres-faible petit">{t("Appareil")}</span>
-              <select className="champ" value={appareilId} onChange={(e) => choisir("appareil", e.target.value)}>
-                <option value="" disabled>
-                  {t("Choisissez un appareil")}
-                </option>
-                {approuves.map((x) => (
-                  <option key={x.id} value={x.id} disabled={!x.en_ligne && false}>
-                    {x.nom} · {x.fiche.nom_carte}
-                    {x.en_ligne ? "" : ` (${t("Hors ligne").toLowerCase()})`}
+                  {depots.map(([d, n]) => (
+                    <option key={d} value={d}>
+                      {n} — {d.split("/")[0]}
+                    </option>
+                  ))}
+                </select>
+              }
+            />
+            <Rangee
+              icone={<Cpu {...ic} />}
+              titre={t("Appareil")}
+              description={fr("L'edge qui fera tourner le modèle", "The edge that will run the model")}
+              droite={
+                <select className="champ" value={appareilId} onChange={(e) => choisir("appareil", e.target.value)} style={{ width: 280 }}>
+                  <option value="" disabled>
+                    {t("Choisissez un appareil")}
                   </option>
-                ))}
-              </select>
-            </label>
-            <label style={{ display: "grid", gap: 6 }}>
-              <span className="tres-faible petit">{t("Contexte")}</span>
-              <select className="champ" value={manuel.contexte ?? contexte} onChange={(e) => (setContexte(+e.target.value), setManuel({ ...manuel, contexte: undefined }))} style={{ width: 130 }}>
-                {CONTEXTES.map((c) => (
-                  <option key={c} value={c}>
-                    {entier(c)} tokens
-                  </option>
-                ))}
-              </select>
-            </label>
-          </div>
+                  {approuves.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.nom} · {x.fiche.nom_carte}
+                      {x.en_ligne ? "" : ` (${t("Hors ligne").toLowerCase()})`}
+                    </option>
+                  ))}
+                </select>
+              }
+            />
+            <Rangee
+              icone={<Ruler {...ic} />}
+              titre={t("Contexte")}
+              description={fr("Combien de tokens le modèle garde en mémoire (prompt, historique et réponse)", "How many tokens the model keeps in memory (prompt, history and answer)")}
+              droite={
+                <select className="champ" value={manuel.contexte ?? contexte} onChange={(e) => (setContexte(+e.target.value), setManuel({ ...manuel, contexte: undefined }))} style={{ width: 150 }}>
+                  {CONTEXTES.map((c) => (
+                    <option key={c} value={c}>
+                      {entier(c)} tokens
+                    </option>
+                  ))}
+                </select>
+              }
+            />
+          </Groupe>
 
           {(!depot || !appareilId) && (
-            <div className="vide" style={{ marginTop: 28 }}>
-              <h3>{t("Proposition d'EdgesLab")}</h3>
-              <p>
-                {langueActuelle() === "fr"
-                  ? "Choisissez un modèle et un appareil : EdgesLab lit le matériel et la mémoire libre de l'appareil, puis propose la meilleure combinaison de réglages pour votre objectif. Vous pouvez tout modifier."
-                  : "Choose a model and a device: EdgesLab reads the device's hardware and free memory, then proposes the best combination of settings for your goal. You can change everything."}
-              </p>
-              <a className="btn" href="/modeles" onClick={(e) => lien(e, "/modeles")}>
-                {t("Modèles")}
-              </a>
+            <div className="info-bloc" style={{ marginTop: 20, display: "flex", gap: 10, alignItems: "flex-start" }}>
+              <Lightbulb size={16} style={{ flex: "none", marginTop: 2, color: "var(--accent)" }} />
+              <span>
+                {fr(
+                  "Choisissez un modèle et un appareil : EdgesLab lit le matériel et la mémoire libre de l'appareil, puis propose la meilleure combinaison de réglages pour votre objectif. Vous pouvez tout modifier.",
+                  "Choose a model and a device: EdgesLab reads the device's hardware and free memory, then proposes the best combination of settings for your goal. You can change everything.",
+                )}
+              </span>
             </div>
           )}
 
           {depot && appareilId && (
-            <div className="grille-page" style={{ ["--cols" as any]: "minmax(0, 1.35fr) minmax(300px, 1fr)", ["--gap" as any]: "24px", marginTop: 24 }}>
-              <section className="cadre">
-                <div className="cadre-tete">
-                  <Sparkles size={15} />
-                  {t("Proposition d'EdgesLab")}
+            <>
+              <section className="proposition">
+                <div className="proposition-tete">
+                  <Sparkles size={18} style={{ color: "var(--accent)" }} />
+                  <h2>{t("Proposition d'EdgesLab")}</h2>
                   {modifie && <span className="etiquette accent">{t("Modifié")}</span>}
+                  <span className="segmente" role="group" aria-label={t("Objectif")} style={{ marginLeft: "auto" }}>
+                    {OBJECTIFS.map((o) => (
+                      <button key={o.cle} aria-pressed={objectif === o.cle} onClick={() => setObjectif(o.cle)}>
+                        {t(o.nom)}
+                      </button>
+                    ))}
+                  </span>
                 </div>
-                <div className="cadre-corps" style={{ display: "grid", gap: 20 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                    <span className="tres-faible petit">{t("Objectif")}</span>
-                    <span className="segmente" role="group" aria-label={t("Objectif")}>
-                      {OBJECTIFS.map((o) => (
-                        <button key={o.cle} aria-pressed={objectif === o.cle} onClick={() => setObjectif(o.cle)}>
-                          {t(o.nom)}
-                        </button>
-                      ))}
-                    </span>
-                  </div>
-                  {erreur && <div className="erreur-bloc">{erreur}</div>}
-                  {!res && !erreur && <Squelette h={120} />}
-                  {res && a && (
-                    <>
-                      <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
-                        <MarqueAppareil a={a} petite />
-                        <span className="gras">{a.nom}</span>
-                        <span className="tres-faible petit">
+                {erreur && <div className="erreur-bloc">{erreur}</div>}
+                {!res && !erreur && <Squelette h={120} />}
+                {res && a && (
+                  <>
+                    <div className="proposition-appareil">
+                      <MiniEcran a={a} />
+                      <div style={{ minWidth: 0 }}>
+                        <div className="gras" style={{ fontSize: 15 }}>{a.nom}</div>
+                        <div className="tres-faible petit">
                           {a.fiche.nom_carte} · {a.acceleration === "cpu" ? "CPU" : a.acceleration.toUpperCase()} · {t("Libre")} <span className="num">{octets(res.budget.disponible)}</span>
-                        </span>
-                        <span style={{ marginLeft: "auto", opacity: charge ? 0.5 : 1, transition: "opacity .2s" }}>{p ? <Verdict v={p.verdict} /> : <Verdict v="trop_gros" />}</span>
+                        </div>
                       </div>
-                      <BarreMemoire estimation={p?.estimation ?? null} totale={res.budget.totale} disponible={res.budget.disponible} utilisable={res.budget.utilisable} taille="epaisse" />
-
-                      {p && (
-                        <div className="trois-chiffres" style={{ display: "grid", gap: 1, background: "var(--hairline)", borderRadius: 10, overflow: "hidden", border: "1px solid var(--hairline)" }}>
-                          {[
-                            [t("Mémoire estimée"), `≈ ${octets(p.estimation.total)}`, `${t("Libre")} ${octets(Math.max(0, res.budget.utilisable - p.estimation.total))}`],
-                            [t("Vitesse estimée"), p.vitesse_estimee ? `≈ ${nombre(p.vitesse_estimee, 1)}` : "–", p.vitesse_estimee ? `tokens/s · ${t("Écriture").toLowerCase()}` : langueActuelle() === "fr" ? "à mesurer" : "to measure"],
-                            [t("Perte de qualité"), p.perte_ppl != null ? `+${nombre(p.perte_ppl, 3)}` : "–", p.source_perte === "mesuree" ? t("Qualité mesurée sur le PC") : "ppl, réf. llama.cpp"],
-                          ].map(([titre, v, sous]) => (
-                            <div key={titre} style={{ background: "var(--card)", padding: "12px 14px" }}>
-                              <div className="tres-faible petit">{titre}</div>
-                              <div className="num" style={{ fontSize: 20, fontWeight: 560, marginTop: 2 }}>{v}</div>
-                              <div className="tres-faible petit">{sous}</div>
-                            </div>
-                          ))}
+                      <span style={{ marginLeft: "auto", opacity: charge ? 0.5 : 1, transition: "opacity .2s" }}>{p ? <Verdict v={p.verdict} /> : <Verdict v="trop_gros" />}</span>
+                    </div>
+                    <BarreMemoire estimation={p?.estimation ?? null} totale={res.budget.totale} disponible={res.budget.disponible} utilisable={res.budget.utilisable} taille="epaisse" />
+                    {p && (
+                      <div className="proposition-chiffres">
+                        <div className="chiffre">
+                          <MemoryStick {...ic} />
+                          <span className="chiffre-val num">≈ {octets(p.estimation.total)}</span>
+                          <span className="chiffre-nom">
+                            {t("Mémoire estimée")} · {t("Libre")} {octets(Math.max(0, res.budget.utilisable - p.estimation.total))}
+                          </span>
                         </div>
-                      )}
-
-                      {p && reglages && (
-                        <div>
-                          <div style={{ display: "flex", alignItems: "center", marginBottom: 10 }}>
-                            <h3 style={{ fontSize: 13.5 }}>{t("Réglages")}</h3>
-                            {modifie && (
-                              <button className="btn fantome petit" style={{ marginLeft: "auto" }} onClick={() => setManuel({})}>
-                                <RotateCcw size={13} /> {t("Revenir à la proposition")}
-                              </button>
-                            )}
+                        <div className="chiffre">
+                          <Gauge {...ic} />
+                          <span className="chiffre-val num">{p.vitesse_estimee ? `≈ ${nombre(p.vitesse_estimee, 1)} tok/s` : "–"}</span>
+                          <span className="chiffre-nom">{p.vitesse_estimee ? t("Vitesse estimée") : fr("vitesse à mesurer", "speed to measure")}</span>
+                        </div>
+                        <div className="chiffre">
+                          <Scale {...ic} />
+                          <span className="chiffre-val num">{p.perte_ppl != null ? `+${nombre(p.perte_ppl, 3)}` : "–"}</span>
+                          <span className="chiffre-nom">{t("Perte de qualité")} · {p.source_perte === "mesuree" ? t("Qualité mesurée sur le PC") : fr("ppl, réf. llama.cpp", "ppl, llama.cpp ref.")}</span>
+                        </div>
+                      </div>
+                    )}
+                    {p && (
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
+                        {prep ? (
+                          <div style={{ display: "grid", gap: 6, minWidth: 260 }}>
+                            <span className="petit faible">
+                              {prep.type === "quantification" ? t("Fabriquer") : t("Télécharger sur le PC")} · <span className="num">{Math.round(prep.progression * 100)} %</span>
+                            </span>
+                            <span className="progres">
+                              <span style={{ width: `${Math.max(3, prep.progression * 100)}%` }} />
+                            </span>
                           </div>
-                          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 12 }}>
-                            <Reglage titre={t("Quantification")} modifie={!!manuel.format}>
-                              <select className="champ" value={p.format} onChange={(e) => setManuel({ ...manuel, format: e.target.value })}>
-                                {res.options.map((o: any) => (
-                                  <option key={o.format} value={o.format}>
-                                    {o.format} · {octets(o.taille_octets)}
-                                    {o.source === "fabriquer" ? " *" : ""}
-                                    {o.verdict === "trop_gros" ? ` (${t("Trop gros").toLowerCase()})` : ""}
-                                  </option>
-                                ))}
-                              </select>
-                            </Reglage>
-                            <Reglage titre={t("Contexte")} modifie={!!manuel.contexte}>
-                              <select className="champ" value={p.contexte} onChange={(e) => setManuel({ ...manuel, contexte: +e.target.value })}>
-                                {[...new Set([...CONTEXTES, p.contexte])].sort((x, y) => x - y).map((c) => (
-                                  <option key={c} value={c}>
-                                    {entier(c)}
-                                  </option>
-                                ))}
-                              </select>
-                            </Reglage>
-                            <Reglage titre={t("Cache KV")} modifie={!!manuel.type_kv}>
-                              <select className="champ" value={p.type_k} onChange={(e) => setManuel({ ...manuel, type_kv: e.target.value })}>
-                                <option value="f16">f16</option>
-                                <option value="q8_0">q8_0</option>
-                                <option value="q4_0">q4_0</option>
-                              </select>
-                            </Reglage>
-                            <Reglage titre={t("Micro-lot")} modifie={!!manuel.micro_lot}>
-                              <select className="champ" value={p.micro_lot} onChange={(e) => setManuel({ ...manuel, micro_lot: +e.target.value })}>
-                                {[512, 256, 128].map((u) => (
-                                  <option key={u} value={u}>
-                                    {u}
-                                  </option>
-                                ))}
-                              </select>
-                            </Reglage>
-                            <Reglage titre={t("Threads")} modifie={manuel.threads != null}>
-                              <input className="champ num" type="number" min={1} max={64} value={reglages.threads} onChange={(e) => setManuel({ ...manuel, threads: Math.max(1, +e.target.value) })} />
-                            </Reglage>
-                            <Reglage titre={t("Couches sur le GPU")} modifie={manuel.couches_gpu != null}>
-                              <input
-                                className="champ num"
-                                type="number"
-                                min={0}
-                                max={999}
-                                disabled={a.acceleration === "cpu"}
-                                value={reglages.couches_gpu}
-                                onChange={(e) => setManuel({ ...manuel, couches_gpu: Math.max(0, +e.target.value) })}
-                              />
-                            </Reglage>
-                          </div>
-                        </div>
-                      )}
-
-                      {p && (
-                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", borderTop: "1px solid var(--hairline)", paddingTop: 16 }}>
-                          {prep ? (
-                            <div style={{ display: "grid", gap: 6, minWidth: 260 }}>
-                              <span className="petit faible">
-                                {prep.type === "quantification" ? t("Fabriquer") : t("Télécharger sur le PC")} · <span className="num">{Math.round(prep.progression * 100)} %</span>
-                              </span>
-                              <span className="progres">
-                                <span style={{ width: `${Math.max(3, prep.progression * 100)}%` }} />
-                              </span>
-                            </div>
-                          ) : (
-                            <button className="btn principal" onClick={demarrer} disabled={p.verdict === "trop_gros" || !a.en_ligne}>
-                              <MessageSquare size={14} />
-                              {dansStock
-                                ? t("Lancer la discussion")
-                                : version?.source === "fabriquer"
-                                  ? `${t("Fabriquer")} ${p.format} · ${t("Lancer la discussion").toLowerCase()}`
-                                  : `${t("Télécharger puis lancer")} · ${octets(version?.taille_octets)}`}
-                            </button>
-                          )}
-                          {dansStock && (
-                            <a className="btn" href={`/tests?appareil=${appareilId}&modele=${encodeURIComponent(idModele)}`} onClick={(e) => lien(e, `/tests?appareil=${appareilId}&modele=${encodeURIComponent(idModele)}`)}>
-                              <FlaskConical size={14} /> {t("Lancer un test")}
-                            </a>
-                          )}
-                          {!a.en_ligne && <span className="petit tres-faible">{t("Hors ligne")}</span>}
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+                        ) : (
+                          <button className="btn principal" onClick={demarrer} disabled={p.verdict === "trop_gros" || !a.en_ligne}>
+                            <MessageSquare size={15} />
+                            {dansStock
+                              ? t("Lancer la discussion")
+                              : version?.source === "fabriquer"
+                                ? `${t("Fabriquer")} ${p.format} · ${t("Lancer la discussion").toLowerCase()}`
+                                : `${t("Télécharger puis lancer")} · ${octets(version?.taille_octets)}`}
+                          </button>
+                        )}
+                        {dansStock && (
+                          <a className="btn" href={`/tests?appareil=${appareilId}&modele=${encodeURIComponent(idModele)}`} onClick={(e) => lien(e, `/tests?appareil=${appareilId}&modele=${encodeURIComponent(idModele)}`)}>
+                            <FlaskConical size={15} /> {t("Lancer un test")}
+                          </a>
+                        )}
+                        {modifie && (
+                          <button className="btn fantome" onClick={() => setManuel({})}>
+                            <RotateCcw size={14} /> {t("Revenir à la proposition")}
+                          </button>
+                        )}
+                        {!a.en_ligne && <span className="petit tres-faible">{t("Hors ligne")}</span>}
+                      </div>
+                    )}
+                  </>
+                )}
               </section>
 
-              <aside style={{ display: "grid", gap: 20 }}>
-                <section className="cadre">
-                  <div className="cadre-tete">{t("Pourquoi ces réglages")}</div>
-                  <ul style={{ margin: 0, padding: "14px 18px 14px 32px", display: "grid", gap: 9, fontSize: 13.5, color: "var(--ink-2)" }}>
+              {p && reglages && res && a && (
+                <Groupe titre={t("Réglages")}>
+                  <Reglage icone={<Layers {...ic} />} titre={t("Quantification")} desc={fr("Précision des poids : moins de bits, moins de mémoire, un peu moins de qualité", "Weight precision: fewer bits, less memory, slightly lower quality")} modifie={!!manuel.format}>
+                    <select className="champ" value={p.format} onChange={(e) => setManuel({ ...manuel, format: e.target.value })} style={{ width: 230 }}>
+                      {res.options.map((o: any) => (
+                        <option key={o.format} value={o.format}>
+                          {o.format} · {octets(o.taille_octets)}
+                          {o.source === "fabriquer" ? " *" : ""}
+                          {o.verdict === "trop_gros" ? ` (${t("Trop gros").toLowerCase()})` : ""}
+                        </option>
+                      ))}
+                    </select>
+                  </Reglage>
+                  <Reglage icone={<Ruler {...ic} />} titre={t("Contexte")} desc={fr("Taille de la fenêtre de tokens réservée", "Size of the reserved token window")} modifie={!!manuel.contexte}>
+                    <select className="champ" value={p.contexte} onChange={(e) => setManuel({ ...manuel, contexte: +e.target.value })} style={{ width: 150 }}>
+                      {[...new Set([...CONTEXTES, p.contexte])].sort((x, y) => x - y).map((c) => (
+                        <option key={c} value={c}>
+                          {entier(c)}
+                        </option>
+                      ))}
+                    </select>
+                  </Reglage>
+                  <Reglage icone={<Database {...ic} />} titre={t("Cache KV")} desc={fr("Mémoire de la conversation : q8_0 la divise par deux", "Conversation memory: q8_0 halves it")} modifie={!!manuel.type_kv}>
+                    <select className="champ" value={p.type_k} onChange={(e) => setManuel({ ...manuel, type_kv: e.target.value })} style={{ width: 150 }}>
+                      <option value="f16">f16</option>
+                      <option value="q8_0">q8_0</option>
+                      <option value="q4_0">q4_0</option>
+                    </select>
+                  </Reglage>
+                  <Reglage icone={<Rows3 {...ic} />} titre={t("Micro-lot")} desc={fr("Tokens traités d'un coup à la lecture du prompt", "Tokens processed at once when reading the prompt")} modifie={!!manuel.micro_lot}>
+                    <select className="champ" value={p.micro_lot} onChange={(e) => setManuel({ ...manuel, micro_lot: +e.target.value })} style={{ width: 150 }}>
+                      {[512, 256, 128].map((u) => (
+                        <option key={u} value={u}>
+                          {u}
+                        </option>
+                      ))}
+                    </select>
+                  </Reglage>
+                  <Reglage icone={<Workflow {...ic} />} titre={t("Threads")} desc={fr("Un par cœur physique : plus va souvent moins vite", "One per physical core: more is often slower")} modifie={manuel.threads != null}>
+                    <input className="champ num" type="number" min={1} max={64} value={reglages.threads} onChange={(e) => setManuel({ ...manuel, threads: Math.max(1, +e.target.value) })} style={{ width: 110 }} />
+                  </Reglage>
+                  <Reglage
+                    icone={<Zap {...ic} />}
+                    titre={t("Couches sur le GPU")}
+                    desc={a.acceleration === "cpu" ? fr("Pas de GPU utilisable sur cet appareil", "No usable GPU on this device") : fr("Couches du modèle confiées à la carte graphique", "Model layers handed to the graphics chip")}
+                    modifie={manuel.couches_gpu != null}
+                  >
+                    <input
+                      className="champ num"
+                      type="number"
+                      min={0}
+                      max={999}
+                      disabled={a.acceleration === "cpu"}
+                      value={reglages.couches_gpu}
+                      onChange={(e) => setManuel({ ...manuel, couches_gpu: Math.max(0, +e.target.value) })}
+                      style={{ width: 110 }}
+                    />
+                  </Reglage>
+                </Groupe>
+              )}
+
+              <Groupe titre={fr("Détails", "Details")}>
+                <Depliable icone={<Lightbulb {...ic} />} titre={t("Pourquoi ces réglages")} description={fr("Les raisons de la proposition", "The reasons behind the proposal")} ouvert>
+                  <ul style={{ margin: 0, paddingLeft: 18, display: "grid", gap: 8, fontSize: 13.5, color: "var(--ink-2)" }}>
                     {(res?.raisons ?? []).map((r: any, i: number) => (
                       <li key={i}>{raison(r.code, r.params)}</li>
                     ))}
-                    {!res && <Squelette h={60} />}
                   </ul>
-                </section>
+                  {!res && <Squelette h={60} />}
+                </Depliable>
                 {res && (
-                  <section className="cadre">
-                    <div className="cadre-tete">{t("Toutes les versions sur cet appareil")}</div>
+                  <Depliable icone={<ListOrdered {...ic} />} titre={t("Toutes les versions sur cet appareil")} description={`${res.options.length} ${fr("versions comparées", "versions compared")}`}>
                     <table className="donnees">
                       <thead>
                         <tr>
@@ -372,18 +386,15 @@ export function Executer() {
                         ))}
                       </tbody>
                     </table>
-                  </section>
+                  </Depliable>
                 )}
                 {p && (
-                  <section className="cadre">
-                    <div className="cadre-tete">{t("Ligne de commande")}</div>
-                    <div className="cadre-corps">
-                      <div className="code-bloc">{commande}</div>
-                    </div>
-                  </section>
+                  <Depliable icone={<Terminal {...ic} />} titre={t("Ligne de commande")} description="llama-server">
+                    <div className="code-bloc">{commande}</div>
+                  </Depliable>
                 )}
-              </aside>
-            </div>
+              </Groupe>
+            </>
           )}
         </div>
       </div>
@@ -391,14 +402,19 @@ export function Executer() {
   );
 }
 
-function Reglage({ titre, modifie, children }: { titre: string; modifie: boolean; children: React.ReactNode }) {
+// un réglage : rangée avec son explication, contrôle à droite, point d'accent si modifié
+function Reglage({ icone, titre, desc, modifie, children }: { icone: React.ReactNode; titre: string; desc: string; modifie: boolean; children: React.ReactNode }) {
   return (
-    <label style={{ display: "grid", gap: 6 }}>
-      <span className="petit" style={{ color: modifie ? "var(--accent)" : "var(--ink-3)" }}>
-        {titre}
-        {modifie ? " ·" : ""}
-      </span>
-      {children}
-    </label>
+    <Rangee
+      icone={icone}
+      titre={
+        <>
+          {titre}
+          {modifie && <span className="point-modifie" title={t("Modifié")} />}
+        </>
+      }
+      description={desc}
+      droite={children}
+    />
   );
 }

@@ -168,6 +168,25 @@ async def api_abandonner(sid: str):
     return {"ok": True}
 
 
+@app.get("/api/appareils/{id_}/fond")
+async def api_fond(id_: str, rafraichir: bool = False):
+    """Miniature du fond d'écran de l'appareil (gardée sur le PC une fois lue)."""
+    import base64
+    dossier = DONNEES / "fonds"
+    fichier = dossier / f"{Path(id_).name}.jpg"
+    if (rafraichir or not fichier.exists()) and (lien := etat.concentrateur.liens.get(id_)):
+        try:
+            r = await commande_json(lien.conn, "fond", delai=30)
+            if r.get("donnees"):
+                dossier.mkdir(parents=True, exist_ok=True)
+                fichier.write_bytes(base64.b64decode(r["donnees"]))
+        except ErreurAppareil:
+            pass
+    if not fichier.exists():
+        raise HTTPException(404, "pas de fond d'écran connu")
+    return FileResponse(fichier, media_type="image/jpeg", headers={"Cache-Control": "max-age=300"})
+
+
 @app.get("/api/appareils/{id_}/voisins")
 async def api_voisins(id_: str):
     """Appareils vus par celui-ci (pour en ajouter un branché derrière lui)."""

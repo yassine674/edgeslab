@@ -1,0 +1,72 @@
+# EdgesLab : feuille de route
+
+Fichier de suivi du projet : ce qui est fait, ce qui est promis, ce qu'on ne fait pas, et les
+remarques. À relire au début de chaque session de travail et à mettre à jour à chaque étape.
+Dernière mise à jour : 2026-11-30.
+
+## Version 1 : fait
+
+- Liaison PC -> appareils par SSH (port 22 déjà présent). Aucun port ouvert sur le PC :
+  l'interface n'écoute que sur `localhost:8484`.
+- Clé SSH du PC bridée sur chaque appareil (`restrict`, `command="edgeslab-agent ssh"`,
+  `permitopen` vers l'écran local seulement). Empreinte d'hôte de chaque appareil exigée.
+- Agent sans port réseau (socket Unix), mis à jour automatiquement par le PC.
+- Ajout d'un appareil en 4 étapes (fenêtre à étapes) : adresse, empreinte + mot de passe une
+  seule fois, détection du matériel + choix du moteur, installation et essai du moteur.
+- Ajout depuis l'appareil (script GitHub `--cle-pc`), passerelle (appareil derrière un autre).
+- Moteurs : llama.cpp officiel (CPU, Vulkan, CUDA, Metal), llama.cpp déjà présent sur
+  l'appareil, et pour les Jetson à CUDA 10.2 la version b5050 compilée par kreier.
+- Diagnostic en clair quand un moteur ne démarre pas (libgomp, libcurl, CUDA, glibc...).
+- Fond d'écran de l'appareil en miniature (commande `fond`), affiché dans le mini écran.
+- Partage d'écran dans le cadre de l'appareil.
+
+## Version 1 : en cours
+
+- [x] Style plus sobre, moins collé à Windows 11 : barre latérale sans couleurs, bouton
+      principal encre (blanc / noir), réglages regroupés dans une carte, logos neutres.
+- [ ] Vérifier sur la vraie Jetson : fond d'écran lu (gsettings) et partage d'écran dans le cadre.
+- [ ] Mettre à jour DESIGN.md et PRODUCT.md après cette passe de style.
+- [ ] Mettre à jour la présentation (captures du nouveau design, fonds d'écran, partage).
+- [ ] Essai réel sur la Jetson Nano : ajout, moteur CUDA 10.2 (b5050), discussion, mesures.
+- [ ] Essai réel sur la Raspberry Pi installée par le tuteur (commande GitHub, puis ajout).
+- [ ] Répétition complète de la démonstration sur le réseau du jour de la présentation.
+
+## Promis : à faire (version 1 ou juste après)
+
+- [ ] Conteneur Docker sans droits : utilisateur non root, `cap_drop: ALL`,
+      `security_opt: no-new-privileges`, système de fichiers en lecture seule sauf `donnees/`.
+      (Promis le 2026-11-30 lors de la discussion sur la sécurité.)
+- [ ] Ne plus démarrer EdgesLab automatiquement avec le PC (`restart: "no"`), le lancer
+      depuis l'application de bureau.
+- [ ] Application de bureau (Tauri) : démarre le serveur à l'ouverture, l'arrête à la
+      fermeture. Si une tâche tourne à la fermeture : prévenir, et proposer de continuer en
+      arrière-plan (les deux options, choix de Yassine).
+- [ ] Rapport PDF des tests (prévu « plus tard » dès le début).
+
+## Version 2 (idées validées comme « plus tard »)
+
+- Répartir un gros modèle sur plusieurs appareils (llama.cpp RPC).
+- Assistant de choix de modèle selon le besoin et le matériel.
+- Diagnostic précis (mémoire pleine puis swap, bridage thermique...).
+- Parole (whisper.cpp) et images (stable-diffusion.cpp).
+- Appareils hors du réseau local (Headscale, sans compte Tailscale personnel).
+
+## Ce qu'on ne fait pas
+
+- Ouvrir quoi que ce soit sur le PC personnel : aucun port, aucune règle de pare-feu, aucun
+  partage de connexion. Le risque est porté par les appareils (le tuteur autorise à modifier
+  leur configuration).
+- Comptes utilisateurs (le tuteur : inutile pour l'instant).
+- Afficher le PC comme appareil d'exécution (l'IA tourne sur les edges).
+- Comparer plusieurs moteurs (llama.cpp seulement).
+- Tailscale dans le produit en version 1.
+- Emojis, valeurs inventées (seulement mesuré, ou estimé marqué « ≈ »).
+
+## Remarques
+
+- Avant toute commande de tag : vérifier les tags locaux et distants, et changer la version
+  dans le code (agent/main.go, agent/install.sh, serveur/edgeslab/__init__.py,
+  serveur/pyproject.toml, docker-compose.yml, README).
+- Yassine fait lui-même `git push` et les tags.
+- La Jetson du stage est sous Ubuntu 20.04 (glibc 2.31), L4T 32.6.1, CUDA 10.2, 3,9 Go de RAM.
+- Le jour de la présentation : PC, Jetson et Pi sur le même réseau local.

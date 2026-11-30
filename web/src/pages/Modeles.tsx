@@ -1,10 +1,10 @@
-import { ArrowLeft, Download, ExternalLink, Heart, Search } from "lucide-react";
+import { ChevronRight, Download, ExternalLink, Heart, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, rechargerStock, toast, useEtat, type Appareil } from "../api";
 import { Barre, MarqueAppareil, Squelette, Verdict } from "../components/commun";
-import { BarreCouple, BarreMemoire } from "../components/graphiques";
+import { BarreMemoire } from "../components/graphiques";
 import { langueActuelle, raison, t, useLangue } from "../i18n";
 import { compact, depuis, entier, lien, naviguer, nombre, octets, parametres, useRoute } from "../outils";
 
@@ -14,6 +14,19 @@ const CATS = [
   { cle: "image", nom: "Image" },
   { cle: "embeddings", nom: "Embeddings" },
 ];
+
+// monogramme du modèle (famille : Qwen, Gemma, Llama...), couleur stable par famille
+function LogoModele({ nom, grand = false }: { nom: string; grand?: boolean }) {
+  const famille = (nom.match(/[A-Za-z]+/)?.[0] ?? nom).toLowerCase();
+  let h = 0;
+  for (const c of famille) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const lettres = famille.slice(0, 2);
+  return (
+    <span className={`logo-modele${grand ? " grand" : ""}`} style={{ ["--teinte" as any]: `var(--nav-${(h % 6) + 1})` }} aria-hidden="true">
+      {lettres.charAt(0).toUpperCase() + lettres.charAt(1)}
+    </span>
+  );
+}
 
 function nomCategorie(c: string | null | undefined) {
   return c === "image" ? t("Image") : c === "embeddings" ? t("Embeddings") : t("Texte");
@@ -101,81 +114,39 @@ function Catalogue() {
               <h2>{t("Recommandés pour les edges")}</h2>
               <span className="aide">{t("Choisis pour bien tourner sur de petits appareils, tailles relevées sur Hugging Face.")}</span>
             </div>
-            <div className="cadre">
-              <table className="donnees">
-                <thead>
-                  <tr>
-                    <th>{t("Modèle")}</th>
-                    <th className="secondaire">{t("Paramètres")}</th>
-                    <th className="secondaire">{t("Contexte")}</th>
-                    <th className="secondaire">{t("Taille")}</th>
-                    {approuves.map((a) => (
-                      <th key={a.id}>
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                          <MarqueAppareil a={a} petite /> {a.nom}
-                        </span>
-                      </th>
-                    ))}
-                  </tr>
-                </thead>
-                <tbody>
-                  {selection === null &&
-                    [0, 1, 2, 3].map((i) => (
-                      <tr key={i}>
-                        <td colSpan={4 + approuves.length}>
-                          <Squelette h={18} />
-                        </td>
-                      </tr>
-                    ))}
-                  {visibles.map((s) => {
-                    const tailles = s.versions.map((v: any) => v.taille_octets);
-                    const url = `/modeles/fiche?depot=${encodeURIComponent(s.depot)}`;
-                    return (
-                      <tr key={s.depot} className="cliquable" onClick={() => naviguer(url)}>
-                        <td style={{ maxWidth: 420 }}>
-                          <a href={url} onClick={(e) => lien(e, url)} style={{ color: "var(--ink)", fontWeight: 560 }}>
-                            {s.nom}
-                          </a>
-                          <span className="etiquette" style={{ marginLeft: 8 }}>{nomCategorie(s.categorie)}</span>
-                          <div className="tres-faible petit secondaire" style={{ marginTop: 2 }}>{s.description?.[langueActuelle()]}</div>
-                        </td>
-                        <td className="num secondaire">{parametres(s.nb_param)}</td>
-                        <td className="num secondaire">{s.contexte_max ? compact(s.contexte_max) : "–"}</td>
-                        <td className="num faible secondaire" style={{ whiteSpace: "nowrap" }}>
-                          {Math.min(...tailles) === Math.max(...tailles) ? octets(tailles[0]) : `${octets(Math.min(...tailles))} – ${octets(Math.max(...tailles))}`}
-                        </td>
+            <div className="cartes-modeles">
+              {selection === null && [0, 1, 2, 3, 4, 5].map((i) => <Squelette key={i} h={150} />)}
+              {visibles.map((s) => {
+                const tailles = s.versions.map((v: any) => v.taille_octets);
+                const url = `/modeles/fiche?depot=${encodeURIComponent(s.depot)}`;
+                return (
+                  <a key={s.depot} className="carte-modele" href={url} onClick={(e) => lien(e, url)}>
+                    <LogoModele nom={s.nom} />
+                    <span className="carte-modele-texte">
+                      <span className="carte-modele-nom">{s.nom}</span>
+                      <span className="carte-modele-sous num">
+                        {nomCategorie(s.categorie)} · {parametres(s.nb_param)} · {Math.min(...tailles) === Math.max(...tailles) ? octets(tailles[0]) : `${octets(Math.min(...tailles))} – ${octets(Math.max(...tailles))}`}
+                      </span>
+                      <span className="carte-modele-desc">{s.description?.[langueActuelle()]}</span>
+                    </span>
+                    {approuves.length > 0 && (
+                      <span className="carte-modele-compat">
                         {approuves.map((a) => {
                           const c = compat[s.depot]?.[a.id];
                           return (
-                            <td key={a.id}>
-                              {c ? (
-                                <span style={{ display: "grid", gap: 6, minWidth: 120 }}>
-                                  <span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
-                                    <Verdict v={c.verdict} />
-                                    {c.format && <span className="num tres-faible petit">{c.format}{c.total ? ` · ≈ ${octets(c.total)}` : ""}</span>}
-                                  </span>
-                                  {a.mesure && c.total ? (
-                                    <BarreCouple totale={a.mesure.ram_totale} systeme={a.mesure.ram_utilisee} modele={c.total} limite={a.mesure.ram_totale} verdict={c.verdict} />
-                                  ) : null}
-                                </span>
-                              ) : (
-                                <span className="tres-faible">–</span>
-                              )}
-                            </td>
+                            <span key={a.id} className="compat-puce" title={`${a.nom} : ${c?.format ?? "–"}${c?.total ? ` · ≈ ${octets(c.total)}` : ""}`}>
+                              <MarqueAppareil a={a} petite />
+                              <span className="compat-nom">{a.nom}</span>
+                              {c ? <Verdict v={c.verdict} /> : <span className="tres-faible">–</span>}
+                            </span>
                           );
                         })}
-                      </tr>
-                    );
-                  })}
-                  {selection !== null && visibles.length === 0 && (
-                    <tr>
-                      <td colSpan={4 + approuves.length} className="tres-faible">
-                        {t("Rien à afficher.")}
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
+                      </span>
+                    )}
+                  </a>
+                );
+              })}
+              {selection !== null && visibles.length === 0 && <p className="tres-faible">{t("Rien à afficher.")}</p>}
             </div>
           </div>
 
@@ -196,36 +167,33 @@ function Catalogue() {
                 </div>
               </div>
               {erreur && <div className="erreur-bloc">{t("Recherche impossible : ")}{erreur}</div>}
-              <div className="cadre liste">
-                {resultats === null &&
-                  [0, 1, 2].map((i) => (
-                    <div key={i} className="ligne">
-                      <Squelette h={18} />
-                    </div>
-                  ))}
+              <div className="cartes-modeles">
+                {resultats === null && [0, 1, 2].map((i) => <Squelette key={i} h={110} />)}
                 {resultats?.map((r) => {
                   const url = `/modeles/fiche?depot=${encodeURIComponent(r.depot)}`;
                   return (
-                    <a key={r.depot} className="ligne" href={url} onClick={(e) => lien(e, url)} style={{ gridTemplateColumns: "minmax(0,1fr) 110px 90px 130px 90px" }}>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                          <span className="tres-faible">{r.auteur}/</span>
-                          {r.depot.split("/")[1]}
-                        </div>
-                        {r.base && <div className="tres-faible petit" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t("Modèle de base")} : {r.base}</div>}
-                      </div>
-                      <span className="etiquette" style={{ justifySelf: "start" }}>{nomCategorie(r.categorie)}</span>
-                      <span className="num faible petit" title={t("Téléchargements")}>
-                        <Download size={12} /> {compact(r.telechargements)}
+                    <a key={r.depot} className="carte-modele" href={url} onClick={(e) => lien(e, url)}>
+                      <LogoModele nom={r.depot.split("/")[1] ?? r.depot} />
+                      <span className="carte-modele-texte">
+                        <span className="carte-modele-nom">{r.depot.split("/")[1]}</span>
+                        <span className="carte-modele-sous">
+                          {r.auteur} · {nomCategorie(r.categorie)}
+                        </span>
+                        {r.base && <span className="carte-modele-desc">{t("Modèle de base")} : {r.base}</span>}
                       </span>
-                      <span className="num faible petit">
-                        <Heart size={12} /> {compact(r.likes)}
+                      <span className="carte-modele-compat num tres-faible petit" style={{ gap: 14 }}>
+                        <span title={t("Téléchargements")}>
+                          <Download size={12} /> {compact(r.telechargements)}
+                        </span>
+                        <span>
+                          <Heart size={12} /> {compact(r.likes)}
+                        </span>
+                        <span>{r.modifie ? depuis(Date.parse(r.modifie) / 1000) : ""}</span>
                       </span>
-                      <span className="tres-faible petit">{r.modifie ? depuis(Date.parse(r.modifie) / 1000) : ""}</span>
                     </a>
                   );
                 })}
-                {resultats?.length === 0 && !erreur && <p className="tres-faible" style={{ padding: 16 }}>{t("Rien à afficher.")}</p>}
+                {resultats?.length === 0 && !erreur && <p className="tres-faible">{t("Rien à afficher.")}</p>}
               </div>
             </div>
           )}
@@ -271,9 +239,12 @@ function Fiche({ depot }: { depot: string }) {
     <>
       <Barre
         fil={
-          <a href="/modeles" onClick={(e) => lien(e, "/modeles")} className="btn fantome petit">
-            <ArrowLeft size={14} /> {t("Modèles")}
-          </a>
+          <>
+            <a href="/modeles" onClick={(e) => lien(e, "/modeles")}>
+              {t("Modèles")}
+            </a>
+            <ChevronRight size={22} strokeWidth={2} className="tres-faible" />
+          </>
         }
         titre={nom}
         actions={
@@ -294,7 +265,8 @@ function Fiche({ depot }: { depot: string }) {
           )}
           {fiche && (
             <>
-              <div style={{ display: "flex", gap: 16, alignItems: "flex-end", flexWrap: "wrap" }}>
+              <div style={{ display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap" }}>
+                <LogoModele nom={nom} grand />
                 <div>
                   <h2 className="titre-page">{nom}</h2>
                   <p className="sous-titre">

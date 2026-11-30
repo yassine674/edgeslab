@@ -1,10 +1,10 @@
-import { ArrowRight, MessageSquare, Play, Plus } from "lucide-react";
+import { MessageSquare, Play } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useEtat, type Tache } from "../api";
-import { Barre, MarqueAppareil } from "../components/commun";
-import { BarreCouple } from "../components/graphiques";
+import { Barre } from "../components/commun";
+import { TuileAjouter, TuileAppareil } from "../components/Fluent";
 import { nomTest, t } from "../i18n";
-import { depuis, etatEdge, libelleEtat, lien, nombre, nomModele, octets } from "../outils";
+import { depuis, lien, nomModele } from "../outils";
 
 export function libelleTache(x: Tache): string {
   if (x.type === "test") return `${t("Tests")} · ${nomTest(x.sous_type ?? "")}`;
@@ -68,75 +68,13 @@ export function Accueil() {
             <div className="section-tete">
               <h2>{t("Vos edges")}</h2>
               <span className="aide num">{liste.filter((a) => a.en_ligne).length} / {liste.length}</span>
-              <a className="btn petit droite" href="/appareils?ajouter=1" onClick={(e) => lien(e, "/appareils?ajouter=1")}>
-                <Plus size={14} /> {t("Ajouter un appareil")}
-              </a>
             </div>
-            {liste.length === 0 ? (
-              <div className="vide">
-                <h3>{t("Aucun appareil approuvé.")}</h3>
-                <p>{t("Ajoutez un edge pour commencer : une commande à copier, et il apparaît ici.")}</p>
-                <a className="btn principal" href="/appareils?ajouter=1" onClick={(e) => lien(e, "/appareils?ajouter=1")}>
-                  <Plus size={14} /> {t("Ajouter un appareil")}
-                </a>
-              </div>
-            ) : (
-              <div className="cadre liste">
-                {liste.map((a) => {
-                  const e = etatEdge(a, taches);
-                  const m = a.mesure;
-                  const tache = a.activite?.tache ? taches[a.activite.tache] : null;
-                  return (
-                    <a
-                      key={a.id}
-                      href={`/appareils/${a.id}`}
-                      className="ligne"
-                      style={{ gridTemplateColumns: "30px minmax(140px, 1fr) minmax(160px, 1.15fr) minmax(220px, 1.25fr) 56px 16px" }}
-                      onClick={(ev) => lien(ev, `/appareils/${a.id}`)}
-                    >
-                      <MarqueAppareil a={a} />
-                      <div style={{ minWidth: 0 }}>
-                        <div className="gras" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{a.nom}</div>
-                        <div className="tres-faible petit">
-                          {a.fiche.nom_carte} · {a.acceleration === "cpu" ? "CPU" : a.acceleration.toUpperCase()}
-                          {a.liaison?.type === "passerelle" && appareils[a.liaison.via!] ? ` · ${t("via")} ${appareils[a.liaison.via!].nom}` : ""}
-                        </div>
-                      </div>
-                      <div style={{ display: "grid", gap: 6, minWidth: 0 }}>
-                        <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                          <span className={`point ${e}`} />
-                          <span className="petit">{libelleEtat(e)}</span>
-                        </span>
-                        <span className="tres-faible petit" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                          {tache ? `${libelleTache(tache)} · ${Math.round(tache.progression * 100)} %` : a.moteur?.etat === "pret" ? `${t("Modèle chargé")} : ${nomModele(a.moteur.modele)}` : a.en_ligne ? t("Aucun modèle chargé") : depuis(a.vu)}
-                        </span>
-                      </div>
-                      <div style={{ display: "grid", gap: 6 }}>
-                        {m && a.en_ligne ? (
-                          <>
-                            <span className="petit faible num" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                              {a.moteur?.etat === "pret" && a.moteur.memoire_octets ? `${t("Modèle")} ${octets(a.moteur.memoire_octets)} · ` : ""}
-                              {octets(m.ram_utilisee)} / {octets(m.ram_totale)}
-                            </span>
-                            <BarreCouple
-                              totale={m.ram_totale}
-                              modele={a.moteur?.etat === "pret" ? (a.moteur.memoire_octets ?? 0) : 0}
-                              systeme={m.ram_utilisee - (a.moteur?.etat === "pret" ? (a.moteur.memoire_octets ?? 0) : 0)}
-                            />
-                          </>
-                        ) : (
-                          <span className="tres-faible petit">RAM {octets(a.materiel?.ram_totale)}</span>
-                        )}
-                      </div>
-                      <span className="num petit faible" style={{ textAlign: "right" }}>
-                        {m?.temp_c != null && a.en_ligne ? `${nombre(m.temp_c, 0)} °C` : ""}
-                      </span>
-                      <ArrowRight size={14} className="tres-faible" />
-                    </a>
-                  );
-                })}
-              </div>
-            )}
+            <div className="tuiles">
+              {liste.map((a) => (
+                <TuileAppareil key={a.id} a={a} taches={taches} />
+              ))}
+              <TuileAjouter href="/appareils?ajouter=1" />
+            </div>
 
             <div className="section">
               <div className="section-tete">

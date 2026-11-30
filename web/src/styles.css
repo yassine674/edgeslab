@@ -10,9 +10,9 @@
 :root,
 [data-theme="dark"] {
   color-scheme: dark;
-  --mica: #1d1f24;
-  --mica-teinte-1: rgb(64 104 178 / 0.34);
-  --mica-teinte-2: rgb(118 82 170 / 0.2);
+  --mica: #121316;
+  --mica-teinte-1: rgb(255 255 255 / 0.035);
+  --mica-teinte-2: rgb(120 140 200 / 0.05);
   --ground: #202227;
   --panel: transparent;
   --card: rgb(255 255 255 / 0.052);
@@ -28,10 +28,10 @@
   --ink: #ffffff;
   --ink-2: rgb(255 255 255 / 0.78);
   --ink-3: rgb(255 255 255 / 0.6);
-  --accent: #60cdff;
-  --accent-hover: #5bbde9;
-  --accent-soft: rgb(96 205 255 / 0.14);
-  --accent-ink: #001a28;
+  --accent: #8fa8ff;
+  --accent-hover: #a3b8ff;
+  --accent-soft: rgb(143 168 255 / 0.14);
+  --accent-ink: #0b1020;
   --focus: #ffffff;
   --ok: #6ccb5f;
   --ok-soft: rgb(108 203 95 / 0.14);
@@ -39,7 +39,7 @@
   --warn-soft: rgb(252 225 0 / 0.12);
   --danger: #ff99a4;
   --danger-soft: rgb(255 153 164 / 0.12);
-  --m-poids: #60cdff;
+  --m-poids: #8fa8ff;
   --m-kv: #c2a0ff;
   --m-calcul: #4fd1c5;
   --m-moteur: #8b8d94;
@@ -47,7 +47,7 @@
   --m-systeme: rgb(255 255 255 / 0.2);
   --hover: rgb(255 255 255 / 0.06);
   --pressed: rgb(255 255 255 / 0.035);
-  --acrylique: rgb(40 42 48 / 0.82);
+  --acrylique: rgb(28 29 33 / 0.86);
   --pied-dialogue: rgb(255 255 255 / 0.03);
   --voile: rgb(0 0 0 / 0.42);
   --shadow: 0 8px 16px rgb(0 0 0 / 0.26);
@@ -71,13 +71,13 @@
 
 [data-theme="light"] {
   color-scheme: light;
-  --mica: #eef0f4;
-  --mica-teinte-1: rgb(120 160 235 / 0.32);
-  --mica-teinte-2: rgb(190 160 235 / 0.22);
+  --mica: #f5f5f6;
+  --mica-teinte-1: rgb(255 255 255 / 0.6);
+  --mica-teinte-2: rgb(120 140 200 / 0.06);
   --ground: #f3f3f3;
   --panel: transparent;
-  --card: rgb(255 255 255 / 0.7);
-  --card-hover: rgb(255 255 255 / 0.9);
+  --card: #ffffff;
+  --card-hover: #fafafa;
   --raised: rgb(255 255 255 / 0.72);
   --raised-2: rgb(249 249 249 / 0.55);
   --inset: rgb(255 255 255 / 0.72);
@@ -89,9 +89,9 @@
   --ink: #1a1a1a;
   --ink-2: rgb(0 0 0 / 0.66);
   --ink-3: rgb(0 0 0 / 0.58);
-  --accent: #005fb8;
-  --accent-hover: #196ebf;
-  --accent-soft: rgb(0 95 184 / 0.1);
+  --accent: #3a56d4;
+  --accent-hover: #4864e0;
+  --accent-soft: rgb(58 86 212 / 0.1);
   --accent-ink: #ffffff;
   --focus: #1a1a1a;
   --ok: #0f7b0f;
@@ -1596,4 +1596,840 @@ kbd {
     height: 3px;
     margin: 0 0 0 -8px;
   }
+}
+
+/* --- Paramètres de Windows 11 : mini écran, tuiles, rangées-réglages ---------------------- */
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+.btn,
+.rangee.cliquable,
+.tuile {
+  transition: background 0.12s, border-color 0.12s, transform 0.16s var(--ease-out);
+}
+.btn:active,
+.tuile:active {
+  transform: scale(0.97);
+}
+
+/* mini écran : moniteur, dalle « Bloom » teintée par l'appareil, carte au centre */
+.ecran {
+  --l: 112px;
+  display: inline-grid;
+  justify-items: center;
+  width: var(--l);
+  flex: none;
+}
+.ecran.grand {
+  --l: 196px;
+}
+.ecran-dalle {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  border-radius: 6px;
+  border: 3px solid #0d0e11;
+  box-shadow: 0 0 0 1px var(--hairline-strong), 0 8px 16px rgb(0 0 0 / 0.22);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  background:
+    radial-gradient(70% 90% at 30% 105%, color-mix(in srgb, var(--ident) 95%, white 5%), transparent 62%),
+    radial-gradient(60% 80% at 78% 0%, color-mix(in srgb, var(--ident) 55%, #6e4bd8 45%), transparent 64%),
+    linear-gradient(160deg, #10203f, #071026);
+  transition: filter 0.4s var(--ease-out);
+}
+.ecran.eteint .ecran-dalle {
+  filter: saturate(0.3) brightness(0.82);
+}
+.ecran-carte {
+  display: grid;
+  place-items: center;
+  width: 44%;
+  aspect-ratio: 1;
+  border-radius: 22%;
+  color: #fff;
+  background: rgb(255 255 255 / 0.16);
+  border: 1px solid rgb(255 255 255 / 0.3);
+  -webkit-backdrop-filter: blur(6px);
+  backdrop-filter: blur(6px);
+}
+.ecran-ram {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  bottom: 9%;
+  height: 4px;
+  border-radius: 2px;
+  background: rgb(255 255 255 / 0.25);
+  overflow: hidden;
+}
+.ecran-ram > span {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transition: width 0.45s var(--ease-out);
+}
+.ecran-pied {
+  width: 26%;
+  height: calc(var(--l) * 0.07);
+  background: linear-gradient(#2a2c33, #1a1b20);
+  clip-path: polygon(18% 0, 82% 0, 100% 100%, 0 100%);
+}
+[data-theme="light"] .ecran-pied {
+  background: linear-gradient(#c9cbd1, #a8aab1);
+}
+
+/* tuiles d'appareils (Bluetooth et appareils) */
+.tuiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(208px, 1fr));
+  gap: 12px;
+}
+.tuile {
+  display: grid;
+  justify-items: start;
+  align-content: start;
+  gap: 3px;
+  padding: 18px 16px 14px;
+  min-height: 210px;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  color: var(--ink);
+}
+.tuile:hover {
+  background: var(--card-hover);
+  text-decoration: none;
+}
+.tuile .ecran {
+  margin-bottom: 12px;
+}
+.tuile-nom {
+  font-weight: 600;
+  font-size: 14px;
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tuile-sous {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.tuile > * {
+  max-width: 100%;
+  min-width: 0;
+}
+.tuile-etat {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ink-2);
+  width: 100%;
+}
+.tuile-etat > span:last-child {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tuile-chiffres {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.tuile-ajouter {
+  justify-items: center;
+  align-content: center;
+  gap: 12px;
+}
+.tuile-plus {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  color: var(--ink-2);
+  background: var(--raised);
+  border: 1px solid var(--hairline);
+  transition: color 0.15s, background 0.15s;
+}
+.tuile-ajouter:hover .tuile-plus {
+  color: var(--accent);
+}
+
+/* en-tête d'un appareil (page Système de Windows 11) */
+.heros {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  padding: 4px 0 8px;
+}
+.heros-nom {
+  font-size: 20px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.heros-sous {
+  color: var(--ink-2);
+  font-size: 13.5px;
+  margin-top: 2px;
+}
+.heros-etat {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.heros-chiffres {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(132px, auto));
+  gap: 10px 26px;
+}
+.chiffre {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 0 10px;
+}
+.chiffre svg {
+  grid-row: 1 / 3;
+  color: var(--accent);
+}
+.chiffre-val {
+  font-size: 15px;
+  font-weight: 600;
+}
+.chiffre-nom {
+  font-size: 12px;
+  color: var(--ink-3);
+}
+
+/* groupes de rangées-réglages */
+.groupe {
+  margin-top: 24px;
+}
+.groupe-titre {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 8px 2px;
+}
+.groupe-rangees {
+  display: grid;
+  gap: 3px;
+}
+.rangee {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 16px;
+  min-height: 68px;
+  padding: 12px 16px 12px 18px;
+  width: 100%;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+}
+.rangee.cliquable {
+  cursor: pointer;
+}
+.rangee.cliquable:hover {
+  background: var(--card-hover);
+  text-decoration: none;
+}
+.rangee-icone {
+  display: grid;
+  place-items: center;
+  color: var(--ink);
+}
+.rangee-icone.danger {
+  color: var(--danger);
+}
+.rangee-texte {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+.rangee-titre {
+  font-size: 14px;
+}
+.rangee-desc {
+  font-size: 12px;
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+.rangee-droite {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.rangee-fleche {
+  color: var(--ink-2);
+  transition: transform 0.2s var(--ease-out);
+}
+.depliable {
+  display: grid;
+}
+.depliable.ouvert > .rangee {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+.depliable.ouvert .rangee-fleche {
+  transform: rotate(180deg);
+}
+.depliable-corps {
+  padding: 16px 18px 18px 58px;
+  background: color-mix(in srgb, var(--card) 70%, transparent);
+  border: 1px solid var(--hairline);
+  border-top: 0;
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+  display: grid;
+  gap: 12px;
+  animation: deplier 0.22s var(--ease-out);
+}
+@keyframes deplier {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+.mesures-grille {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.mesure-carte {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+  align-items: center;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+}
+
+@media (max-width: 860px) {
+  .heros {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .heros-chiffres {
+    grid-column: 1 / -1;
+  }
+  .ecran.grand {
+    --l: 132px;
+  }
+  .depliable-corps {
+    padding-left: 18px;
+  }
+  .rangee {
+    grid-template-columns: 24px minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .rangee .rangee-droite {
+    grid-column: 2 / -1;
+  }
+}
+@media (hover: none) {
+  .tuile:active,
+  .btn:active {
+    transform: scale(0.98);
+  }
+}
+
+/* --- catalogue de modèles : cartes façon Microsoft Store ----------------------------------- */
+.cartes-modeles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  gap: 12px;
+}
+.carte-modele {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-content: start;
+  gap: 14px 16px;
+  padding: 18px;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  color: var(--ink);
+  transition: background 0.12s, transform 0.16s var(--ease-out);
+}
+.carte-modele:hover {
+  background: var(--card-hover);
+  text-decoration: none;
+}
+.carte-modele:active {
+  transform: scale(0.985);
+}
+.logo-modele {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  font-weight: 650;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+  color: #fff;
+  background:
+    radial-gradient(80% 80% at 25% 15%, color-mix(in srgb, var(--teinte) 60%, white 40%), transparent 70%),
+    linear-gradient(145deg, var(--teinte), color-mix(in srgb, var(--teinte) 55%, #1b1036 45%));
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18), 0 4px 10px rgb(0 0 0 / 0.18);
+  flex: none;
+}
+.logo-modele.grand {
+  width: 76px;
+  height: 76px;
+  border-radius: 18px;
+  font-size: 28px;
+}
+.carte-modele-texte {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.carte-modele-nom {
+  font-weight: 600;
+  font-size: 15px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.carte-modele-sous {
+  font-size: 12.5px;
+  color: var(--ink-2);
+}
+.carte-modele-desc {
+  font-size: 12.5px;
+  color: var(--ink-3);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.carte-modele-compat {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(136px, 1fr));
+  gap: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hairline);
+}
+.carte-modele-compat svg {
+  vertical-align: -2px;
+}
+.compat-puce {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 3px;
+  border-radius: 999px;
+  background: var(--raised);
+  font-size: 12px;
+  max-width: 100%;
+}
+.compat-nom {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.contenu > .groupe:first-child,
+.contenu > div > .groupe:first-child {
+  margin-top: 4px;
+}
+
+/* --- Exécuter : la proposition en en-tête -------------------------------------------------- */
+.proposition {
+  margin-top: 24px;
+  display: grid;
+  gap: 16px;
+  padding: 20px;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+}
+.proposition-tete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.proposition-tete h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.proposition-appareil {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.proposition-appareil .ecran {
+  --l: 84px;
+}
+.proposition-chiffres {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 24px;
+  padding: 14px 0 2px;
+  border-top: 1px solid var(--hairline);
+}
+.point-modifie {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: 2px;
+}
+@media (max-width: 760px) {
+  .proposition-chiffres {
+    grid-template-columns: 1fr;
+  }
+  .rangee .champ {
+    width: 100% !important;
+  }
+}
+
+/* --- tableau de bord : une carte par appareil --------------------------------------------- */
+.cartes-score {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 12px;
+}
+.carte-score {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  color: var(--ink);
+  transition: background 0.12s, transform 0.16s var(--ease-out);
+}
+.carte-score:hover {
+  background: var(--card-hover);
+  text-decoration: none;
+}
+.carte-score:active {
+  transform: scale(0.985);
+}
+.carte-score-tete {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+}
+.carte-score-tete .ecran {
+  --l: 72px;
+}
+.carte-score-note {
+  font-size: 34px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--accent);
+  line-height: 1;
+}
+.carte-score-note span {
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--ink-3);
+  margin-left: 2px;
+}
+.carte-score-chiffres {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 10px 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--hairline);
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.carte-score-chiffres span {
+  display: grid;
+}
+.carte-score-chiffres b {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.carte-score-chiffres i {
+  font-style: normal;
+}
+
+/* --- discussion : zone d'écriture en acrylique, trait d'accent quand on écrit -------------- */
+.compositeur {
+  max-width: 760px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  align-items: end;
+  padding: 8px;
+  background: var(--acrylique);
+  -webkit-backdrop-filter: blur(40px) saturate(1.6);
+  backdrop-filter: blur(40px) saturate(1.6);
+  border: 1px solid var(--hairline-strong);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+  transition: box-shadow 0.15s;
+}
+.compositeur:focus-within {
+  box-shadow: var(--shadow), inset 0 -2px 0 var(--accent);
+}
+.compositeur .champ,
+.compositeur .champ:focus,
+.compositeur .champ:hover {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.proposition {
+  grid-template-columns: minmax(0, 1fr);
+}
+.segmente {
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.proposition-appareil > div {
+  min-width: 0;
+}
+@media (max-width: 760px) {
+  .proposition-tete .segmente {
+    margin-left: 0 !important;
+  }
+  .proposition {
+    padding: 16px;
+  }
+}
+
+
+/* =========================================================================================
+   Passe « moderne et sobre » (2026-11-30) : on garde la structure (tuiles, mini écrans,
+   rangées-réglages) mais on quitte le costume Windows 11 : une seule couleur d'accent, le
+   bouton principal en encre, la navigation monochrome, les réglages regroupés dans une carte.
+   ========================================================================================= */
+:root {
+  --r: 8px;
+  --r-lg: 12px;
+}
+.topbar h1,
+.topbar .fil {
+  font-size: 24px;
+  letter-spacing: -0.015em;
+}
+
+/* navigation : monochrome, la page active n'a qu'un fond */
+.nav-item svg,
+.nav-item:nth-child(n) svg {
+  color: var(--ink-2);
+}
+.nav-item[aria-current="page"] svg {
+  color: var(--ink);
+}
+.nav-item[aria-current="page"]::before,
+.side-device[aria-current="page"]::before {
+  display: none;
+}
+.nav-item {
+  height: 36px;
+  gap: 12px;
+}
+.nav-item[aria-current="page"] {
+  font-weight: 560;
+}
+
+/* bouton principal : encre (blanc en sombre, noir en clair) */
+.btn {
+  border-bottom-color: var(--hairline-strong);
+}
+.btn.principal {
+  background: var(--ink);
+  color: var(--mica);
+  border-color: var(--ink);
+}
+.btn.principal:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--mica));
+}
+.btn.principal:active {
+  color: var(--mica);
+}
+
+/* champs : anneau discret au focus, plus de trait du bas Windows */
+.champ,
+select.champ,
+textarea.champ {
+  border-bottom-color: var(--hairline-strong);
+}
+.champ:focus {
+  border-color: var(--accent);
+  border-bottom-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* sélecteurs : l'option choisie est en relief, sans trait coloré */
+.segmente button[aria-pressed="true"]::after,
+.onglets button[aria-selected="true"]::after {
+  display: none;
+}
+.segmente button[aria-pressed="true"] {
+  background: var(--raised-2);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.12);
+}
+.onglets {
+  border-bottom: 1px solid var(--hairline);
+}
+.onglets button {
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.onglets button:hover {
+  background: none;
+}
+.onglets button[aria-selected="true"] {
+  border-bottom-color: var(--ink);
+}
+
+/* réglages : une carte par groupe, rangées séparées par un filet */
+.groupe-rangees {
+  gap: 0;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+.groupe-rangees > .rangee,
+.groupe-rangees > .depliable > .rangee,
+.groupe-rangees > a.rangee {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--hairline);
+  min-height: 64px;
+}
+.groupe-rangees > :first-child,
+.groupe-rangees > .depliable:first-child > .rangee {
+  border-top: 0;
+}
+.groupe-rangees .rangee.cliquable:hover {
+  background: var(--hover);
+}
+.groupe-rangees .depliable-corps {
+  background: color-mix(in srgb, var(--mica) 40%, transparent);
+  border: 0;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0;
+}
+.rangee-icone {
+  color: var(--ink-2);
+}
+
+/* chiffres et proposition : icônes discrètes */
+.chiffre svg {
+  color: var(--ink-3);
+}
+
+/* tuiles et cartes : coins plus doux, ombre légère au survol */
+.tuile,
+.carte-modele,
+.carte-score,
+.proposition {
+  border-radius: var(--r-lg);
+}
+.tuile:hover,
+.carte-modele:hover,
+.carte-score:hover {
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.35);
+}
+
+/* logos de modèles : neutres, en relief */
+.logo-modele {
+  color: var(--ink);
+  background: var(--raised-2);
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+  font-weight: 600;
+}
+
+/* mini écran : vrai fond d'écran de l'appareil, cadre noir fin */
+.ecran-dalle {
+  border-width: 4px;
+  border-color: #0b0b0d;
+  background: linear-gradient(160deg, #1b1d23, #0d0e11);
+}
+.ecran-fond {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.ecran-carte {
+  position: relative;
+  color: var(--ink-2);
+  background: rgb(255 255 255 / 0.06);
+  border-color: rgb(255 255 255 / 0.1);
+}
+.ecran.eteint .ecran-dalle {
+  filter: grayscale(0.85) brightness(0.55);
+}
+.ecran.grand {
+  --l: 220px;
+}
+
+/* partage d'écran dans le cadre : le cadre s'agrandit */
+.heros-ecran {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+.heros-ecran-actions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.heros.partage {
+  grid-template-columns: minmax(0, 1fr);
+}
+.heros.partage .ecran.grand {
+  --l: min(860px, 100%);
+}
+.vnc-direct {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #000;
+}
+.vnc-direct canvas {
+  max-width: 100%;
+  max-height: 100%;
+}
+.vnc-etat {
+  position: absolute;
+  color: #ddd;
+  font-size: 13px;
+}
+
+/* marques d'appareils neutres (la couleur d'identité reste réservée aux courbes) */
+.marque-appareil {
+  color: var(--ink-2);
+  background: var(--raised-2);
 }

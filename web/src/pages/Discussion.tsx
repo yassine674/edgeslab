@@ -3,7 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, suivreTache, toast, useEtat, useSeries } from "../api";
-import { Barre, MarqueAppareil } from "../components/commun";
+import { Barre } from "../components/commun";
+import { MiniEcran } from "../components/Fluent";
 import { BarreRam, Trace } from "../components/graphiques";
 import { langueActuelle, t, useLangue } from "../i18n";
 import { depuis, duree, entier, lien, naviguer, nombre, nomModele, octets, useRoute } from "../outils";
@@ -123,8 +124,9 @@ export function Discussion() {
           <div style={{ overflow: "auto" }}>
             <div style={{ maxWidth: 760, margin: "0 auto", padding: "28px 24px 24px", display: "grid", gap: 22 }}>
               {d.messages.length === 0 && !flux && (
-                <div className="vide">
-                  <h3>{nomModele(d.modele)}</h3>
+                <div className="cadre" style={{ padding: 24, display: "grid", gap: 10, justifyItems: "start" }}>
+                  {a && <MiniEcran a={a} />}
+                  <h3 style={{ fontSize: 18 }}>{nomModele(d.modele)}</h3>
                   <p>
                     {langueActuelle() === "fr"
                       ? `Le premier message envoie le modèle à ${a?.nom ?? "l'appareil"} si besoin, démarre llama.cpp avec les réglages choisis, puis mesure chaque réponse.`
@@ -157,7 +159,7 @@ export function Discussion() {
           </div>
           <div style={{ padding: "0 24px 20px" }}>
             <form
-              style={{ maxWidth: 760, margin: "0 auto", background: "var(--card)", border: "1px solid var(--hairline-strong)", borderRadius: 14, padding: 8, display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "end", boxShadow: "var(--shadow)" }}
+              className="compositeur"
               onSubmit={(e) => {
                 e.preventDefault();
                 envoyer();
@@ -243,8 +245,8 @@ function PanneauDirect({ a, d, vitesseLive, derniere }: { a: any; d: any; vitess
   );
   return (
     <div style={{ padding: 16, display: "grid", gap: 18 }}>
-      <a href={`/appareils/${a.id}`} onClick={(e) => lien(e, `/appareils/${a.id}`)} style={{ display: "flex", gap: 10, alignItems: "center", color: "var(--ink)" }}>
-        <MarqueAppareil a={a} />
+      <a href={`/appareils/${a.id}`} onClick={(e) => lien(e, `/appareils/${a.id}`)} style={{ display: "grid", gap: 10, justifyItems: "start", color: "var(--ink)" }}>
+        <MiniEcran a={a} />
         <div>
           <div className="gras">{a.nom}</div>
           <div className="tres-faible petit">{a.fiche.nom_carte}</div>

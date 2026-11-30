@@ -18,6 +18,7 @@ package main
 //	moteur-verifier <variante>  essaie un moteur déjà installé (« systeme » : celui de l'appareil)
 //	mettre-a-jour <taille>      remplace l'agent par la version envoyée, puis redémarre le service
 //	autoriser-passage <ip> <port>  passerelle : ouvre le SSH d'un appareil branché derrière celui-ci
+//	fond                        miniature du fond d'écran de l'appareil
 //	voisins                     appareils vus sur ses réseaux (pour trouver ceux branchés derrière)
 //	oublier-pc                  retire la clé du PC de ~/.ssh/authorized_keys (appareil oublié)
 //	identite | materiel | version | etat
@@ -121,6 +122,10 @@ func Passage(c *Config) int {
 			return echec(err)
 		}
 		repondre(map[string]any{"ok": true})
+		return 0
+	case "fond":
+		// fond d'écran de l'appareil, en miniature JPEG (base64)
+		repondre(fondEcran())
 		return 0
 	case "voisins":
 		// appareils vus par celui-ci sur ses réseaux (table ARP) : aide à trouver une Jetson
