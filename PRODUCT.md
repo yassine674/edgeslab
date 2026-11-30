@@ -20,19 +20,19 @@ Optimization grounded in the device itself: the agent detects the hardware (phys
 
 ## Operating Context
 - PC (Linux laptop, 14 GB RAM) runs Docker; opened in a browser on the PC.
-- Edges: Raspberry Pi 3 (905 MB RAM, Debian 13, has a desktop), Jetson Nano (3.9 GB, L4T R32, CUDA 10.2, behind the Pi on Ethernet). Devices are not the author's own: never change their configuration.
+- Edges: Raspberry Pi 3 (905 MB RAM, Debian 13, has a desktop), Jetson Nano (3.9 GB, L4T R32, CUDA 10.2, behind the Pi on Ethernet). Devices are lent by the tutor, who allows changing their configuration; the author's PC is personal: never open anything on it.
 - Connection V1: the PC calls each edge over SSH (port 22 already there); no port opened on the PC. Same LAN, or behind another device (SSH through the gateway). No Tailscale/Headscale in V1.
 - Model source: Hugging Face GGUF; the PC downloads once and sends to devices.
 
 ## Capabilities and Constraints
-- Screens: Home (edge states: working, done, idle, offline; resume last chat), Models (curated "recommended for edges", categories text / image understanding / embeddings, HF search, detailed model page with long description and per-device compatibility per quantized version), Devices (list, device sheet, live health, history, on-demand screen sharing, add device with install command and pairing code), Run (automatic settings proposal per objective, editable with instant recalculation, then chat with live metrics), Tests (quick, general, 7 targeted: long context, memory limit, heat/throttling, GPU layers, startup, energy, quantization; background tasks always reattachable from the device), Dashboard (simple + Advanced).
+- Screens: Home (edge states: working, done, idle, offline; resume last chat), Models (curated "recommended for edges", categories text / image understanding / embeddings, HF search, detailed model page with long description and per-device compatibility per quantized version), Devices (list, device sheet, live health, history, on-demand screen sharing, add device in a stepped dialog (address, SSH fingerprint, hardware detection, inference engine choice tried on the device)), Run (automatic settings proposal per objective, editable with instant recalculation, then chat with live metrics), Tests (quick, general, 7 targeted: long context, memory limit, heat/throttling, GPU layers, startup, energy, quantization; background tasks always reattachable from the device), Dashboard (simple + Advanced).
 - No user accounts (tutor: not needed now). No PDF report in V1.
 - French and English switch; light and dark switch, like known apps.
 - The PC is not shown as an execution device (local AI on edges only).
 - Undecided / later (V2): load balancing a model across edges (llama.cpp RPC), smart model-search assistant, precise fault diagnosis, speech (whisper.cpp) and image generation (stable-diffusion.cpp), PDF report, remote devices via Headscale.
 
 ## Brand Commitments
-Name: EdgesLab ("Edges Lab"). No emojis anywhere. Modern look in the family of T3 Code, Grok Bot and OpenMausBot (user-pinned). Technical terms kept next to plain words.
+Name: EdgesLab ("Edges Lab"). No emojis anywhere. Modern look: Windows 11 Fluent (Mica, acrylic, accent bar), in the family of T3 Code, Grok Bot and OpenMausBot (user-pinned). Technical terms kept next to plain words.
 
 ## Evidence on Hand
 - Curated model data with exact sizes and parameter counts: `serveur/edgeslab/donnees/selection.json` (read from Hugging Face).

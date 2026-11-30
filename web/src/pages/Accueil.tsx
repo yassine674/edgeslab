@@ -15,6 +15,8 @@ export function libelleTache(x: Tache): string {
       envoi: t("Envoi du modèle"),
       quantification: t("Fabriquer"),
       qualite: t("Mesurer la qualité"),
+      ajout: t("Ajouter un appareil"),
+      moteur: t("Moteur d'inférence"),
     } as Record<string, string>
   )[x.type] ?? x.type;
 }

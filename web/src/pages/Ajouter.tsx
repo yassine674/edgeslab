@@ -33,12 +33,13 @@ const ETAPES_INSTALL: [string, string, string][] = [
   ["essai", "Moteur essayé sur l'appareil", "Engine tried on the device"],
 ];
 
-export function Ajouter() {
+export function Ajouter({ fermer }: { fermer: () => void }) {
   useLangue();
   const appareils = useEtat((e) => e.appareils);
   const [etape, setEtape] = useState(1);
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
+  const [github, setGithub] = useState(false);
   // 1
   const [hote, setHote] = useState("");
   const [port, setPort] = useState(22);
@@ -58,6 +59,19 @@ export function Ajouter() {
   const [progression, setProgression] = useState<number | null>(null);
 
   const passerelles = Object.values(appareils).filter((a) => a.en_ligne);
+  const titres = [fr("Où est-il ?", "Where is it?"), fr("Est-ce bien lui ?", "Is it the right one?"), fr("Matériel et moteur", "Hardware and engine"), fr("Installation", "Installation")];
+
+  function quitter() {
+    if (detection && etape === 3) api(`/api/appareils/sessions/${detection.session}`, { methode: "DELETE" }).catch(() => {});
+    fermer();
+  }
+
+  // Échap ferme la fenêtre (une installation lancée, elle, continue en arrière-plan)
+  useEffect(() => {
+    const touche = (e: KeyboardEvent) => e.key === "Escape" && !occupe && quitter();
+    window.addEventListener("keydown", touche);
+    return () => window.removeEventListener("keydown", touche);
+  });
 
   async function agir(f: () => Promise<void>) {
     setErreur(null);
@@ -103,8 +117,16 @@ export function Ajouter() {
       });
     });
 
+  function retour() {
+    setErreur(null);
+    if (etape === 3 && detection) {
+      api(`/api/appareils/sessions/${detection.session}`, { methode: "DELETE" }).catch(() => {});
+      setDetection(null);
+    }
+    setEtape(etape - 1);
+  }
+
   function recommencer() {
-    if (detection && !fin) api(`/api/appareils/sessions/${detection.session}`, { methode: "DELETE" }).catch(() => {});
     setEtape(1);
     setSonde(null);
     setDetection(null);
@@ -113,149 +135,190 @@ export function Ajouter() {
     setErreur(null);
   }
 
+  const optionChoisie = detection?.moteurs.find((o) => o.variante === variante);
+
   return (
-    <div className="contenu" style={{ maxWidth: 820 }}>
-      <h2 className="titre-page">{fr("Ajouter un appareil", "Add a device")}</h2>
-      <p className="sous-titre">
-        {fr(
-          "Le PC se connecte à l'appareil par SSH, comme vous le feriez dans un terminal. Rien n'est ouvert sur votre PC, et sur l'appareil seul son SSH habituel sert.",
-          "The PC connects to the device over SSH, as you would from a terminal. Nothing is opened on your PC, and only the device's usual SSH is used.",
-        )}
-      </p>
-
-      <ol className="etapes">
-        <Etape n={1} titre={fr("Où est l'appareil ?", "Where is the device?")} actif={etape === 1} fait={etape > 1} resume={sonde ? `${sonde.hote}${sonde.via ? ` · ${fr("via", "via")} ${appareils[sonde.via]?.nom}` : ""}` : undefined}>
-          <Reseau choisir={(a) => setHote(a)} />
-          <label className="petit faible" htmlFor="hote">{fr("Adresse ou nom de l'appareil", "Device address or name")}</label>
-          <input id="hote" className="champ" placeholder="192.168.1.42 · nano.local" value={hote} onChange={(e) => setHote(e.target.value)} onKeyDown={(e) => e.key === "Enter" && hote.trim() && sonder()} autoFocus />
-          <button className="btn fantome petit" style={{ justifySelf: "start" }} onClick={() => setAvance(!avance)}>
-            {avance ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {fr("Port SSH, appareil branché derrière un autre", "SSH port, device plugged behind another")}
-          </button>
-          {avance && (
-            <div style={{ display: "grid", gridTemplateColumns: "120px minmax(0, 1fr)", gap: 10 }}>
-              <label className="petit faible">
-                {fr("Port SSH", "SSH port")}
-                <input className="champ" type="number" value={port} min={1} max={65535} onChange={(e) => setPort(Number(e.target.value) || 22)} />
-              </label>
-              <label className="petit faible">
-                {fr("Branché derrière (passerelle)", "Plugged behind (gateway)")}
-                <select className="champ" value={via} onChange={(e) => setVia(e.target.value)}>
-                  <option value="">{fr("Aucun : même réseau que le PC", "None: same network as the PC")}</option>
-                  {passerelles.map((a) => (
-                    <option key={a.id} value={a.id}>{a.nom}</option>
-                  ))}
-                </select>
-              </label>
-              {via && <Voisins via={via} choisir={setHote} />}
-            </div>
-          )}
-          <Actions>
-            <button className="btn principal" disabled={!hote.trim() || occupe} onClick={sonder}>
-              {occupe && <LoaderCircle size={14} className="tourne" />} {fr("Continuer", "Continue")}
+    <div className="voile" onMouseDown={(e) => e.target === e.currentTarget && !occupe && etape !== 4 && quitter()}>
+      <div className="dialogue" role="dialog" aria-modal="true" aria-labelledby="titre-ajout">
+        <div className="dialogue-tete">
+          <h2 id="titre-ajout">
+            {github ? fr("Installer depuis l'appareil", "Install from the device") : fr("Ajouter un appareil", "Add a device")}
+            <button className="btn fantome petit icone" onClick={quitter} aria-label={fr("Fermer", "Close")} title={fr("Fermer", "Close")}>
+              <X size={16} />
             </button>
-          </Actions>
-        </Etape>
+          </h2>
+          {!github && (
+            <ol className="etapes">
+              {titres.map((n, i) => {
+                const faite = etape > i + 1 || (i === 3 && fin && !fin.erreur);
+                return (
+                  <li key={n} className={`etape${etape === i + 1 && !faite ? " active" : ""}${faite ? " faite" : ""}`} aria-current={etape === i + 1 ? "step" : undefined}>
+                    <span className="etape-num">{faite ? <Check size={14} strokeWidth={2.4} /> : i + 1}</span>
+                    <span className="etape-nom">{n}</span>
+                    <span className="etape-trait">
+                      <span />
+                    </span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+        </div>
 
-        <Etape n={2} titre={fr("Est-ce bien lui ?", "Is it the right device?")} actif={etape === 2} fait={etape > 2} resume={detection ? `${utilisateur}@${sonde?.hote}` : undefined}>
-          {sonde && (
+        <div className="dialogue-corps">
+          {github ? (
+            <DepuisAppareil />
+          ) : etape === 1 ? (
             <>
-              <div className="cadre" style={{ padding: "12px 14px", display: "grid", gap: 4 }}>
-                <span className="tres-faible petit">{fr("Empreinte SSH de l'appareil", "Device SSH fingerprint")}</span>
+              <p className="faible">
+                {fr(
+                  "EdgesLab se connecte à l'appareil par SSH, comme vous le feriez dans un terminal. Rien n'est ouvert sur votre PC.",
+                  "EdgesLab connects to the device over SSH, as you would from a terminal. Nothing is opened on your PC.",
+                )}
+              </p>
+              <Reseau choisir={(a) => setHote(a)} choisi={hote} />
+              <label htmlFor="hote">
+                {fr("Adresse ou nom de l'appareil", "Device address or name")}
+                <input id="hote" className="champ" placeholder="192.168.1.42 · nano.local" value={hote} onChange={(e) => setHote(e.target.value)} onKeyDown={(e) => e.key === "Enter" && hote.trim() && sonder()} autoFocus />
+              </label>
+              <button className="btn fantome petit" style={{ justifySelf: "start" }} onClick={() => setAvance(!avance)} aria-expanded={avance}>
+                {avance ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {fr("Port SSH, appareil branché derrière un autre", "SSH port, device plugged behind another")}
+              </button>
+              {avance && (
+                <div style={{ display: "grid", gridTemplateColumns: "120px minmax(0, 1fr)", gap: 12 }}>
+                  <label>
+                    {fr("Port SSH", "SSH port")}
+                    <input className="champ" type="number" value={port} min={1} max={65535} onChange={(e) => setPort(Number(e.target.value) || 22)} />
+                  </label>
+                  <label>
+                    {fr("Branché derrière (passerelle)", "Plugged behind (gateway)")}
+                    <select className="champ" value={via} onChange={(e) => setVia(e.target.value)}>
+                      <option value="">{fr("Aucun : même réseau que le PC", "None: same network as the PC")}</option>
+                      {passerelles.map((a) => (
+                        <option key={a.id} value={a.id}>{a.nom}</option>
+                      ))}
+                    </select>
+                  </label>
+                  {via && <Voisins via={via} choisir={setHote} />}
+                </div>
+              )}
+            </>
+          ) : etape === 2 && sonde ? (
+            <>
+              <div className="cadre" style={{ padding: "14px 16px", display: "grid", gap: 4 }}>
+                <span className="tres-faible petit">
+                  {fr("Empreinte SSH de", "SSH fingerprint of")} {sonde.hote}
+                </span>
                 <span className="mono" style={{ fontSize: 14.5, overflowWrap: "anywhere" }}>{sonde.empreinte}</span>
               </div>
               <p className="petit faible">
                 {fr(
-                  "C'est la carte d'identité SSH de l'appareil. Elle sera exigée à chaque connexion : une autre machine à la même adresse serait refusée. Pour la vérifier sur l'appareil :",
-                  "This is the device's SSH identity. It will be required on every connection: another machine at the same address would be refused. To check it on the device:",
+                  "C'est la carte d'identité SSH de l'appareil. Elle sera exigée à chaque connexion : une autre machine à la même adresse serait refusée. Pour la comparer, sur l'appareil :",
+                  "This is the device's SSH identity. It will be required on every connection: another machine at the same address would be refused. To compare it, on the device:",
                 )}
               </p>
               <div className="code-bloc">ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</div>
-              {sonde.deja_ajoute && <div className="info-bloc">{fr(`Cet appareil est déjà ajouté (« ${sonde.deja_ajoute} ») : continuer le met à jour.`, `This device is already added ("${sonde.deja_ajoute}"): continuing updates it.`)}</div>}
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 10 }}>
-                <label className="petit faible">
+              {sonde.deja_ajoute && (
+                <div className="info-bloc">
+                  {fr(`Cet appareil est déjà ajouté (« ${sonde.deja_ajoute} ») : continuer le met à jour.`, `This device is already added ("${sonde.deja_ajoute}"): continuing updates it.`)}
+                </div>
+              )}
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+                <label>
                   {fr("Utilisateur", "User")}
                   <input className="champ" autoComplete="off" placeholder="jetson · pi" value={utilisateur} onChange={(e) => setUtilisateur(e.target.value)} autoFocus />
                 </label>
-                <label className="petit faible">
+                <label>
                   {fr("Mot de passe", "Password")}
                   <input className="champ" type="password" autoComplete="off" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} onKeyDown={(e) => e.key === "Enter" && utilisateur.trim() && connecter()} />
                 </label>
               </div>
               <p className="tres-faible petit">
                 {fr(
-                  "Le mot de passe ne sert qu'une fois, pour installer l'agent et la clé du PC. Il n'est jamais enregistré. Laissez-le vide si l'agent a été installé depuis l'appareil (commande GitHub).",
-                  "The password is used once, to install the agent and the PC key. It is never stored. Leave it empty if the agent was installed from the device (GitHub command).",
+                  "Le mot de passe ne sert qu'une fois, pour installer l'agent et la clé du PC. Il n'est jamais enregistré. Laissez-le vide si l'agent a été installé depuis l'appareil.",
+                  "The password is used once, to install the agent and the PC key. It is never stored. Leave it empty if the agent was installed from the device.",
                 )}
               </p>
-              <Actions>
-                <button className="btn fantome" onClick={recommencer}>{fr("Retour", "Back")}</button>
-                <button className="btn principal" disabled={!utilisateur.trim() || occupe} onClick={connecter}>
-                  {occupe && <LoaderCircle size={14} className="tourne" />} {occupe ? fr("Connexion et détection", "Connecting and detecting") : fr("J'accepte cette empreinte, se connecter", "I accept this fingerprint, connect")}
-                </button>
-              </Actions>
             </>
-          )}
-        </Etape>
-
-        <Etape n={3} titre={fr("Matériel détecté et moteur d'inférence", "Detected hardware and inference engine")} actif={etape === 3} fait={etape > 3} resume={detection && etape > 3 ? detection.moteurs.find((o) => o.variante === variante)?.titre ?? fr("moteur plus tard", "engine later") : undefined}>
-          {detection && (
+          ) : etape === 3 && detection ? (
             <>
               <DetectionMateriel m={detection.materiel} fiche={detection.fiche} />
               <ChoixMoteur options={detection.moteurs} conseil={detection.conseil} choisi={variante} choisir={setVariante} />
-              <label className="petit faible">
+              <label>
                 {fr("Nom dans EdgesLab", "Name in EdgesLab")}
                 <input className="champ" value={nom} onChange={(e) => setNom(e.target.value)} />
               </label>
-              <Actions>
-                <button className="btn fantome" onClick={recommencer}>{fr("Annuler", "Cancel")}</button>
-                <button className="btn principal" disabled={occupe} onClick={installer}>
-                  {variante ? fr("Installer", "Install") : fr("Ajouter sans moteur pour l'instant", "Add without an engine for now")}
-                </button>
-              </Actions>
+            </>
+          ) : (
+            <SuiviInstallation suivi={suivi} fin={fin} progression={progression} sansMoteur={!variante} />
+          )}
+          {erreur && <div className="erreur-bloc">{erreur}</div>}
+        </div>
+
+        <div className="dialogue-pied">
+          {github ? (
+            <button className="btn" onClick={() => setGithub(false)}>
+              {fr("Retour", "Back")}
+            </button>
+          ) : etape === 1 ? (
+            <>
+              <button className="btn fantome gauche" onClick={() => setGithub(true)}>
+                {fr("Installer depuis l'appareil", "Install from the device")}
+              </button>
+              <button className="btn" onClick={quitter}>
+                {fr("Annuler", "Cancel")}
+              </button>
+              <button className="btn principal" disabled={!hote.trim() || occupe} onClick={sonder}>
+                {occupe && <LoaderCircle size={15} className="tourne" />} {fr("Suivant", "Next")}
+              </button>
+            </>
+          ) : etape === 2 ? (
+            <>
+              <button className="btn gauche" disabled={occupe} onClick={retour}>
+                {fr("Retour", "Back")}
+              </button>
+              <button className="btn principal" disabled={!utilisateur.trim() || occupe} onClick={connecter}>
+                {occupe && <LoaderCircle size={15} className="tourne" />} {occupe ? fr("Connexion et détection…", "Connecting and detecting…") : fr("Accepter et se connecter", "Accept and connect")}
+              </button>
+            </>
+          ) : etape === 3 ? (
+            <>
+              <button className="btn gauche" disabled={occupe} onClick={retour}>
+                {fr("Retour", "Back")}
+              </button>
+              <button className="btn principal" disabled={occupe || (!!variante && !optionChoisie?.possible)} onClick={installer}>
+                {variante ? fr("Installer", "Install") : fr("Ajouter sans moteur", "Add without an engine")}
+              </button>
+            </>
+          ) : !fin ? (
+            <>
+              <span className="petit tres-faible gauche">{fr("L'installation continue même si vous fermez cette fenêtre.", "Installation continues even if you close this window.")}</span>
+              <button className="btn" onClick={fermer}>
+                {fr("Masquer", "Hide")}
+              </button>
+            </>
+          ) : fin.appareil ? (
+            <button className="btn principal" style={{ marginLeft: "auto" }} onClick={() => naviguer(`/appareils/${fin.appareil}`)}>
+              {fr("Voir l'appareil", "Open the device")}
+            </button>
+          ) : (
+            <>
+              <button className="btn gauche" onClick={fermer}>
+                {fr("Fermer", "Close")}
+              </button>
+              <button className="btn principal" onClick={recommencer}>
+                {fr("Recommencer", "Start over")}
+              </button>
             </>
           )}
-        </Etape>
-
-        <Etape n={4} titre={fr("Installation", "Installation")} actif={etape === 4} fait={!!fin && !fin.erreur}>
-          {etape === 4 && <SuiviInstallation suivi={suivi} fin={fin} progression={progression} sansMoteur={!variante} />}
-          {fin && (
-            <Actions>
-              {fin.appareil ? (
-                <button className="btn principal" onClick={() => naviguer(`/appareils/${fin.appareil}`)}>{fr("Voir l'appareil", "Open the device")}</button>
-              ) : (
-                <button className="btn" onClick={recommencer}>{fr("Recommencer", "Start over")}</button>
-              )}
-            </Actions>
-          )}
-        </Etape>
-      </ol>
-
-      {erreur && <div className="erreur-bloc" style={{ marginTop: 14 }}>{erreur}</div>}
-
-      <DepuisAppareil />
+        </div>
+      </div>
     </div>
   );
 }
 
-function Etape({ n, titre, actif, fait, resume, children }: { n: number; titre: string; actif: boolean; fait: boolean; resume?: string; children?: React.ReactNode }) {
-  return (
-    <li className={`etape${actif ? " active" : ""}${fait ? " faite" : ""}`}>
-      <div className="etape-tete">
-        <span className="etape-num">{fait ? <Check size={13} /> : n}</span>
-        <span className="gras">{titre}</span>
-        {!actif && resume && <span className="faible petit" style={{ marginLeft: "auto", overflowWrap: "anywhere" }}>{resume}</span>}
-      </div>
-      {actif && <div className="etape-corps">{children}</div>}
-    </li>
-  );
-}
-
-function Actions({ children }: { children: React.ReactNode }) {
-  return <div style={{ display: "flex", gap: 8, justifyContent: "flex-end", flexWrap: "wrap" }}>{children}</div>;
-}
-
 // machines qui s'annoncent sur le réseau local (mDNS)
-function Reseau({ choisir }: { choisir: (adresse: string) => void }) {
+function Reseau({ choisir, choisi }: { choisir: (adresse: string) => void; choisi?: string }) {
   const [trouves, setTrouves] = useState<any[] | null>(null);
   const [cherche, setCherche] = useState(false);
   const chercher = () => {
@@ -282,7 +345,7 @@ function Reseau({ choisir }: { choisir: (adresse: string) => void }) {
           </p>
         )}
         {trouves?.map((x) => (
-          <button key={x.hote || x.adresses[0]} className="ligne" style={{ gridTemplateColumns: "minmax(0, 1fr) auto auto", textAlign: "left", width: "100%", background: "none", border: 0, color: "inherit", cursor: "pointer" }} onClick={() => choisir(x.adresses[0])}>
+          <button key={x.hote || x.adresses[0]} className="ligne" aria-pressed={choisi === x.adresses[0]} style={{ gridTemplateColumns: "minmax(0, 1fr) auto auto", textAlign: "left", width: "100%", color: "inherit", cursor: "pointer", ...(choisi === x.adresses[0] ? { background: "var(--accent-soft)" } : {}) }} onClick={() => choisir(x.adresses[0])}>
             <span>
               <span className="gras">{x.nom}</span> <span className="tres-faible petit">{x.hote}</span>
             </span>
@@ -439,32 +502,25 @@ export function EchecMoteur({ moteur }: { moteur: any }) {
 
 function DepuisAppareil() {
   const [pc, setPc] = useState<any>(null);
-  const [ouvert, setOuvert] = useState(false);
   useEffect(() => {
     api("/api/pc").then(setPc).catch(() => {});
   }, []);
+  if (!pc) return <p className="tres-faible petit">{fr("Chargement…", "Loading…")}</p>;
   return (
-    <div className="section">
-      <button className="btn fantome" onClick={() => setOuvert(!ouvert)}>
-        {ouvert ? <ChevronDown size={14} /> : <ChevronRight size={14} />} {fr("Autre façon : installer depuis l'appareil (GitHub)", "Other way: install from the device (GitHub)")}
-      </button>
-      {ouvert && pc && (
-        <div className="cadre cadre-corps" style={{ display: "grid", gap: 12, marginTop: 10 }}>
-          <p className="faible">
-            {fr(
-              "Dans un terminal de l'appareil (il lui faut Internet). Le script installe l'agent, vérifie que SSH est actif (et propose de l'activer), puis autorise la clé de ce PC, limitée à EdgesLab. Revenez ensuite ici : tapez l'adresse qu'il affiche, sans mot de passe.",
-              "In a terminal on the device (it needs Internet). The script installs the agent, checks that SSH is on (and offers to turn it on), then authorizes this PC's key, restricted to EdgesLab. Then come back here: type the address it shows, with no password.",
-            )}
-          </p>
-          <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8, alignItems: "start" }}>
-            <div className="code-bloc">{pc.commande}</div>
-            <Copier texte={pc.commande} />
-          </div>
-          <p className="tres-faible petit">
-            {fr("Empreinte de la clé du PC :", "PC key fingerprint:")} <span className="mono">{pc.empreinte}</span>
-          </p>
-        </div>
-      )}
-    </div>
+    <>
+      <p className="faible">
+        {fr(
+          "À taper dans un terminal de l'appareil (il lui faut Internet). Le script installe l'agent, vérifie que SSH est actif (et propose de l'activer), puis autorise la clé de ce PC, limitée à EdgesLab. Revenez ensuite à « Ajouter un appareil » : tapez l'adresse qu'il affiche, sans mot de passe.",
+          "Type this in a terminal on the device (it needs Internet). The script installs the agent, checks that SSH is on (and offers to turn it on), then authorizes this PC's key, restricted to EdgesLab. Then go back to \"Add a device\": type the address it shows, with no password.",
+        )}
+      </p>
+      <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8, alignItems: "start" }}>
+        <div className="code-bloc">{pc.commande}</div>
+        <Copier texte={pc.commande} />
+      </div>
+      <p className="tres-faible petit">
+        {fr("Empreinte de la clé du PC :", "PC key fingerprint:")} <span className="mono">{pc.empreinte}</span>
+      </p>
+    </>
   );
 }

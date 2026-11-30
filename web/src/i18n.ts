@@ -180,6 +180,7 @@ const EN: Record<string, string> = {
   "Effacer": "Delete",
   "Fermer": "Close",
   "Aucun appareil pour l'instant.": "No device yet.",
+  "Moteur d'inférence": "Inference engine",
   "Détails": "Details",
   "Mesuré": "Measured",
   "Estimé": "Estimated",

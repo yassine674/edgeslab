@@ -191,7 +191,7 @@ export function Discussion() {
           </div>
         </div>
 
-        <aside style={{ borderLeft: "1px solid var(--edge)", background: "var(--panel)", overflow: "auto" }}>
+        <aside style={{ borderLeft: "1px solid var(--edge)", background: "var(--card)", overflow: "auto" }}>
           {a && <PanneauDirect a={a} d={d} vitesseLive={vitesseLive} derniere={derniere} />}
         </aside>
       </div>

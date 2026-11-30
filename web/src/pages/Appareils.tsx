@@ -18,18 +18,18 @@ export function Appareils() {
   const id = parties[1];
   const liste = Object.values(appareils).sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne) || a.nom.localeCompare(b.nom));
   const approuves = liste;
-  const choisi = id ? appareils[id] : !ajouter ? approuves[0] : undefined;
+  const choisi = id ? appareils[id] : approuves[0];
 
   useEffect(() => {
-    if (!id && !ajouter && approuves[0]) naviguer(`/appareils/${approuves[0].id}`, true);
-  }, [id, ajouter, approuves.length]);
+    if (!id && approuves[0]) naviguer(`/appareils/${approuves[0].id}${ajouter ? "?ajouter=1" : ""}`, true);
+  }, [id, approuves.length]);
 
   return (
     <>
       <Barre
         titre={t("Appareils")}
         actions={
-          <a className="btn" href="/appareils?ajouter=1" onClick={(e) => lien(e, "/appareils?ajouter=1")}>
+          <a className="btn principal" href="/appareils?ajouter=1" onClick={(e) => lien(e, `${id ? `/appareils/${id}` : "/appareils"}?ajouter=1`)}>
             <Plus size={14} /> {t("Ajouter un appareil")}
           </a>
         }
@@ -59,13 +59,36 @@ export function Appareils() {
               </a>
             );
           })}
-          {approuves.length === 0 && <p className="tres-faible petit" style={{ padding: 10 }}>{t("Aucun appareil pour l'instant.")}</p>}
+          {approuves.length === 0 && <p className="tres-faible petit" style={{ padding: "4px 12px" }}>{t("Aucun appareil pour l'instant.")}</p>}
         </div>
         <div style={{ overflow: "auto", minWidth: 0 }}>
-          {ajouter ? <Ajouter /> : choisi ? <FicheAppareil key={choisi.id} a={choisi} /> : null}
+          {choisi ? <FicheAppareil key={choisi.id} a={choisi} /> : <SansAppareil />}
         </div>
       </div>
+      {ajouter && <Ajouter fermer={() => naviguer(id ? `/appareils/${id}` : "/appareils")} />}
     </>
+  );
+}
+
+// aucun appareil : une seule action, bien visible
+function SansAppareil() {
+  return (
+    <div className="contenu" style={{ maxWidth: 620, paddingTop: 48 }}>
+      <div className="cadre" style={{ padding: "32px 28px", display: "grid", gap: 14, justifyItems: "start" }}>
+        <span className="marque-appareil" style={{ ["--ident" as any]: "var(--accent)", width: 44, height: 44, borderRadius: 10 }} aria-hidden="true">
+          <Cpu size={22} strokeWidth={1.8} />
+        </span>
+        <h2 style={{ fontSize: 20 }}>{langueEn() ? "No device yet" : "Aucun appareil pour l'instant"}</h2>
+        <p className="faible" style={{ maxWidth: "52ch" }}>
+          {langueEn()
+            ? "Add a Raspberry Pi, a Jetson or any Linux board: EdgesLab connects over SSH, detects its hardware and installs the right inference engine."
+            : "Ajoutez une Raspberry Pi, une Jetson ou une carte Linux : EdgesLab s'y connecte par SSH, détecte son matériel et installe le bon moteur d'inférence."}
+        </p>
+        <a className="btn principal" href="/appareils?ajouter=1" onClick={(e) => lien(e, "/appareils?ajouter=1")}>
+          <Plus size={15} /> {t("Ajouter un appareil")}
+        </a>
+      </div>
+    </div>
   );
 }
 
@@ -353,7 +376,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
         </div>
       </div>
 
-      <aside style={{ borderLeft: "1px solid var(--edge)", background: "var(--panel)", minWidth: 0 }}>
+      <aside style={{ borderLeft: "1px solid var(--edge)", background: "var(--card)", minWidth: 0 }}>
         <div className="cadre-tete" style={{ borderColor: "var(--edge)" }}>
           {t("Mesures en direct")}
           {a.en_ligne && <span className="point travail" style={{ marginLeft: "auto" }} />}
