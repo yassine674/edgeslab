@@ -1,7 +1,9 @@
-# Publie l'agent des edge devices sur GitHub à chaque version (tag v*) :
-# un fichier par type d'appareil + le script d'installation, téléchargeables par
-#   curl -fsSL https://raw.githubusercontent.com/<compte>/edgeslab/main/agent/install.sh | bash
-name: agent
+# Publie EdgesLab sur GitHub à chaque version (tag v*) :
+# - l'agent des edge devices (un fichier par type d'appareil) et son script d'installation :
+#     curl -fsSL https://github.com/<compte>/edgeslab/releases/latest/download/install.sh | bash
+# - l'application de bureau pour le PC (paquet .deb) :
+#     sudo apt install ./EdgesLab_<version>_amd64.deb
+name: publication
 
 on:
   push:
@@ -12,7 +14,7 @@ permissions:
   contents: write
 
 jobs:
-  publier:
+  agent:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,12 +29,50 @@ jobs:
             CGO_ENABLED=0 GOOS=$os GOARCH=$ar GOARM=7 go build -trimpath -ldflags="-s -w" -o dist/edgeslab-agent-$os-$ar .
           done
           cp install.sh dist/install.sh
-          (cd dist && sha256sum * > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agent
+          path: agent/dist/*
+
+  bureau:
+    # Ubuntu 22.04 : le paquet marche ensuite sur 22.04 et toutes les versions plus récentes
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dépendances de Tauri
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Construire l'application de bureau
+        working-directory: bureau
+        run: |
+          npm install --no-audit --no-fund
+          npx tauri icon icone.svg
+          npx tauri build --bundles deb
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bureau
+          path: bureau/src-tauri/target/release/bundle/deb/*.deb
+
+  publier:
+    needs: [agent, bureau]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
       - name: Publier la version
-        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" agent/dist/* \
+          (cd dist && sha256sum * > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" \
             --title "EdgesLab $GITHUB_REF_NAME" \
-            --notes "Agent des edge devices. Installation : curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/agent/install.sh | bash"
+            --notes "Agent des edge devices : curl -fsSL https://github.com/${GITHUB_REPOSITORY}/releases/latest/download/install.sh | bash
+          Application de bureau (PC) : téléchargez EdgesLab_*_amd64.deb, puis sudo apt install ./EdgesLab_*_amd64.deb"

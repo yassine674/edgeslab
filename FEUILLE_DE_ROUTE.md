@@ -33,14 +33,17 @@ Dernière mise à jour : 2026-11-30.
 
 ## Promis : à faire (version 1 ou juste après)
 
-- [ ] Conteneur Docker sans droits : utilisateur non root, `cap_drop: ALL`,
-      `security_opt: no-new-privileges`, système de fichiers en lecture seule sauf `donnees/`.
-      (Promis le 2026-11-30 lors de la discussion sur la sécurité.)
-- [ ] Ne plus démarrer EdgesLab automatiquement avec le PC (`restart: "no"`), le lancer
+- [x] Conteneur Docker sans droits : utilisateur non root (uid 1000), `cap_drop: ALL`,
+      `no-new-privileges`, système de fichiers en lecture seule sauf `donnees/` (fait le
+      2026-11-30, vérifié : aucune capacité, écriture refusée hors de `donnees/`).
+- [ ] Vérifier la liaison SSH depuis le conteneur durci avec un vrai appareil.
+- [x] Ne plus démarrer EdgesLab automatiquement avec le PC (`restart: "no"`), le lancer
       depuis l'application de bureau.
-- [ ] Application de bureau (Tauri) : démarre le serveur à l'ouverture, l'arrête à la
-      fermeture. Si une tâche tourne à la fermeture : prévenir, et proposer de continuer en
-      arrière-plan (les deux options, choix de Yassine).
+- [x] Application de bureau (Tauri, `bureau/`) : démarre le serveur à l'ouverture, l'arrête à
+      la fermeture (3 s). Si une tâche tourne : « Continuer en arrière-plan », « Arrêter quand
+      même » ou « Attendre la fin ». Paquet .deb construit dans Docker, et joint à chaque
+      release GitHub. Essayé dans un écran virtuel (Xvfb) : démarrage, interface, arrêt, dialogue.
+- [ ] Essayer l'application installée sur le bureau GNOME de Yassine (icône, fenêtre, dialogue).
 - [ ] Rapport PDF des tests (prévu « plus tard » dès le début).
 
 ## Version 2 (idées validées comme « plus tard »)
@@ -66,7 +69,8 @@ Dernière mise à jour : 2026-11-30.
 
 - Avant toute commande de tag : vérifier les tags locaux et distants, et changer la version
   dans le code (agent/main.go, agent/install.sh, serveur/edgeslab/__init__.py,
-  serveur/pyproject.toml, docker-compose.yml, README).
+  serveur/pyproject.toml, docker-compose.yml, README, bureau/src-tauri/tauri.conf.json,
+  bureau/src-tauri/Cargo.toml, bureau/package.json).
 - Yassine fait lui-même `git push` et les tags.
 - La Jetson du stage est sous Ubuntu 20.04 (glibc 2.31), L4T 32.6.1, CUDA 10.2, 3,9 Go de RAM.
 - Le jour de la présentation : PC, Jetson et Pi sur le même réseau local.

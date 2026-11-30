@@ -3,12 +3,26 @@
 services:
   edgeslab:
     build: .
-    image: edgeslab:0.2.3
+    image: edgeslab:0.2.4
     container_name: edgeslab
-    restart: unless-stopped
+    # pas de démarrage automatique avec le PC : l'application de bureau démarre EdgesLab
+    # à son ouverture et l'arrête à sa fermeture
+    restart: "no"
     # réseau de l'hôte : le PC appelle les appareils par SSH et les trouve par mDNS.
     # AUCUN port n'est ouvert vers le réseau : l'interface (8484) n'écoute que sur ce PC.
     network_mode: host
+    init: true                # transmet proprement l'arrêt au serveur
+    stop_grace_period: 15s
+    # enfermé : utilisateur sans droits, aucun privilège Linux, système en lecture seule
+    # (seul ./donnees est modifiable). Une faille dans le serveur ne donnerait rien sur le PC.
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     volumes:
       - ./donnees:/donnees   # base SQLite, modèles, moteurs, clé SSH du PC (donnees/ssh)
     environment:

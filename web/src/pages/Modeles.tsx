@@ -357,7 +357,7 @@ function Fiche({ depot }: { depot: string }) {
                   </div>
                   <div style={{ display: "grid", gap: 12 }}>
                     {props === null && <Squelette h={140} />}
-                    {props?.length === 0 && <div className="vide">{t("Aucun appareil approuvé.")}</div>}
+                    {props?.length === 0 && <div className="vide">{t("Aucun appareil pour l'instant.")}</div>}
                     {props?.map((p) => (
                       <PropositionAppareil key={p.appareil} p={p} a={appareils[p.appareil]} depot={depot} />
                     ))}

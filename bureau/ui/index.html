@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EdgesLab</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --fond: #121316;
+        --encre: #ffffff;
+        --encre-2: rgb(255 255 255 / 0.66);
+        --filet: rgb(255 255 255 / 0.1);
+        --accent: #8fa8ff;
+        --danger: #ff99a4;
+      }
+      @media (prefers-color-scheme: light) {
+        :root {
+          color-scheme: light;
+          --fond: #f5f5f6;
+          --encre: #1a1a1a;
+          --encre-2: rgb(0 0 0 / 0.62);
+          --filet: rgb(0 0 0 / 0.1);
+          --accent: #3a56d4;
+          --danger: #c42b1c;
+        }
+      }
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+      }
+      body {
+        background: var(--fond);
+        color: var(--encre);
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        display: grid;
+        place-items: center;
+      }
+      main {
+        display: grid;
+        justify-items: center;
+        gap: 18px;
+        max-width: 440px;
+        padding: 24px;
+        text-align: center;
+      }
+      .marque {
+        display: grid;
+        gap: 6px;
+        width: 56px;
+      }
+      .marque i {
+        display: block;
+        height: 10px;
+        border-radius: 5px;
+        background: var(--encre);
+        animation: respire 1.6s cubic-bezier(0.23, 1, 0.32, 1) infinite alternate;
+      }
+      .marque i:nth-child(1) {
+        width: 56px;
+      }
+      .marque i:nth-child(2) {
+        width: 38px;
+        background: var(--accent);
+        animation-delay: 0.15s;
+      }
+      .marque i:nth-child(3) {
+        width: 22px;
+        opacity: 0.55;
+        animation-delay: 0.3s;
+      }
+      @keyframes respire {
+        to {
+          transform: scaleX(0.82);
+          transform-origin: left;
+        }
+      }
+      h1 {
+        margin: 6px 0 0;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+      #etat {
+        color: var(--encre-2);
+        font-size: 14px;
+        min-height: 20px;
+      }
+      #erreur {
+        display: none;
+        color: var(--danger);
+        font-size: 13.5px;
+        line-height: 1.5;
+        border: 1px solid var(--filet);
+        border-radius: 10px;
+        padding: 12px 14px;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .marque i {
+          animation: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <div class="marque" aria-hidden="true"><i></i><i></i><i></i></div>
+      <h1>EdgesLab</h1>
+      <div id="etat" role="status">Démarrage…</div>
+      <div id="erreur" role="alert"></div>
+    </main>
+    <script>
+      // messages envoyés par l'application (src-tauri/src/main.rs)
+      window.etat = (t) => {
+        document.getElementById("etat").textContent = t + "…";
+      };
+      window.erreur = (t) => {
+        document.getElementById("etat").textContent = "EdgesLab n'a pas pu démarrer";
+        const e = document.getElementById("erreur");
+        e.textContent = t;
+        e.style.display = "block";
+        document.querySelectorAll(".marque i").forEach((i) => (i.style.animation = "none"));
+      };
+      window.pret = (adresse) => {
+        location.replace(adresse + "/");
+      };
+    </script>
+  </body>

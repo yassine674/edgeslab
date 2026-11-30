@@ -47,6 +47,35 @@ docker compose up -d --build      # première fois : quelques minutes
 
 Les données (base SQLite, modèles, moteurs, clé SSH du PC) sont dans `./donnees`.
 
+Le conteneur est enfermé : il tourne avec un utilisateur sans droits (uid 1000), sans aucun
+privilège Linux (`cap_drop: ALL`, `no-new-privileges`), avec un système en lecture seule ; seul
+`./donnees` est modifiable. Si `./donnees` a été créé par une ancienne version (en root), le
+rendre une fois à votre utilisateur :
+
+```bash
+sudo chown -R 1000:1000 donnees
+```
+
+## Application de bureau
+
+`bureau/` contient l'application de bureau (Tauri). À l'ouverture, elle démarre le serveur
+(`docker compose up -d`) et affiche l'interface dans sa propre fenêtre ; à la fermeture, elle
+l'arrête (`docker compose stop`). Si une tâche tourne encore, elle propose : continuer en
+arrière-plan (le serveur reste allumé), arrêter quand même, ou attendre la fin. EdgesLab ne
+démarre donc plus tout seul avec le PC (`restart: "no"`).
+
+Construire le paquet (rien à installer sur le PC, tout se fait dans Docker) :
+
+```bash
+cd bureau
+docker build -f Dockerfile.construction -t edgeslab-bureau-construction .
+docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/src -v edgeslab-cargo:/cargo edgeslab-bureau-construction
+sudo apt install ./src-tauri/target/release/bundle/deb/EdgesLab_*_amd64.deb
+```
+
+EdgesLab apparaît ensuite dans le menu des applications. Le dossier du projet est trouvé tout
+seul (ou demandé une fois, puis retenu dans `~/.config/edgeslab/bureau.json`).
+
 ## Comment le PC parle aux appareils
 
 **C'est le PC qui appelle les appareils, par SSH** (le port 22 qu'ils ont déjà), comme un
@@ -131,7 +160,7 @@ d'Internet, et seulement pour chercher et télécharger de nouveaux modèles ou 
 (`.github/workflows/agent.yml`) :
 
 ```bash
-git tag v0.2.3 && git push origin v0.2.3
+git tag v0.2.4 && git push origin v0.2.4
 ```
 
 ## Développement

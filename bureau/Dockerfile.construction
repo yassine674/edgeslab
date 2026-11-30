@@ -1,0 +1,12 @@
+# Construit l'application de bureau (Tauri) sans rien installer sur le PC :
+#   docker build -f Dockerfile.construction -t edgeslab-bureau-construction .
+#   docker run --rm -u "$(id -u):$(id -g)" -v "$PWD":/src -v edgeslab-cargo:/cargo edgeslab-bureau-construction
+# Résultat : src-tauri/target/release/bundle/deb/EdgesLab_<version>_amd64.deb
+FROM rust:1-bookworm
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev \
+      libxdo-dev libssl-dev file nodejs npm \
+    && rm -rf /var/lib/apt/lists/*
+ENV CARGO_HOME=/cargo HOME=/tmp npm_config_cache=/tmp/npm
+WORKDIR /src
+CMD ["sh", "-c", "npm install --no-audit --no-fund && npx tauri icon icone.svg && npx tauri build --bundles deb"]

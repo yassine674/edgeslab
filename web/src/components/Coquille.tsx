@@ -67,7 +67,7 @@ export function Coquille({ children }: { children: ReactNode }) {
           </a>
         </div>
         <div className="side-scroll">
-          {liste.length === 0 && <p className="tres-faible petit" style={{ padding: "4px 10px" }}>{t("Aucun appareil approuvé.")}</p>}
+          {liste.length === 0 && <p className="tres-faible petit" style={{ padding: "4px 10px" }}>{t("Aucun appareil pour l'instant.")}</p>}
           {liste.map((a) => {
             const e = etatEdge(a, taches);
             const m = a.mesure;

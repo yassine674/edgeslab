@@ -1,0 +1,216 @@
+// Application de bureau EdgesLab.
+//
+// - À l'ouverture : démarre le serveur EdgesLab (docker compose up -d), attend qu'il réponde,
+//   puis affiche l'interface (http://127.0.0.1:8484, réservée au PC).
+// - À la fermeture : arrête le serveur (docker compose stop). Si une tâche tourne encore
+//   (téléchargement, test, installation...), on demande : attendre la fin, continuer en
+//   arrière-plan (le serveur reste allumé), ou arrêter quand même.
+//
+// Le dossier du projet (celui qui contient docker-compose.yml) est cherché dans
+// EDGESLAB_PROJET, puis ~/.config/edgeslab/bureau.json, puis quelques emplacements courants ;
+// sinon l'application le demande une fois et le retient.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
+
+// adresse de l'interface (réservée au PC) ; EDGESLAB_URL pour une autre instance (essais)
+fn adresse() -> String {
+    std::env::var("EDGESLAB_URL").unwrap_or_else(|_| "http://127.0.0.1:8484".into())
+}
+
+fn config() -> PathBuf {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| dirs_home().join(".config"));
+    base.join("edgeslab").join("bureau.json")
+}
+
+fn dirs_home() -> PathBuf {
+    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn est_projet(p: &Path) -> bool {
+    p.join("docker-compose.yml").is_file()
+}
+
+fn dossier_projet() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("EDGESLAB_PROJET").map(PathBuf::from) {
+        if est_projet(&p) {
+            return Some(p);
+        }
+    }
+    if let Ok(texte) = std::fs::read_to_string(config()) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&texte) {
+            if let Some(p) = v.get("projet").and_then(|x| x.as_str()).map(PathBuf::from) {
+                if est_projet(&p) {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    let home = dirs_home();
+    [home.join("Documents/carriere/edgeslab"), home.join("edgeslab"), home.join("Documents/edgeslab")]
+        .into_iter()
+        .find(|p| est_projet(p))
+}
+
+fn retenir_projet(p: &Path) {
+    let c = config();
+    if let Some(d) = c.parent() {
+        let _ = std::fs::create_dir_all(d);
+    }
+    let _ = std::fs::write(c, serde_json::json!({ "projet": p }).to_string());
+}
+
+fn compose(projet: &Path, args: &[&str]) -> Result<(), String> {
+    let sortie = Command::new("docker")
+        .arg("compose")
+        .args(args)
+        .current_dir(projet)
+        .output()
+        .map_err(|e| format!("Docker est introuvable ({e}). Installez Docker, puis relancez EdgesLab."))?;
+    if sortie.status.success() {
+        Ok(())
+    } else {
+        let err = String::from_utf8_lossy(&sortie.stderr);
+        let derniere = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("erreur inconnue");
+        Err(format!("docker compose {} : {}", args.join(" "), derniere.trim()))
+    }
+}
+
+fn serveur_repond() -> bool {
+    ureq::get(&format!("{}/api/etat", adresse())).timeout(Duration::from_secs(2)).call().is_ok()
+}
+
+fn taches_en_cours() -> usize {
+    let Ok(rep) = ureq::get(&format!("{}/api/taches", adresse())).timeout(Duration::from_secs(3)).call() else {
+        return 0;
+    };
+    let Ok(texte) = rep.into_string() else { return 0 };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(&texte) else { return 0 };
+    v.as_array()
+        .map(|l| l.iter().filter(|t| t.get("etat").and_then(|e| e.as_str()) == Some("en_cours")).count())
+        .unwrap_or(0)
+}
+
+// petit message sur l'écran d'accueil (ui/index.html)
+fn annoncer(fenetre: &WebviewWindow, fonction: &str, texte: &str) {
+    let _ = fenetre.eval(&format!("window.{fonction} && window.{fonction}({})", serde_json::json!(texte)));
+}
+
+fn demarrer(app: AppHandle) {
+    let Some(fenetre) = app.get_webview_window("principale") else { return };
+    let projet = match dossier_projet() {
+        Some(p) => p,
+        None => {
+            annoncer(&fenetre, "etat", "Choisissez le dossier d'EdgesLab (celui qui contient docker-compose.yml)");
+            match app.dialog().file().set_title("Dossier d'EdgesLab").blocking_pick_folder() {
+                Some(choix) => match choix.into_path() {
+                    Ok(p) if est_projet(&p) => {
+                        retenir_projet(&p);
+                        p
+                    }
+                    _ => {
+                        annoncer(&fenetre, "erreur", "Ce dossier ne contient pas docker-compose.yml.");
+                        return;
+                    }
+                },
+                None => {
+                    annoncer(&fenetre, "erreur", "Aucun dossier choisi : EdgesLab ne peut pas démarrer.");
+                    return;
+                }
+            }
+        }
+    };
+    app.manage(Projet(projet.clone()));
+
+    if !serveur_repond() {
+        annoncer(&fenetre, "etat", "Démarrage du serveur EdgesLab");
+        if let Err(e) = compose(&projet, &["up", "-d"]) {
+            annoncer(&fenetre, "erreur", &e);
+            return;
+        }
+        let debut = Instant::now();
+        while !serveur_repond() {
+            if debut.elapsed() > Duration::from_secs(120) {
+                annoncer(&fenetre, "erreur", "Le serveur ne répond pas après 2 minutes (voir : docker compose logs).");
+                return;
+            }
+            thread::sleep(Duration::from_millis(400));
+        }
+    }
+    // la page d'accueil peut ne pas être encore chargée : on répète l'annonce (sans effet une
+    // fois l'interface affichée, car `window.pret` n'y existe pas)
+    for attente in [0, 400, 1200, 2500] {
+        thread::sleep(Duration::from_millis(attente));
+        annoncer(&fenetre, "pret", &adresse());
+    }
+}
+
+struct Projet(PathBuf);
+
+fn arreter_et_quitter(app: &AppHandle) {
+    if let Some(f) = app.get_webview_window("principale") {
+        let _ = f.hide();
+    }
+    if let Some(p) = app.try_state::<Projet>() {
+        let _ = compose(&p.0, &["stop"]);
+    }
+    app.exit(0);
+}
+
+fn fermeture(app: AppHandle) {
+    let n = taches_en_cours();
+    if n == 0 {
+        arreter_et_quitter(&app);
+        return;
+    }
+    let texte = if n == 1 {
+        "Une tâche est encore en cours (téléchargement, test ou installation).".to_string()
+    } else {
+        format!("{n} tâches sont encore en cours (téléchargement, test ou installation).")
+    };
+    let reponse = app
+        .dialog()
+        .message(format!("{texte}\n\nEn arrière-plan, le serveur reste allumé et la tâche continue ; vous la retrouverez à la prochaine ouverture."))
+        .title("Fermer EdgesLab ?")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::YesNoCancelCustom(
+            "Continuer en arrière-plan".into(),
+            "Arrêter quand même".into(),
+            "Attendre la fin".into(),
+        ))
+        .blocking_show_with_result();
+    match reponse {
+        MessageDialogResult::Custom(c) if c == "Continuer en arrière-plan" => app.exit(0),
+        MessageDialogResult::Yes => app.exit(0),
+        MessageDialogResult::Custom(c) if c == "Arrêter quand même" => arreter_et_quitter(&app),
+        MessageDialogResult::No => arreter_et_quitter(&app),
+        _ => {} // attendre : la fenêtre reste ouverte
+    }
+}
+
+fn main() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            let h = app.handle().clone();
+            thread::spawn(move || demarrer(h));
+            Ok(())
+        })
+        .on_window_event(|fenetre, evenement| {
+            if let WindowEvent::CloseRequested { api, .. } = evenement {
+                api.prevent_close();
+                let h = fenetre.app_handle().clone();
+                thread::spawn(move || fermeture(h));
+            }
+        })
+        .run(tauri::generate_context!())
+        .expect("EdgesLab n'a pas pu démarrer");
+}

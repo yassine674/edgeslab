@@ -34,7 +34,13 @@ RUN pip install --no-cache-dir ./serveur
 COPY --from=web /web/dist /opt/web
 COPY --from=agent /agent/dist /opt/agents
 ENV EDGESLAB_DONNEES=/donnees EDGESLAB_WEB=/opt/web EDGESLAB_AGENTS=/opt/agents \
-    EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_PORT=8484
+    EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_PORT=8484 \
+    HOME=/tmp PYTHONDONTWRITEBYTECODE=1
+# EdgesLab ne tourne jamais en root : un utilisateur sans droits (uid 1000, celui de la
+# plupart des PC Linux à un seul utilisateur), propriétaire du seul dossier où il écrit.
+RUN useradd --uid 1000 --user-group --no-create-home --shell /usr/sbin/nologin edgeslab \
+    && mkdir -p /donnees && chown edgeslab:edgeslab /donnees
+USER edgeslab
 VOLUME /donnees
 EXPOSE 8484
 CMD ["edgeslab"]

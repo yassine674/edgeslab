@@ -545,4 +545,6 @@ if WEB.exists():
         fichier = (WEB / chemin).resolve()
         if chemin and fichier.is_file() and fichier.is_relative_to(WEB.resolve()):
             return FileResponse(fichier)
-        return FileResponse(WEB / "index.html")
+        # la page d'entrée n'est jamais gardée en cache : après une mise à jour, la fenêtre
+        # (application de bureau, navigateur) charge tout de suite la nouvelle interface
+        return FileResponse(WEB / "index.html", headers={"Cache-Control": "no-cache"})

@@ -2,7 +2,7 @@
 name: EdgesLab
 description: An instrument for running and measuring local LLMs on edge devices, dressed in the Windows 11 Fluent language (Mica, acrylic, accent bar), where every model meets the real RAM of a device.
 colors:
-  mica: "#1d1f24"
+  mica: "#121316"
   mica-tint-1: "rgb(64 104 178 / 0.34)"
   mica-tint-2: "rgb(118 82 170 / 0.2)"
   card: "rgb(255 255 255 / 0.052)"
@@ -17,7 +17,7 @@ colors:
   ink: "#ffffff"
   ink-2: "rgb(255 255 255 / 0.78)"
   ink-3: "rgb(255 255 255 / 0.6)"
-  accent: "#60cdff"
+  accent: "#8fa8ff"
   accent-hover: "#5bbde9"
   accent-ink: "#001a28"
   ok: "#6ccb5f"
@@ -25,11 +25,11 @@ colors:
   danger: "#ff99a4"
   acrylic: "rgb(40 42 48 / 0.82)"
   smoke: "rgb(0 0 0 / 0.42)"
-  m-poids: "#60cdff"
+  m-poids: "#8fa8ff"
   m-kv: "#c2a0ff"
   m-calcul: "#4fd1c5"
   m-moteur: "#8b8d94"
-  nav-1: "#60cdff"
+  nav-1: "#8fa8ff"
   nav-2: "#c2a0ff"
   nav-3: "#4fd1c5"
   nav-4: "#6ccb5f"
@@ -41,7 +41,7 @@ colors:
   ink-light: "#1a1a1a"
   ink-2-light: "rgb(0 0 0 / 0.66)"
   ink-3-light: "rgb(0 0 0 / 0.58)"
-  accent-light: "#005fb8"
+  accent-light: "#3a56d4"
   accent-ink-light: "#ffffff"
   acrylic-light: "rgb(252 252 252 / 0.85)"
 typography:
@@ -123,25 +123,24 @@ components:
 
 ## Overview
 
-The user pinned the look on 2026-11-30 with two screenshots of the Windows 11 Settings app
-("l'effet glass moderne de Windows 11"), alongside the earlier T3 Code / Grok / OpenMausBot
-family. EdgesLab now speaks Fluent: a tinted **Mica** backdrop that everything sits on, a
-navigation pane with no frame, translucent **setting rows** separated by 3 px, one **accent**
-(Windows blue), and **acrylic** glass for windows that interrupt (add a device, toasts).
-It stays an Operate surface: dense, honest numbers, every automatic value editable. The
-signature is unchanged: the memory strip, one bar per model-on-device against the real RAM.
+History: on 2026-11-30 the user pinned Windows 11 Settings (screenshots), then judged the literal
+Fluent pass too Windows-like and too colorful. Current direction: **modern and sober**, keeping
+the Windows 11 *structures* that worked (device tiles with mini screens, device hero page,
+grouped setting rows, stepped add dialog) without its costume.
+
+- Each device is shown as a **mini screen** (small monitor) displaying the device's real
+  wallpaper (read by the agent); screen sharing plays inside the same frame.
+- Neutral near-black (dark) / near-white (light) background, faint glow only.
+- One accent (soft blue `#8fa8ff` dark, `#3a56d4` light) for focus, selection and live data.
+- Primary button in **ink** (white on dark, black on light), not accent.
+- Monochrome navigation (no colored icons, no accent bar); active item = raised fill.
+- Settings rows grouped in **one card per group** with hairline dividers.
+- Neutral model monograms and device marks; identity hues only in charts.
 
 ## Colors
 
-- **Mica** (body background): base `mica` plus two soft radial tints (blue top-left, violet
-  top-right), fixed. Never a flat grey; never a loud gradient.
-- **Layers**: `card` for rows and panels, `raised` for controls, `raised-2` for hover/selected,
-  `inset` for fields. All translucent white (dark) or translucent white over light mica (light).
-- **Ink**: three levels (`ink`, `ink-2`, `ink-3`), all ≥ 4.5:1 on mica.
-- **Accent** (`#60cdff` dark, `#005fb8` light): selection bar, focus underline, accent button,
-  live data, current step. Nothing decorative.
-- **Navigation icons** take the six `nav-*` hues, one per section, like Windows 11 Settings.
-- **Device identity** hues (`id-*`) stay reserved to device marks and their chart series.
+Tokens live in `web/src/styles.css` (`:root` dark, `[data-theme="light"]`); the last block
+("Passe moderne et sobre") overrides the earlier Fluent layer. Ink levels ≥ 4.5:1 on background.
 
 ## Typography
 
