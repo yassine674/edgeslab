@@ -92,6 +92,17 @@ async def api_appareils():
     return etat.concentrateur.etats()
 
 
+# avant /api/appareils/{id_}, sinon « reseau » serait pris pour un identifiant d'appareil
+@app.get("/api/appareils/reseau")
+async def api_reseau():
+    """Machines qui s'annoncent sur le réseau local (mDNS)."""
+    connus = {(a.get("connexion") or {}).get("hote") for a in etat.stockage.appareils()}
+    trouves = await S.chercher_appareils()
+    for t in trouves:
+        t["deja_ajoute"] = any(ad in connus for ad in t["adresses"])
+    return trouves
+
+
 @app.get("/api/appareils/{id_}")
 async def api_appareil(id_: str):
     e = etat.concentrateur.etat(id_)
@@ -128,16 +139,6 @@ async def api_pc():
     commande = (f"curl -fsSL https://github.com/{DEPOT}/releases/latest/download/install.sh | "
                 f"bash -s -- --cle-pc '{etat.cle_publique}'")
     return {"cle_publique": etat.cle_publique, "empreinte": S.empreinte(etat.cle_publique), "commande": commande}
-
-
-@app.get("/api/appareils/reseau")
-async def api_reseau():
-    """Machines qui s'annoncent sur le réseau local (mDNS)."""
-    connus = {(a.get("connexion") or {}).get("hote") for a in etat.stockage.appareils()}
-    trouves = await S.chercher_appareils()
-    for t in trouves:
-        t["deja_ajoute"] = any(ad in connus for ad in t["adresses"])
-    return trouves
 
 
 @app.post("/api/appareils/sonder")
