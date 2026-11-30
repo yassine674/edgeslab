@@ -1,0 +1,259 @@
+# le stock du PC : modèles téléchargés une seule fois puis envoyés aux appareils, versions
+# fabriquées sur le PC (llama-quantize), qualité mesurée sur le PC (llama-perplexity), et
+# moteurs llama.cpp préparés pour chaque type d'appareil.
+#
+# Toute la partie lourde (quantifier, mesurer la qualité) tourne sur le PC : les edges ne
+# font que la vitesse, la mémoire et l'énergie.
+import asyncio
+import os
+import re
+import shutil
+from pathlib import Path
+
+import httpx
+
+from .catalogue import URL_HF, depot_valide
+
+VERSION_LLAMA = os.environ.get("EDGESLAB_LLAMA_VERSION", "b12852")
+URL_LLAMA = f"https://github.com/ggml-org/llama.cpp/releases/download/{VERSION_LLAMA}"
+# glibc des versions toutes prêtes de llama.cpp (compilées sur Ubuntu 22.04)
+GLIBC_MIN = (2, 35)
+REFERENCE_QUALITE = Path(__file__).parent / "donnees" / "reference_qualite.txt"
+
+
+class ErreurStock(Exception):
+    def __init__(self, message, code="erreur"):
+        super().__init__(message)
+        self.code = code
+
+
+def identifiant(depot, format_):
+    return f"{depot}:{format_}"
+
+
+def dossier_modele(id_):
+    """'bartowski/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M' -> 'bartowski--Qwen2.5-0.5B-Instruct-GGUF--Q4_K_M'."""
+    return re.sub(r"[^A-Za-z0-9._-]", "--", id_.replace("/", "--").replace(":", "--"))
+
+
+def memoire_disponible_pc():
+    try:
+        for ligne in Path("/proc/meminfo").read_text().splitlines():
+            if ligne.startswith("MemAvailable:"):
+                return int(ligne.split()[1]) * 1024
+    except OSError:
+        pass
+    return None
+
+
+class Stock:
+    def __init__(self, racine, stockage, outils_llama=None):
+        self.racine = Path(racine)
+        self.modeles_dir = self.racine / "modeles"
+        self.moteurs_dir = self.racine / "moteurs"
+        self.modeles_dir.mkdir(parents=True, exist_ok=True)
+        self.moteurs_dir.mkdir(parents=True, exist_ok=True)
+        self.stockage = stockage
+        self.outils = Path(outils_llama) if outils_llama else None
+        self._http = httpx.AsyncClient(timeout=httpx.Timeout(30, read=120), follow_redirects=True,
+                                       headers={"User-Agent": "edgeslab/0.1"})
+        self.verrou_lourd = asyncio.Lock()  # une seule tâche lourde à la fois sur le PC
+
+    def chemin(self, modele, index=0):
+        return self.modeles_dir / dossier_modele(modele["id"]) / Path(modele["fichiers"][index]).name
+
+    def chemin_projecteur(self, modele):
+        p = modele.get("projecteur")
+        return self.modeles_dir / dossier_modele(modele["id"]) / Path(p["fichier"]).name if p else None
+
+    # --- téléchargement depuis Hugging Face -------------------------------------------------
+    async def _telecharger_fichier(self, url, cible, ctx, deja, total):
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        partiel = cible.with_suffix(cible.suffix + ".partiel")
+        debut = partiel.stat().st_size if partiel.exists() else 0
+        entetes = {"Range": f"bytes={debut}-"} if debut else {}
+        async with self._http.stream("GET", url, headers=entetes) as r:
+            if r.status_code in (401, 403):
+                raise ErreurStock("modèle protégé : acceptez sa licence sur Hugging Face", "protege")
+            if r.status_code >= 400:
+                raise ErreurStock(f"téléchargement refusé ({r.status_code})", "indisponible")
+            if r.status_code == 200:
+                debut = 0  # le serveur ignore la reprise : on repart de zéro
+            with open(partiel, "ab" if debut else "wb") as f:
+                fait = debut
+                async for morceau in r.aiter_bytes(1 << 20):
+                    f.write(morceau)
+                    fait += len(morceau)
+                    await ctx.progression((deja + fait) / total if total else 0,
+                                          {"octets": deja + fait, "total": total})
+        partiel.rename(cible)
+
+    async def telecharger(self, ctx, depot, version, fiche):
+        if not depot_valide(depot):
+            raise ErreurStock("dépôt invalide", "introuvable")
+        id_ = identifiant(depot, version["format"])
+        dossier = self.modeles_dir / dossier_modele(id_)
+        fichiers = list(version["fichiers"])
+        projecteur = version.get("projecteur")
+        a_telecharger = fichiers + ([projecteur["fichier"]] if projecteur else [])
+        total = version["taille_octets"] + (projecteur["taille_octets"] if projecteur else 0)
+        libre = shutil.disk_usage(self.racine).free
+        if libre < total * 1.05:
+            raise ErreurStock("pas assez de place sur le disque du PC", "disque")
+        deja = 0
+        for f in a_telecharger:
+            cible = dossier / Path(f).name
+            if not cible.exists():
+                await self._telecharger_fichier(f"{URL_HF}/{depot}/resolve/main/{f}", cible, ctx, deja, total)
+            deja += cible.stat().st_size
+        self.stockage.ajouter_modele(id=id_, depot=depot, format=version["format"], fichiers=fichiers,
+                                     projecteur=projecteur, taille_octets=total, architecture=fiche.get("architecture") or {},
+                                     categorie=fiche.get("categorie"), origine="huggingface")
+        return {"modele": id_}
+
+    # --- fabriquer une version (quantification sur le PC) ----------------------------------
+    def _outil(self, nom):
+        candidats = [self.outils / nom] if self.outils else []
+        candidats.append(Path(shutil.which(nom) or "/inexistant"))
+        for c in candidats:
+            if c.exists():
+                return c
+        raise ErreurStock(f"outil {nom} introuvable sur le PC", "outil")
+
+    async def fabriquer(self, ctx, source_id, format_):
+        source = self.stockage.modele(source_id)
+        if not source:
+            raise ErreurStock("version source absente du stock : téléchargez-la d'abord", "source")
+        id_ = identifiant(source["depot"], format_)
+        if self.stockage.modele(id_):
+            return {"modele": id_}
+        entree = self.chemin(source)
+        nom = re.sub(r"(?i)(f16|bf16|f32|q8_0)(?=\.gguf$)", format_, entree.name)
+        if nom == entree.name:
+            nom = entree.stem + f"-{format_}.gguf"
+        sortie = self.modeles_dir / dossier_modele(id_) / nom
+        sortie.parent.mkdir(parents=True, exist_ok=True)
+        if shutil.disk_usage(self.racine).free < source["taille_octets"]:
+            raise ErreurStock("pas assez de place sur le disque du PC", "disque")
+        async with self.verrou_lourd:
+            await ctx.progression(0, {"etape": "quantification"})
+            args = [str(self._outil("llama-quantize"))]
+            if source["format"] not in ("F16", "BF16", "F32"):
+                args.append("--allow-requantize")
+            args += [str(entree), str(sortie), format_, str(max(1, (os.cpu_count() or 4) // 2))]
+            proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
+                                                        stderr=asyncio.subprocess.STDOUT, env=self._env())
+            journal = []
+            try:
+                async for ligne in proc.stdout:
+                    texte = ligne.decode(errors="replace").rstrip()
+                    journal.append(texte)
+                    if m := re.search(r"\[\s*(\d+)/\s*(\d+)\]", texte):
+                        await ctx.progression(int(m.group(1)) / int(m.group(2)), {"etape": "quantification"})
+                code = await proc.wait()
+            except asyncio.CancelledError:
+                proc.kill()
+                sortie.unlink(missing_ok=True)
+                raise
+            if code != 0 or not sortie.exists():
+                sortie.unlink(missing_ok=True)
+                raise ErreurStock("la quantification a échoué : " + " ".join(journal[-3:]), "quantification")
+        self.stockage.ajouter_modele(id=id_, depot=source["depot"], format=format_, fichiers=[nom],
+                                     projecteur=source.get("projecteur"), taille_octets=sortie.stat().st_size,
+                                     architecture=source["architecture"], categorie=source.get("categorie"),
+                                     origine="fabrique")
+        # le projecteur (modèles image) est partagé : on le copie à côté
+        p_src = self.chemin_projecteur(source)
+        if p_src and p_src.exists():
+            p_dst = sortie.parent / p_src.name
+            if not p_dst.exists():
+                shutil.copy2(p_src, p_dst)
+        return {"modele": id_, "taille_octets": sortie.stat().st_size}
+
+    # --- mesurer la qualité (perplexité sur un texte de référence) -------------------------
+    async def mesurer_qualite(self, ctx, modele_id, morceaux=12):
+        m = self.stockage.modele(modele_id)
+        if not m:
+            raise ErreurStock("modèle absent du stock", "introuvable")
+        dispo = memoire_disponible_pc()
+        if dispo is not None and dispo < m["taille_octets"] + 1.5 * 1024 ** 3:
+            raise ErreurStock("pas assez de mémoire libre sur le PC pour mesurer la qualité de ce modèle", "memoire_pc")
+        async with self.verrou_lourd:
+            args = [str(self._outil("llama-perplexity")), "-m", str(self.chemin(m)), "-f", str(REFERENCE_QUALITE),
+                    "-c", "512", "--chunks", str(morceaux), "-t", str(max(1, (os.cpu_count() or 4) // 2)), "-ngl", "0"]
+            proc = await asyncio.create_subprocess_exec(*args, stdout=asyncio.subprocess.PIPE,
+                                                        stderr=asyncio.subprocess.STDOUT, env=self._env())
+            ppl, journal = None, []
+            try:
+                async for ligne in proc.stdout:
+                    texte = ligne.decode(errors="replace")
+                    journal.append(texte.strip())
+                    vus = re.findall(r"\[(\d+)\]([\d.]+)", texte)
+                    if vus:
+                        await ctx.progression(int(vus[-1][0]) / morceaux, {"etape": "qualite",
+                                                                            "ppl_partielle": float(vus[-1][1])})
+                    if f := re.search(r"Final estimate: PPL = ([\d.]+)", texte):
+                        ppl = float(f.group(1))
+                await proc.wait()
+            except asyncio.CancelledError:
+                proc.kill()
+                raise
+        if ppl is None:
+            raise ErreurStock("mesure de qualité impossible : " + " ".join(journal[-3:]), "qualite")
+        self.stockage.modifier_modele(modele_id, perplexite=ppl)
+        return {"modele": modele_id, "perplexite": ppl}
+
+    def _env(self):
+        env = dict(os.environ)
+        if self.outils:
+            env["LD_LIBRARY_PATH"] = f"{self.outils}:{env.get('LD_LIBRARY_PATH', '')}"
+        return env
+
+    def supprimer(self, modele_id):
+        m = self.stockage.modele(modele_id)
+        if not m:
+            return
+        dossier = self.modeles_dir / dossier_modele(modele_id)
+        if dossier.exists() and dossier.resolve().is_relative_to(self.modeles_dir.resolve()):
+            shutil.rmtree(dossier)
+        self.stockage.supprimer_modele(modele_id)
+
+    # --- moteurs llama.cpp pour les appareils ------------------------------------------------
+    @staticmethod
+    def variante_moteur(materiel, acceleration):
+        """Version toute prête de llama.cpp adaptée à l'appareil, ou None (compilation nécessaire)."""
+        os_, arch = materiel.get("os"), materiel.get("architecture")
+        glibc = tuple(int(x) for x in re.findall(r"\d+", materiel.get("glibc") or "0.0")[:2]) or (0, 0)
+        if os_ == "darwin":
+            return {"nom": f"macos-{'arm64' if arch == 'arm64' else 'x64'}", "acceleration": "metal" if arch == "arm64" else "cpu"}
+        if os_ != "linux" or arch not in ("arm64", "amd64"):
+            return None
+        if glibc < GLIBC_MIN:
+            return None
+        a = "arm64" if arch == "arm64" else "x64"
+        if acceleration == "vulkan":
+            return {"nom": f"ubuntu-vulkan-{a}", "acceleration": "vulkan"}
+        if acceleration == "cuda":
+            # les versions CUDA toutes prêtes visent les pilotes récents (CUDA 12.8 / 13.5) ;
+            # une Jetson avec un JetPack plus ancien demande une compilation sur place
+            cuda = tuple(int(x) for x in re.findall(r"\d+", (materiel.get("gpu") or {}).get("cuda") or "0.0")[:2])
+            if a == "x64" and cuda >= (12, 8):
+                return {"nom": "ubuntu-cuda-12.8-x64", "acceleration": "cuda"}
+            if cuda >= (13, 5):
+                return {"nom": f"ubuntu-cuda-13.5-{a}", "acceleration": "cuda"}
+            return {"nom": f"ubuntu-{a}", "acceleration": "cpu", "repli": "cuda_trop_ancien"}
+        return {"nom": f"ubuntu-{a}", "acceleration": "cpu"}
+
+    def archive_moteur(self, variante):
+        return self.moteurs_dir / f"llama-{VERSION_LLAMA}-bin-{variante}.tar.gz"
+
+    async def preparer_moteur(self, ctx, variante):
+        cible = self.archive_moteur(variante)
+        if cible.exists():
+            return {"archive": cible.name}
+        url = f"{URL_LLAMA}/{cible.name}"
+        await self._telecharger_fichier(url, cible, ctx, 0, 0)
+        return {"archive": cible.name}
+
+    async def fermer(self):
+        await self._http.aclose()

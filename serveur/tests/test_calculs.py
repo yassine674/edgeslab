@@ -1,0 +1,114 @@
+# tests des calculs (sans réseau, sans appareil) : en-tête GGUF, estimation, optimisation.
+import json
+import struct
+from pathlib import Path
+
+from edgeslab import estimation as E
+from edgeslab import gguf
+from edgeslab import optimisation as O
+from edgeslab.catalogue import quant_depuis_fichier, versions_depuis_arbre
+
+SELECTION = {s["depot"]: s for s in json.loads((Path(__file__).parents[1] / "edgeslab" / "donnees" / "selection.json").read_text())}
+GIO = 1024 ** 3
+MIO = 1024 ** 2
+
+
+def _chaine(s):
+    b = s.encode()
+    return struct.pack("<Q", len(b)) + b
+
+
+def _gguf_minimal():
+    meta = [("general.architecture", 8, _chaine("llama")), ("llama.block_count", 4, struct.pack("<I", 2)),
+            ("llama.attention.head_count", 4, struct.pack("<I", 4)), ("llama.context_length", 4, struct.pack("<I", 2048)),
+            ("llama.embedding_length", 4, struct.pack("<I", 64)), ("general.file_type", 4, struct.pack("<I", 15))]
+    tenseurs = [("a", [64, 100]), ("b", [64, 64])]
+    o = b"GGUF" + struct.pack("<I", 3) + struct.pack("<Q", len(tenseurs)) + struct.pack("<Q", len(meta))
+    for cle, typ, val in meta:
+        o += _chaine(cle) + struct.pack("<I", typ) + val
+    for nom, dims in tenseurs:
+        o += _chaine(nom) + struct.pack("<I", len(dims)) + b"".join(struct.pack("<Q", d) for d in dims)
+        o += struct.pack("<I", 0) + struct.pack("<Q", 0)
+    return o
+
+
+def test_entete_gguf_et_parametres_exacts():
+    meta, complet = gguf.lire_entete(_gguf_minimal())
+    assert complet
+    a = gguf.architecture(meta)
+    assert a["num_layers"] == 2 and a["num_kv_heads"] == 4 and a["head_dim"] == 16
+    assert a["nb_param"] == 64 * 100 + 64 * 64  # compté sur la liste des tenseurs
+    assert a["format"] == "Q4_K_M"
+
+
+def test_entete_coupe_ne_plante_pas():
+    meta, complet = gguf.lire_entete(_gguf_minimal()[:40])
+    assert not complet
+
+
+def test_cache_kv_llama3_8b():
+    # 2 x 32 couches x 8 têtes KV x 128 x 8192 tokens x 2 octets = 1 Gio (formule de llm_modelfit)
+    arch = {"num_layers": 32, "num_kv_heads": 8, "head_dim": 128}
+    assert E.cache_kv(arch, 8192) == 1 * GIO
+    assert abs(E.cache_kv(arch, 8192, "q8_0", "q8_0") - GIO * 34 / 64) < 1
+
+
+def test_fenetre_glissante_gemma3():
+    arch = {"architecture": "gemma3", "num_layers": 18, "num_kv_heads": 1, "head_dim": 256, "sliding_window": 512}
+    plein = {**arch, "architecture": "llama"}
+    assert E.cache_kv(arch, 32768) < E.cache_kv(plein, 32768) / 4
+
+
+def test_formats_arm_obsoletes_exclus():
+    fichiers = [{"type": "file", "path": "m-Q4_0_4_4.gguf", "size": 1}, {"type": "file", "path": "m-Q4_K_M.gguf", "size": 2},
+                {"type": "file", "path": "mmproj-m-f16.gguf", "size": 3}]
+    v = versions_depuis_arbre(fichiers)
+    assert [x["format"] for x in v] == ["Q4_K_M"]
+    assert v[0]["projecteur_octets"] == 3
+    assert quant_depuis_fichier("dossier/Llama-3.2-1B-Instruct-Q4_K_M.gguf") == ("Q4_K_M", None)
+
+
+def _versions(depot):
+    return [dict(v, exacte=True) for v in SELECTION[depot]["versions"]]
+
+
+def test_pi3_trop_petit_pour_qwen_05b_mais_gemma_270m_tient():
+    pi3 = {"ram_totale": 905 * MIO, "ram_disponible": 600 * MIO, "acceleration": "cpu", "coeurs": 4, "bande_passante_go_s": 3.6}
+    q = SELECTION["Qwen/Qwen2.5-0.5B-Instruct-GGUF"]
+    r = O.proposer(q["architecture"], _versions(q["depot"]), pi3, "equilibre", 4096)
+    assert r["proposition"] is None or r["proposition"]["verdict"] != "ok"
+    g = SELECTION["ggml-org/gemma-3-270m-it-GGUF"]
+    r = O.proposer(g["architecture"], _versions(g["depot"]), pi3, "memoire", 2048)
+    assert r["proposition"] is not None
+
+
+def test_jetson_toutes_les_couches_sur_le_gpu_et_cache_q8():
+    nano = {"ram_totale": int(3.9 * GIO), "ram_disponible": int(3.0 * GIO), "acceleration": "cuda", "coeurs": 4,
+            "bande_passante_go_s": 25.6}
+    s = SELECTION["bartowski/Llama-3.2-1B-Instruct-GGUF"]
+    r = O.proposer(s["architecture"], _versions(s["depot"]), nano, "rapide", 4096)
+    p = r["proposition"]
+    assert p["couches_gpu"] == s["architecture"]["num_layers"] + 1
+    assert p["type_k"] == "q8_0"
+    assert E.BITS_PAR_POIDS[p["format"]] >= O.BITS_PLANCHER
+
+
+def test_threads_egaux_aux_coeurs_physiques_sur_processeur():
+    pc = {"ram_totale": 16 * GIO, "ram_disponible": 9 * GIO, "acceleration": "cpu", "coeurs": 4}
+    s = SELECTION["Qwen/Qwen2.5-0.5B-Instruct-GGUF"]
+    p = O.proposer(s["architecture"], _versions(s["depot"]), pc, "rapide", 4096)["proposition"]
+    assert p["threads"] == 4 and p["couches_gpu"] == 0
+
+
+def test_imposer_un_format_est_respecte():
+    nano = {"ram_totale": int(3.9 * GIO), "ram_disponible": int(3.0 * GIO), "acceleration": "cuda", "coeurs": 4,
+            "bande_passante_go_s": 25.6}
+    s = SELECTION["bartowski/Llama-3.2-1B-Instruct-GGUF"]
+    p = O.proposer(s["architecture"], _versions(s["depot"]), nano, "equilibre", 4096, imposer={"format": "Q8_0"})["proposition"]
+    assert p["format"] == "Q8_0"
+
+
+def test_arguments_llama():
+    p = {"contexte": 4096, "type_k": "q8_0", "type_v": "q8_0", "micro_lot": 256, "threads": 4, "couches_gpu": 99, "flash": True}
+    args = O.arguments_llama(p, "/m.gguf")
+    assert args[args.index("-ctk") + 1] == "q8_0" and args[args.index("-fa") + 1] == "on" and args[args.index("-ub") + 1] == "256"

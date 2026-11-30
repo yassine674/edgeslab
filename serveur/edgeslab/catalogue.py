@@ -1,0 +1,275 @@
+# trouver un modèle : sélection pour les edges, catégories, recherche Hugging Face, fiche détaillée.
+#
+# Comme l'onglet "Découvrir" de LM Studio : une description longue (la fiche du modèle d'origine,
+# pas celle du dépôt GGUF qui est souvent vide), les versions quantifiées avec leur taille exacte,
+# et l'architecture lue dans l'en-tête GGUF (premier mégaoctet seulement).
+import asyncio
+import json
+import re
+import time
+from pathlib import Path
+
+import httpx
+
+from . import gguf
+
+URL_HF = "https://huggingface.co"
+DONNEES = Path(__file__).parent / "donnees"
+SELECTION = json.loads((DONNEES / "selection.json").read_text()) if (DONNEES / "selection.json").exists() else []
+
+# catégories (ce que llama.cpp sait faire) -> tâche Hugging Face
+CATEGORIES = {
+    "texte": "text-generation",
+    "image": "image-text-to-text",
+    "embeddings": "feature-extraction",
+}
+TACHE_VERS_CATEGORIE = {"text-generation": "texte", "image-text-to-text": "image", "feature-extraction": "embeddings",
+                        "sentence-similarity": "embeddings", "text2text-generation": "texte"}
+
+MOTIF_QUANT = re.compile(r"(?:^|[-_.])((?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|FP16|F32))$", re.IGNORECASE)
+MOTIF_FRAGMENT = re.compile(r"-(\d{5})-of-(\d{5})$", re.IGNORECASE)
+MOTIF_DEPOT = re.compile(r"^[A-Za-z0-9][\w.\-]{0,95}/[\w.\-]{1,96}$")
+LECTURE_INITIALE = 1024 * 1024
+LECTURE_MAX = 16 * 1024 * 1024
+
+
+class ErreurCatalogue(Exception):
+    def __init__(self, message, code="indisponible"):
+        super().__init__(message)
+        self.code = code
+
+
+def depot_valide(depot):
+    return bool(MOTIF_DEPOT.match(depot or "")) and ".." not in depot
+
+
+def quant_depuis_fichier(chemin):
+    """'dossier/Llama-3.2-1B-Instruct-Q4_K_M.gguf' -> ('Q4_K_M', n° de morceau ou None)."""
+    nom = chemin.rsplit("/", 1)[-1]
+    if not nom.lower().endswith(".gguf") or "mmproj" in nom.lower():
+        return None
+    base = nom[:-5]
+    m_frag = MOTIF_FRAGMENT.search(base)
+    base = MOTIF_FRAGMENT.sub("", base)
+    m = MOTIF_QUANT.search(base)
+    if not m:
+        return None
+    q = m.group(1).upper().replace("FP16", "F16")
+    return q, (int(m_frag.group(1)) if m_frag else None)
+
+
+def versions_depuis_arbre(fichiers):
+    """Fichiers d'un dépôt -> versions (une par format), de la plus légère à la plus lourde."""
+    versions, projecteurs = {}, []
+    for f in fichiers:
+        if f.get("type") != "file":
+            continue
+        taille = (f.get("lfs") or {}).get("size") or f.get("size", 0)
+        chemin = f["path"]
+        if "mmproj" in chemin.lower() and chemin.lower().endswith(".gguf"):
+            projecteurs.append({"fichier": chemin, "taille_octets": taille})
+            continue
+        q = quant_depuis_fichier(chemin)
+        if q is None:
+            continue
+        fmt, morceau = q
+        if re.fullmatch(r"Q4_0_\d_\d", fmt):
+            continue  # anciens formats ARM (Q4_0_4_4...) que llama.cpp ne lit plus
+        v = versions.setdefault(fmt, {"format": fmt, "taille_octets": 0, "fichiers": [], "exacte": True,
+                                      "source": "huggingface"})
+        v["taille_octets"] += taille
+        v["fichiers"].append(chemin)
+    projecteur = min(projecteurs, key=lambda p: p["taille_octets"], default=None)
+    for v in versions.values():
+        v["fichiers"].sort()
+        v["projecteur"] = projecteur
+        v["projecteur_octets"] = projecteur["taille_octets"] if projecteur else 0
+    return sorted(versions.values(), key=lambda v: v["taille_octets"])
+
+
+def _resume_readme(texte, limite=6000):
+    """README Markdown -> texte de présentation : sans l'en-tête YAML, sans les balises HTML lourdes."""
+    if texte.startswith("---"):
+        fin = texte.find("\n---", 3)
+        if fin != -1:
+            texte = texte[fin + 4:]
+    texte = re.sub(r"<(script|style)[\s\S]*?</\1>", "", texte, flags=re.IGNORECASE)
+    texte = re.sub(r"<img[^>]*>", "", texte, flags=re.IGNORECASE)
+    texte = re.sub(r"</?(div|p|span|a|br|center|h\d|table|tr|td|th|thead|tbody|picture|source)[^>]*>", "\n", texte,
+                   flags=re.IGNORECASE)
+    texte = re.sub(r"\n{3,}", "\n\n", texte).strip()
+    if len(texte) > limite:
+        coupe = texte.rfind("\n\n", 0, limite)
+        texte = texte[:coupe if coupe > limite // 2 else limite].rstrip() + "\n\n…"
+    return texte
+
+
+class Catalogue:
+    DUREE_CACHE_S = 15 * 60
+
+    def __init__(self, transport=None, jeton_hf=None):
+        entetes = {"User-Agent": "edgeslab/0.1"}
+        if jeton_hf:
+            entetes["Authorization"] = f"Bearer {jeton_hf}"
+        self._http = httpx.AsyncClient(transport=transport, timeout=10, follow_redirects=True, headers=entetes)
+        self._cache = {}
+        self._en_cours = {}
+
+    def _lire_cache(self, cle):
+        t = self._cache.get(cle)
+        if t and time.monotonic() - t[0] < self.DUREE_CACHE_S:
+            return t[1]
+        return None
+
+    def _garder(self, cle, valeur):
+        if len(self._cache) > 800:
+            self._cache.pop(next(iter(self._cache)))
+        self._cache[cle] = (time.monotonic(), valeur)
+        return valeur
+
+    async def _get(self, chemin, params=None, entetes=None, brut=False):
+        try:
+            r = await self._http.get(f"{URL_HF}{chemin}", params=params, headers=entetes)
+        except httpx.TransportError as e:
+            raise ErreurCatalogue("Hugging Face injoignable : le PC a-t-il accès à Internet ?", "hors_ligne") from e
+        if r.status_code in (401, 403):
+            raise ErreurCatalogue("modèle protégé : acceptez sa licence sur Hugging Face", "protege")
+        if r.status_code == 404:
+            raise ErreurCatalogue("modèle introuvable", "introuvable")
+        if r.status_code == 429:
+            raise ErreurCatalogue("Hugging Face est saturé : réessayez dans une minute", "sature")
+        if r.status_code >= 400:
+            raise ErreurCatalogue(f"Hugging Face a répondu {r.status_code}")
+        return r if brut else r.json()
+
+    # --- recherche ---------------------------------------------------------------------
+
+    def selection(self, categorie=None):
+        return [s for s in SELECTION if not categorie or s.get("categorie") == categorie]
+
+    async def rechercher(self, q="", categorie=None, tri="downloads", limite=30):
+        cle = ("recherche", q, categorie, tri, limite)
+        if (c := self._lire_cache(cle)) is not None:
+            return c
+        params = [("filter", "gguf"), ("sort", tri), ("direction", "-1"), ("limit", str(limite)),
+                  ("expand[]", "downloads"), ("expand[]", "likes"), ("expand[]", "pipeline_tag"),
+                  ("expand[]", "gated"), ("expand[]", "lastModified"), ("expand[]", "tags")]
+        if q:
+            params.append(("search", q))
+        if categorie in CATEGORIES:
+            params.append(("pipeline_tag", CATEGORIES[categorie]))
+        donnees = await self._get("/api/models", params)
+        resultats = []
+        for m in donnees:
+            cat = TACHE_VERS_CATEGORIE.get(m.get("pipeline_tag"))
+            if categorie is None and cat is None:
+                continue  # synthèse vocale, diffusion... : pas pour llama.cpp
+            tags = m.get("tags") or []
+            resultats.append({
+                "depot": m["id"], "auteur": m["id"].split("/")[0], "categorie": cat or categorie,
+                "telechargements": m.get("downloads", 0), "likes": m.get("likes", 0),
+                "protege": bool(m.get("gated")), "modifie": m.get("lastModified"),
+                "base": next((t.split(":", 2)[-1] for t in tags if t.startswith("base_model:quantized:")), None),
+                "licence": next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), None),
+            })
+        return self._garder(cle, resultats)
+
+    # --- fiche d'un dépôt --------------------------------------------------------------
+
+    async def fiche(self, depot):
+        if not depot_valide(depot):
+            raise ErreurCatalogue("nom de dépôt invalide", "introuvable")
+        cle = ("fiche", depot)
+        if (c := self._lire_cache(cle)) is not None:
+            return c
+        if depot not in self._en_cours:
+            self._en_cours[depot] = asyncio.ensure_future(self._lire_fiche(depot))
+        try:
+            fiche = await asyncio.shield(self._en_cours[depot])
+        finally:
+            t = self._en_cours.get(depot)
+            if t is not None and t.done():
+                del self._en_cours[depot]
+        return self._garder(cle, fiche)
+
+    async def _lire_fiche(self, depot):
+        infos, arbre = await asyncio.gather(
+            self._get(f"/api/models/{depot}", [("expand[]", x) for x in
+                                               ("downloads", "likes", "pipeline_tag", "gated", "cardData", "lastModified",
+                                                "tags", "author")]),
+            self._get(f"/api/models/{depot}/tree/main", {"recursive": "true"}),
+        )
+        versions = versions_depuis_arbre(arbre)
+        if not versions:
+            raise ErreurCatalogue("ce dépôt ne contient pas de fichier GGUF utilisable", "gguf")
+        carte = infos.get("cardData") or {}
+        tags = infos.get("tags") or []
+        base = carte.get("base_model")
+        if isinstance(base, list):
+            base = base[0] if base else None
+        base = base or next((t.split(":", 2)[-1] for t in tags if t.startswith("base_model:quantized:")), None)
+
+        # la version la plus légère suffit pour lire l'architecture (identique pour toutes)
+        legere = versions[0]
+        arch, erreur_arch = None, None
+        connu = next((s for s in SELECTION if s["depot"] == depot and s.get("architecture")), None)
+
+        async def lire_arch():
+            if connu:
+                return connu["architecture"]
+            return await self.architecture(depot, legere["fichiers"][0])
+
+        # architecture (en-tête GGUF) et description en parallèle
+        resultats = await asyncio.gather(lire_arch(), self._description(depot, base), return_exceptions=True)
+        if isinstance(resultats[0], ErreurCatalogue):
+            erreur_arch = resultats[0].code
+        elif isinstance(resultats[0], BaseException):
+            raise resultats[0]
+        else:
+            arch = resultats[0]
+        description = resultats[1] if not isinstance(resultats[1], BaseException) else None
+        return {
+            "depot": depot, "auteur": depot.split("/")[0], "base": base,
+            "categorie": TACHE_VERS_CATEGORIE.get(infos.get("pipeline_tag"), "texte"),
+            "telechargements": infos.get("downloads", 0), "likes": infos.get("likes", 0),
+            "protege": bool(infos.get("gated")), "modifie": infos.get("lastModified"),
+            "licence": carte.get("license") or next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), None),
+            "langues": carte.get("language") if isinstance(carte.get("language"), list) else
+                       ([carte["language"]] if carte.get("language") else []),
+            "versions": versions, "architecture": arch, "erreur_architecture": erreur_arch,
+            "description": description, "vision": bool(legere.get("projecteur")),
+        }
+
+    async def _description(self, depot, base):
+        """Fiche du modèle d'origine (plus complète), sinon celle du dépôt GGUF."""
+        for d in [x for x in (base, depot) if x and depot_valide(x)]:
+            try:
+                r = await self._get(f"/{d}/raw/main/README.md", brut=True)
+            except ErreurCatalogue:
+                continue
+            texte = _resume_readme(r.text)
+            if len(texte) > 200:
+                return {"source": d, "texte": texte}
+        return None
+
+    async def architecture(self, depot, fichier):
+        cle = ("arch", depot, fichier)
+        if (c := self._lire_cache(cle)) is not None:
+            return c
+        n = LECTURE_INITIALE
+        while True:
+            r = await self._get(f"/{depot}/resolve/main/{fichier}", entetes={"Range": f"bytes=0-{n - 1}"}, brut=True)
+            octets = r.content
+            try:
+                meta, complet = gguf.lire_entete(octets)
+            except gguf.ErreurGGUF as e:
+                raise ErreurCatalogue(str(e), "gguf") from e
+            if complet or n >= LECTURE_MAX or len(octets) < n:
+                break
+            n *= 4
+        if not gguf.architecture_complete(meta):
+            raise ErreurCatalogue("architecture absente de l'en-tête GGUF", "gguf")
+        return self._garder(cle, gguf.architecture(meta))
+
+    async def fermer(self):
+        await self._http.aclose()

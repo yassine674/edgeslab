@@ -1,0 +1,479 @@
+import { ArrowLeft, Play, Square } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, suivreTache, toast, useEtat, type Tache } from "../api";
+import { Barre, MarqueAppareil } from "../components/commun";
+import { Barres, Courbe } from "../components/graphiques";
+import { langueActuelle, nomTest, questionTest, t, useLangue } from "../i18n";
+import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, useRoute } from "../outils";
+import { EtatTache } from "./Accueil";
+
+const BASE = ["rapide", "general"];
+const CIBLES = ["contexte_long", "limite_memoire", "chauffe", "gpu", "demarrage", "energie", "quantification"];
+
+export function Tests() {
+  const { parties } = useRoute();
+  if (parties[1]) return <DetailTest id={parties[1]} />;
+  return <Lanceur />;
+}
+
+function Lanceur() {
+  useLangue();
+  const { params } = useRoute();
+  const appareils = useEtat((e) => e.appareils);
+  const stock = useEtat((e) => e.stock);
+  const taches = useEtat((e) => e.taches);
+  const definitions = useEtat((e) => e.tests);
+  const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
+  const [appareil, setAppareil] = useState(params.get("appareil") ?? approuves[0]?.id ?? "");
+  const [modele, setModele] = useState(params.get("modele") ?? stock[0]?.id ?? "");
+  const [dureeChauffe, setDureeChauffe] = useState(300);
+  const a = appareils[appareil];
+  const tests = Object.values(taches)
+    .filter((x) => x.type === "test")
+    .sort((x, y) => y.cree - x.cree);
+
+  async function lancer(type: string) {
+    try {
+      const r = await api("/api/tests", { corps: { type, appareil, modele, reglages: { objectif: "equilibre" }, options: type === "chauffe" ? { duree_s: dureeChauffe } : {} } });
+      naviguer(`/tests/${r.tache}`);
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
+
+  const ligneTest = (type: string) => {
+    const def = definitions[type] ?? {};
+    const impossible = def.accel && a?.acceleration === "cpu";
+    return (
+      <div key={type} className="ligne" style={{ gridTemplateColumns: "minmax(0, 1fr) 150px auto" }}>
+        <div>
+          <div className="gras" style={{ fontWeight: 560 }}>{nomTest(type)}</div>
+          <div className="faible petit">{questionTest(type)}</div>
+          {type === "chauffe" && (
+            <label className="tres-faible petit" style={{ display: "inline-flex", gap: 8, alignItems: "center", marginTop: 6 }}>
+              {langueActuelle() === "fr" ? "Durée" : "Duration"}
+              <select className="champ" style={{ height: 28, width: 100 }} value={dureeChauffe} onChange={(e) => setDureeChauffe(+e.target.value)}>
+                {[120, 300, 600, 1200].map((s) => (
+                  <option key={s} value={s}>
+                    {s / 60} min
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+        </div>
+        <span className="num tres-faible petit">{impossible ? t("Pas de GPU sur cet appareil") : type === "chauffe" ? `${dureeChauffe / 60} min` : def.duree}</span>
+        <button className="btn petit" disabled={!appareil || !modele || !a?.en_ligne || impossible} onClick={() => lancer(type)} title={impossible ? (langueActuelle() === "fr" ? "Pas de GPU utilisable" : "No usable GPU") : undefined}>
+          <Play size={12} /> {t("Lancer")}
+        </button>
+      </div>
+    );
+  };
+
+  return (
+    <>
+      <Barre titre={t("Tests")} />
+      <div className="page">
+        <div className="contenu large grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) 400px" }}>
+          <div>
+            <div className="grille-page" style={{ ["--cols" as any]: "1fr 1fr", ["--gap" as any]: "12px" }}>
+              <label style={{ display: "grid", gap: 6 }}>
+                <span className="tres-faible petit">{t("Appareil")}</span>
+                <select className="champ" value={appareil} onChange={(e) => setAppareil(e.target.value)}>
+                  <option value="" disabled>
+                    {t("Choisissez un appareil")}
+                  </option>
+                  {approuves.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.nom} · {x.fiche.nom_carte}
+                      {x.en_ligne ? "" : ` (${t("Hors ligne").toLowerCase()})`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label style={{ display: "grid", gap: 6 }}>
+                <span className="tres-faible petit">{t("Modèle")} · {t("Stock du PC")}</span>
+                <select className="champ" value={modele} onChange={(e) => setModele(e.target.value)}>
+                  <option value="" disabled>
+                    {t("Choisissez un modèle")}
+                  </option>
+                  {stock.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {nomModele(m.id)} · {octets(m.taille_octets)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            {stock.length === 0 && (
+              <div className="vide" style={{ marginTop: 16 }}>
+                <p>{t("Aucun modèle dans le stock du PC.")}</p>
+                <a className="btn" href="/modeles" onClick={(e) => lien(e, "/modeles")}>
+                  {t("Modèles")}
+                </a>
+              </div>
+            )}
+            <p className="tres-faible petit" style={{ marginTop: 10 }}>
+              {langueActuelle() === "fr"
+                ? "Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, cache du prompt désactivé. Réglages : la proposition équilibrée d'EdgesLab pour l'appareil."
+                : "Same conditions for all: temperature 0, fixed seed, fixed answer length, prompt cache disabled. Settings: EdgesLab's balanced proposal for the device."}
+            </p>
+            <div className="section">
+              <div className="section-tete">
+                <h2>{t("Tests de base")}</h2>
+              </div>
+              <div className="cadre liste">{BASE.map(ligneTest)}</div>
+            </div>
+            <div className="section">
+              <div className="section-tete">
+                <h2>{t("Tests ciblés")}</h2>
+                <span className="aide">{langueActuelle() === "fr" ? "Une question précise chacun." : "One precise question each."}</span>
+              </div>
+              <div className="cadre liste">{CIBLES.map(ligneTest)}</div>
+            </div>
+          </div>
+          <aside>
+            <div className="section-tete">
+              <h2>{t("Historique")}</h2>
+            </div>
+            <div className="cadre liste">
+              {tests.length === 0 && <p className="tres-faible petit" style={{ padding: 16 }}>{t("Aucune tâche pour l'instant.")}</p>}
+              {tests.slice(0, 30).map((x) => (
+                <a key={x.id} className="ligne" href={`/tests/${x.id}`} onClick={(e) => lien(e, `/tests/${x.id}`)} style={{ gridTemplateColumns: "24px 1fr auto", padding: "10px 14px" }}>
+                  {x.appareil && appareils[x.appareil] ? <MarqueAppareil a={appareils[x.appareil]} petite /> : <span />}
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontSize: 13.5 }}>
+                      {nomTest(x.sous_type ?? "")}
+                      {x.resultat?.score != null && <span className="num tres-faible"> · {x.resultat.score}/100</span>}
+                    </div>
+                    <div className="tres-faible petit" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                      {nomModele(x.modele)} · {depuis(x.cree)}
+                    </div>
+                  </div>
+                  <EtatTache x={x} />
+                </a>
+              ))}
+            </div>
+          </aside>
+        </div>
+      </div>
+    </>
+  );
+}
+
+function DetailTest({ id }: { id: string }) {
+  useLangue();
+  const taches = useEtat((e) => e.taches);
+  const appareils = useEtat((e) => e.appareils);
+  const [x, setX] = useState<Tache | null>(taches[id] ?? null);
+  const [points, setPoints] = useState<any[]>([]);
+  const [etape, setEtape] = useState<string>("");
+
+  useEffect(() => {
+    api<Tache>(`/api/taches/${id}`).then(setX).catch(() => {});
+    setPoints([]);
+    return suivreTache(id, (ev) => {
+      if (ev.type === "point") setPoints((p) => [...p, ev.point]);
+      if (ev.type === "progression" && ev.message?.etape) setEtape(ev.message.etape);
+      if (ev.type === "termine" || ev.type === "erreur") api<Tache>(`/api/taches/${id}`).then(setX);
+    });
+  }, [id]);
+  useEffect(() => {
+    if (taches[id]) setX((v) => ({ ...(v ?? taches[id]), ...taches[id], resultat: taches[id].resultat ?? v?.resultat }));
+  }, [taches[id]?.etat, taches[id]?.progression]);
+
+  if (!x) return <Barre titre="…" />;
+  const a = x.appareil ? appareils[x.appareil] : null;
+  const r = x.resultat ?? {};
+  const type = x.sous_type ?? "";
+  const pts = (r.points ?? points).filter((p: any) => p.etiquette !== "chauffe");
+  return (
+    <>
+      <Barre
+        fil={
+          <a href="/tests" className="btn fantome petit" onClick={(e) => lien(e, "/tests")}>
+            <ArrowLeft size={14} /> {t("Tests")}
+          </a>
+        }
+        titre={nomTest(type)}
+        actions={
+          x.etat === "en_cours" && (
+            <button className="btn petit" onClick={() => api(`/api/taches/${id}/annuler`, { corps: {} })}>
+              <Square size={12} /> {t("Annuler")}
+            </button>
+          )
+        }
+      />
+      <div className="page">
+        <div className="contenu">
+          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+            {a && <MarqueAppareil a={a} />}
+            <div>
+              <h2 className="titre-page" style={{ margin: 0 }}>
+                {nomTest(type)} · {nomModele(x.modele)}
+              </h2>
+              <p className="sous-titre">
+                {questionTest(type)} {a?.nom} · {depuis(x.cree)}
+              </p>
+            </div>
+            <span style={{ marginLeft: "auto" }}>
+              <EtatTache x={x} />
+            </span>
+          </div>
+          {x.etat === "en_cours" && etape && <p className="faible petit" style={{ marginTop: 12 }}>{etape}</p>}
+          {x.etat === "erreur" && <div className="erreur-bloc" style={{ marginTop: 16 }}>{x.message}</div>}
+
+          {(r.memoire_octets || r.estime_octets) && <EstimeMesure r={r} couleur={a ? identite(a.id) : "var(--accent)"} />}
+
+          {(r.ecriture_tokens_s != null || r.score != null) && (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 1, background: "var(--hairline)", border: "1px solid var(--hairline)", borderRadius: 12, overflow: "hidden", marginTop: 22 }}>
+              {[
+                [t("Score"), r.score != null ? `${r.score}` : "–", "/ 100"],
+                [t("Écriture"), nombre(r.ecriture_tokens_s, 1), "tokens/s"],
+                [t("Lecture"), nombre(r.prefill_tokens_s, 0), "tokens/s"],
+                [t("Premier mot"), duree(r.ttft_s), ""],
+                [t("Mémoire mesurée"), octets(r.memoire_octets ?? r.ram_max_octets), ""],
+                [t("Énergie"), r.joules_par_token ? nombre(r.joules_par_token, 2) : "–", r.joules_par_token ? "J/token" : langueActuelle() === "fr" ? "non mesurable" : "not measurable"],
+              ].map(([titre, v, u]) => (
+                <div key={titre} style={{ background: "var(--card)", padding: "14px 16px" }}>
+                  <div className="tres-faible petit">{titre}</div>
+                  <div className="num" style={{ fontSize: 20, fontWeight: 560 }}>
+                    {v} <span className="tres-faible" style={{ fontSize: 12 }}>{u}</span>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          <ResultatSpecifique type={type} r={r} pts={pts} couleur={a ? identite(a.id) : "var(--accent)"} />
+
+          {pts.length > 0 && (
+            <div className="section">
+              <div className="section-tete">
+                <h2>{t("Mesures")}</h2>
+                <span className="aide num">{pts.length}</span>
+              </div>
+              <div className="cadre">
+                <table className="donnees">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th className="d">{t("Lecture")}</th>
+                      <th className="d">{t("Écriture")}</th>
+                      <th className="d">{t("Premier mot")}</th>
+                      <th className="d">Tokens</th>
+                      <th className="d">RAM</th>
+                      <th className="d">°C</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pts.map((p: any, i: number) => (
+                      <tr key={i}>
+                        <td className="faible">{p.etiquette}</td>
+                        <td className="num d">{nombre(p.prefill_tokens_s, 1)}</td>
+                        <td className="num d">{nombre(p.ecriture_tokens_s, 1)}</td>
+                        <td className="num d">{duree(p.ttft_s)}</td>
+                        <td className="num d faible">
+                          {entier(p.tokens_prompt)} → {entier(p.tokens_generes)}
+                        </td>
+                        <td className="num d faible">{octets(p.ram_max_octets)}</td>
+                        <td className="num d faible">{p.temp_max_c != null ? nombre(p.temp_max_c, 0) : "–"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+          {r.reglages && (
+            <p className="tres-faible petit num" style={{ marginTop: 16 }}>
+              {t("Réglages")} : ctx {r.reglages.contexte} · KV {r.reglages.type_k} · ub {r.reglages.micro_lot} · t {r.reglages.threads} · ngl {r.reglages.couches_gpu}
+            </p>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function EstimeMesure({ r, couleur }: { r: any; couleur: string }) {
+  const fr = langueActuelle() === "fr";
+  const lignes: [string, number | null, number | null, (v: number) => string][] = [
+    [t("Mémoire"), r.estime_octets ?? null, r.memoire_octets ?? null, (v) => octets(v)],
+    [t("Écriture"), r.vitesse_estimee ?? null, r.ecriture_tokens_s ?? null, (v) => `${nombre(v, 1)} tok/s`],
+  ];
+  return (
+    <section className="cadre" style={{ marginTop: 22 }}>
+      <div className="cadre-tete">{t("Estimé contre mesuré")}</div>
+      <div className="cadre-corps" style={{ display: "grid", gap: 16 }}>
+        {lignes.map(([nom, est, mes, f]) => {
+          const max = Math.max(est ?? 0, mes ?? 0, 1e-9);
+          return (
+            <div key={nom} style={{ display: "grid", gridTemplateColumns: "minmax(64px, 110px) minmax(0, 1fr)", gap: 14, alignItems: "center" }}>
+              <span className="faible">{nom}</span>
+              <div style={{ display: "grid", gap: 6 }}>
+                {[
+                  [t("Estimé"), est, "var(--ink-3)"],
+                  [t("Mesuré"), mes, couleur],
+                ].map(([etiq, v, c]: any) => (
+                  <div key={etiq} style={{ display: "grid", gridTemplateColumns: "52px minmax(48px, 1fr) auto", gap: 10, alignItems: "center" }}>
+                    <span className="tres-faible petit">{etiq}</span>
+                    <div className="memoire-barre fine">{v != null && <span style={{ width: `${(100 * v) / max}%`, background: c }} />}</div>
+                    <span className="num petit" style={{ textAlign: "right" }}>
+                      {v != null ? `${etiq === t("Estimé") ? "≈ " : ""}${f(v)}` : fr ? "pas d'estimation" : "no estimate"}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function ResultatSpecifique({ type, r, pts, couleur }: { type: string; r: any; pts: any[]; couleur: string }) {
+  const fr = langueActuelle() === "fr";
+  if (type === "contexte_long" && pts.length > 1)
+    return (
+      <div className="section">
+        <div className="section-tete">
+          <h2>{t("Vitesse d'écriture selon la longueur du contexte")}</h2>
+          {r.baisse_pct != null && <span className="aide num">−{nombre(r.baisse_pct, 0)} %</span>}
+        </div>
+        <div className="cadre cadre-corps">
+          <Courbe series={[{ nom: "écriture", couleur, points: pts.map((p) => ({ x: p.contexte_tokens ?? p.tokens_prompt, y: p.ecriture_tokens_s })) }]} unitX="tokens" unitY="tok/s" />
+        </div>
+      </div>
+    );
+  if (type === "chauffe" && pts.length > 1)
+    return (
+      <div className="section">
+        <div className="section-tete">
+          <h2>{t("Ralentissement à la chauffe")}</h2>
+          {r.baisse_pct != null && <span className="aide num">{nombre(r.debut_tokens_s, 1)} → {nombre(r.fin_tokens_s, 1)} tok/s</span>}
+          {r.bridage && <span className="etiquette trop">{fr ? "bridage détecté" : "throttling detected"}</span>}
+        </div>
+        <div className="cadre cadre-corps" style={{ display: "grid", gap: 16 }}>
+          <Courbe series={[{ nom: "tok/s", couleur, points: pts.map((p) => ({ x: p.t_s ?? 0, y: p.ecriture_tokens_s })) }]} unitX="s" unitY="tok/s" pointsVisibles={false} />
+          {pts.some((p) => p.temp_max_c) && <Courbe hauteur={150} series={[{ nom: "°C", couleur: "var(--warn)", points: pts.filter((p) => p.temp_max_c).map((p) => ({ x: p.t_s ?? 0, y: p.temp_max_c })) }]} unitX="s" unitY="°C" pointsVisibles={false} />}
+        </div>
+      </div>
+    );
+  if (type === "gpu" && r.resultats)
+    return (
+      <div className="section">
+        <div className="section-tete">
+          <h2>{t("Effet des couches sur le GPU")}</h2>
+        </div>
+        <div className="cadre cadre-corps">
+          <Barres unite="tok/s" lignes={r.resultats.map((x: any) => ({ nom: `${x.couches_gpu} ${fr ? "couches" : "layers"}`, sous: x.puissance_moyenne_w ? `${nombre(x.puissance_moyenne_w, 1)} W` : undefined, valeur: x.ecriture_tokens_s ?? 0, couleur }))} />
+        </div>
+      </div>
+    );
+  if (type === "quantification" && r.resultats)
+    return (
+      <div className="section">
+        <div className="section-tete">
+          <h2>{t("Qualité contre vitesse")}</h2>
+        </div>
+        <div className="cadre">
+          <table className="donnees">
+            <thead>
+              <tr>
+                <th>{t("Format")}</th>
+                <th className="d">{t("Taille")}</th>
+                <th className="d">{t("Écriture")}</th>
+                <th className="d">{t("Mémoire mesurée")}</th>
+                <th className="d">{fr ? "Perplexité (PC)" : "Perplexity (PC)"}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {r.resultats.map((x: any) => (
+                <tr key={x.format}>
+                  <td className="num gras">{x.format}</td>
+                  <td className="num d">{octets(x.taille_octets)}</td>
+                  <td className="num d">{x.erreur ? x.erreur : `${nombre(x.ecriture_tokens_s, 1)} tok/s`}</td>
+                  <td className="num d">{octets(x.memoire_octets)}</td>
+                  <td className="num d faible">{x.perplexite ? nombre(x.perplexite, 3) : fr ? "non mesurée" : "not measured"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  if (type === "limite_memoire" && r.essais)
+    return (
+      <div className="section">
+        <div className="section-tete">
+          <h2>{t("Limite mémoire")}</h2>
+          {r.contexte_max_ok && (
+            <span className="aide">
+              {fr ? "plus grand contexte sans saturer" : "largest context without saturating"} : <span className="num">{entier(r.contexte_max_ok)}</span>
+            </span>
+          )}
+        </div>
+        <div className="cadre">
+          <table className="donnees">
+            <thead>
+              <tr>
+                <th className="d">{t("Contexte")}</th>
+                <th className="d">{t("Mémoire estimée")}</th>
+                <th className="d">{t("Mémoire mesurée")}</th>
+                <th className="d">{t("Écriture")}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {r.essais.map((e: any) => (
+                <tr key={e.contexte}>
+                  <td className="num d">{entier(e.contexte)}</td>
+                  <td className="num d">≈ {octets(e.estime_octets)}</td>
+                  <td className="num d">{octets(e.memoire_octets)}</td>
+                  <td className="num d">{e.ecriture_tokens_s ? `${nombre(e.ecriture_tokens_s, 1)} tok/s` : "–"}</td>
+                  <td className="d">
+                    <span className={`etiquette ${e.resultat === "ok" ? "ok" : e.resultat === "swap" ? "juste" : "trop"}`}>
+                      {e.resultat === "ok" ? "OK" : e.resultat === "swap" ? "swap" : e.resultat === "evite" ? (fr ? "évité (estimation)" : "skipped (estimate)") : t("Erreur")}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  if (type === "demarrage" && r.essais)
+    return (
+      <div className="section">
+        <div className="section-tete">
+          <h2>{t("Démarrage à froid et à chaud")}</h2>
+        </div>
+        <div className="cadre cadre-corps">
+          <Barres unite="s" lignes={r.essais.map((e: any) => ({ nom: `${fr ? "Essai" : "Run"} ${e.essai}`, sous: e.froid ? (fr ? "à froid" : "cold") : fr ? "à chaud" : "warm", valeur: e.chargement_s ?? 0, couleur: e.froid ? "var(--m-kv)" : couleur }))} />
+        </div>
+      </div>
+    );
+  if (type === "general" && r.par_taille)
+    return (
+      <div className="section">
+        <div className="section-tete">
+          <h2>{fr ? "Selon la taille du texte" : "By text size"}</h2>
+        </div>
+        <div className="cadre cadre-corps">
+          <Barres unite="tok/s" lignes={Object.entries(r.par_taille).map(([n, v]: any) => ({ nom: n, sous: `${t("Premier mot")} ${duree(v.ttft_s)}`, valeur: v.ecriture_tokens_s ?? 0, couleur }))} />
+        </div>
+      </div>
+    );
+  if (type === "energie" && r.mesurable === false)
+    return (
+      <div className="info-bloc" style={{ marginTop: 20 }}>
+        {fr
+          ? "Cet appareil n'expose pas de capteur de puissance (c'est le cas d'une Raspberry Pi 3 ou 4). Sur une Jetson, la puissance de toute la carte est lue en direct."
+          : "This device exposes no power sensor (true for a Raspberry Pi 3 or 4). On a Jetson, whole-board power is read live."}
+      </div>
+    );
+  return null;
+}

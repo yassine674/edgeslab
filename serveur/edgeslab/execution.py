@@ -1,0 +1,252 @@
+# faire tourner un modèle sur un appareil : l'envoyer si besoin, (re)démarrer llama-server avec
+# les réglages choisis, puis discuter avec lui en mesurant chaque réponse.
+#
+# Une réponse est une tâche en arrière-plan : elle continue si l'onglet est fermé, et un clic sur
+# l'appareil retrouve le flux de tokens en cours.
+import time
+from pathlib import Path
+from urllib.parse import quote
+
+from . import estimation as E
+from . import optimisation as O
+from .appareils import ErreurAppareil
+from .stock import dossier_modele
+
+GIO = 1024 ** 3
+
+
+def chemin_sur_appareil(modele, index=0):
+    """Chemin relatif (dans le dossier modèles de l'agent) d'un fichier du modèle."""
+    return f"{dossier_modele(modele['id'])}/{Path(modele['fichiers'][index]).name}"
+
+
+def chemin_projecteur(modele):
+    p = modele.get("projecteur")
+    return f"{dossier_modele(modele['id'])}/{Path(p['fichier']).name}" if p else None
+
+
+def resume_mesures(mesures, debut, fin):
+    """Mesures de l'appareil pendant une génération -> pics et moyennes."""
+    fenetre = [m for m in mesures if debut - 0.5 <= m.get("t", 0) <= fin + 0.5]
+    if not fenetre:
+        return {}
+
+    def valeurs(cle):
+        return [m[cle] for m in fenetre if m.get(cle) is not None]
+
+    r = {}
+    if v := valeurs("ram_utilisee"):
+        r["ram_max_octets"] = max(v)
+    if v := valeurs("temp_c"):
+        r["temp_max_c"] = max(v)
+    if v := valeurs("cpu_pct"):
+        r["cpu_moyen_pct"] = sum(v) / len(v)
+    if v := valeurs("gpu_pct"):
+        r["gpu_moyen_pct"] = sum(v) / len(v)
+    if v := valeurs("puissance_w"):
+        r["puissance_moyenne_w"] = sum(v) / len(v)
+    if v := valeurs("swap_utilise"):
+        r["swap_max_octets"] = max(v)
+    if any(m.get("bridage") for m in fenetre):
+        r["bridage"] = True
+    return r
+
+
+class Execution:
+    def __init__(self, stockage, concentrateur, stock, taches):
+        self.stockage = stockage
+        self.c = concentrateur
+        self.stock = stock
+        self.taches = taches
+
+    # --- modèle présent sur l'appareil ? -----------------------------------------------------
+    def present(self, appareil_id, modele):
+        lien = self.c.liens.get(appareil_id)
+        if not lien:
+            return False
+        locaux = {m.get("chemin"): m.get("taille") for m in lien.modeles}
+        attendus = [chemin_sur_appareil(modele, i) for i in range(len(modele["fichiers"]))]
+        if p := chemin_projecteur(modele):
+            attendus.append(p)
+        return all(a in locaux for a in attendus)
+
+    async def envoyer(self, ctx, appareil_id, modele_id, base_url):
+        """Envoie le modèle du stock du PC vers l'appareil (l'agent le récupère par HTTP)."""
+        modele = self.stockage.modele(modele_id)
+        if not modele:
+            raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
+        if self.present(appareil_id, modele):
+            self.stockage.installer(appareil_id, modele_id)
+            return {"deja": True}
+        fichiers = [(i, chemin_sur_appareil(modele, i), self.stock.chemin(modele, i)) for i in range(len(modele["fichiers"]))]
+        if (p := chemin_projecteur(modele)) and (pc := self.stock.chemin_projecteur(modele)):
+            fichiers.append(("projecteur", p, pc))
+        total = sum(f[2].stat().st_size for f in fichiers)
+        etat = self.c.etat(appareil_id)
+        libre = ((etat or {}).get("mesure") or {}).get("disque_libre")
+        if libre is not None and libre < total * 1.05:
+            raise ErreurAppareil("pas assez de place sur la carte SD / le disque de l'appareil", "disque")
+        self.c.definir_activite(appareil_id, "envoi", modele_id, ctx.id)
+        try:
+            deja = 0
+            for index, relatif, local in fichiers:
+                taille = local.stat().st_size
+                url = f"{base_url}/api/agent/fichier/{index}?modele={quote(modele_id, safe='')}"
+                async for msg in self.c.appeler_flux(appareil_id, "fichier.recuperer",
+                                                     {"url": url, "chemin": relatif, "taille": taille},
+                                                     delai_silence=120):
+                    if msg.get("type") == "progression":
+                        await ctx.progression((deja + msg.get("octets", 0)) / total,
+                                              {"octets": deja + msg.get("octets", 0), "total": total})
+                deja += taille
+        finally:
+            self.c.definir_activite(appareil_id)
+        self.stockage.installer(appareil_id, modele_id)
+        return {"modele": modele_id, "octets": total}
+
+    # --- moteur -------------------------------------------------------------------------------
+    def reglages_complets(self, appareil_id, modele, reglages):
+        """Complète les réglages manquants par la proposition automatique."""
+        etat = self.c.etat(appareil_id)
+        if not etat:
+            raise ErreurAppareil("appareil inconnu", "introuvable")
+        if all(k in reglages for k in ("contexte", "type_k", "type_v", "couches_gpu", "threads", "micro_lot", "flash")):
+            return reglages
+        mesure = etat.get("mesure") or {}
+        mat = etat["materiel"]
+        appareil = {"ram_totale": mat.get("ram_totale") or mesure.get("ram_totale") or 0,
+                    "ram_disponible": mesure.get("ram_disponible") or mat.get("ram_disponible") or 0,
+                    "acceleration": etat["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
+                    "bande_passante_go_s": etat["fiche"].get("bande_passante_go_s"), "rendement": etat.get("rendement")}
+        version = {"format": modele["format"], "taille_octets": modele["taille_octets"], "exacte": True,
+                   "projecteur_octets": (modele.get("projecteur") or {}).get("taille_octets", 0)}
+        p = O.proposer(modele["architecture"], [version], appareil, reglages.get("objectif", "equilibre"),
+                       reglages.get("contexte", 4096), imposer={"format": modele["format"]})["proposition"]
+        if not p:
+            raise ErreurAppareil("ce modèle ne tient pas dans la mémoire de l'appareil", "trop_gros")
+        base = {k: p[k] for k in ("contexte", "type_k", "type_v", "couches_gpu", "threads", "micro_lot", "flash")}
+        return {**base, **{k: v for k, v in reglages.items() if v is not None}}
+
+    async def demarrer(self, ctx, appareil_id, modele_id, reglages, base_url):
+        modele = self.stockage.modele(modele_id)
+        if not modele:
+            raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
+        if not self.present(appareil_id, modele):
+            await ctx.evenement({"type": "etape", "etape": "envoi"})
+            await self.envoyer(ctx, appareil_id, modele_id, base_url)
+        r = self.reglages_complets(appareil_id, modele, reglages)
+        args = O.arguments_llama(r, "{MODELES}/" + chemin_sur_appareil(modele))
+        if p := chemin_projecteur(modele):
+            args += ["--mmproj", "{MODELES}/" + p]
+        lien = self.c.liens.get(appareil_id)
+        etat = self.c.etat(appareil_id)
+        est = E.estimer(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], r["type_v"],
+                        r["micro_lot"], r["flash"], etat["acceleration"])
+        vitesse = E.vitesse_estimee(modele["taille_octets"], etat["fiche"].get("bande_passante_go_s"),
+                                    etat.get("rendement") or O.RENDEMENT_DEFAUT.get(etat["acceleration"], 0.45))
+        if lien and lien.moteur.get("etat") == "pret" and lien.moteur.get("modele") == modele_id \
+                and lien.moteur.get("args") == args:
+            return {"deja": True, "reglages": r, "chargement_s": lien.moteur.get("chargement_s"),
+                    "memoire_octets": lien.moteur.get("memoire_octets"), "estimation": est, "vitesse_estimee": vitesse}
+        await ctx.evenement({"type": "etape", "etape": "chargement"})
+        variante = self.stock.variante_moteur(etat["materiel"], etat["acceleration"])
+        archive = None
+        if variante and not (etat["materiel"].get("moteurs") or {}).get(variante["nom"]):
+            await ctx.evenement({"type": "etape", "etape": "moteur"})
+            await self.stock.preparer_moteur(ctx, variante["nom"])
+            archive = f"{base_url}/api/agent/moteur/{self.stock.archive_moteur(variante['nom']).name}"
+        self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
+        try:
+            rep = await self.c.appeler(appareil_id, "moteur.demarrer", {
+                "modele": modele_id, "args": args, "variante": variante["nom"] if variante else None,
+                "archive": archive}, delai=600)
+        finally:
+            self.c.definir_activite(appareil_id)
+        # mémoire estimée contre mesurée : la base de la calibration
+        mesuree = rep.get("memoire_octets")
+        if mesuree:
+            self.stockage.ajouter_observation(appareil=appareil_id, modele=modele_id, reglages=r,
+                                              estime_octets=int(est["total"]), mesure_octets=int(mesuree))
+        return {"reglages": r, "chargement_s": rep.get("chargement_s"), "memoire_octets": mesuree,
+                "estimation": est, "vitesse_estimee": vitesse}
+
+    async def arreter(self, appareil_id):
+        return await self.c.appeler(appareil_id, "moteur.arreter", {}, delai=30)
+
+    # --- génération ---------------------------------------------------------------------------
+    async def generer(self, appareil_id, corps, sur_morceau=None):
+        """Envoie une requête de chat à llama-server sur l'appareil ; renvoie texte + mesures."""
+        lien = self.c.liens.get(appareil_id)
+        t0 = time.time()
+        texte, raisonnement, timings, fin = [], [], {}, {}
+        premier = None
+        async for msg in self.c.appeler_flux(appareil_id, "generer", {"corps": {**corps, "stream": True}},
+                                             delai_silence=300):
+            if msg.get("type") == "flux":
+                d = msg.get("donnees") or {}
+                if d.get("timings"):
+                    timings = d["timings"]
+                for choix in d.get("choices") or []:
+                    delta = choix.get("delta") or {}
+                    morceau = delta.get("content") or ""
+                    pense = delta.get("reasoning_content") or ""
+                    if (morceau or pense) and premier is None:
+                        premier = time.time()
+                    if morceau:
+                        texte.append(morceau)
+                    if pense:
+                        raisonnement.append(pense)
+                    if sur_morceau and (morceau or pense):
+                        await sur_morceau(morceau, pense)
+            elif msg.get("type") == "fin":
+                fin = msg
+        t1 = time.time()
+        mesures = {
+            "tokens_prompt": timings.get("prompt_n"), "tokens_generes": timings.get("predicted_n"),
+            "prefill_tokens_s": timings.get("prompt_per_second"), "ecriture_tokens_s": timings.get("predicted_per_second"),
+            "prefill_ms": timings.get("prompt_ms"), "ecriture_ms": timings.get("predicted_ms"),
+            "ttft_s": fin.get("ttft_s") or ((premier - t0) if premier else None),
+            "duree_s": fin.get("duree_s") or (t1 - t0), "en_cache": timings.get("cache_n"),
+        }
+        if lien:
+            mesures.update(resume_mesures(lien.mesures, t0, t1))
+        if mesures.get("puissance_moyenne_w") and mesures.get("ecriture_tokens_s"):
+            mesures["joules_par_token"] = mesures["puissance_moyenne_w"] / mesures["ecriture_tokens_s"]
+        return {"texte": "".join(texte), "raisonnement": "".join(raisonnement), "mesures": mesures}
+
+    def lancer_reponse(self, discussion_id, contenu, base_url, image=None):
+        d = self.stockage.discussion(discussion_id)
+        if not d:
+            raise ErreurAppareil("discussion introuvable", "introuvable")
+        self.stockage.ajouter_message(discussion_id, "user", contenu, {"image": bool(image)} if image else None)
+        if not d["titre"]:
+            self.stockage.modifier_discussion(discussion_id, titre=contenu.strip().splitlines()[0][:60])
+
+        async def travail(ctx):
+            reglages = d["reglages"] or {}
+            dem = await self.demarrer(ctx, d["appareil"], d["modele"], reglages, base_url)
+            if dem.get("reglages") and dem["reglages"] != reglages:
+                self.stockage.modifier_discussion(discussion_id, reglages={**reglages, **dem["reglages"]})
+            historique = self.stockage.discussion(discussion_id)["messages"]
+            messages = [{"role": m["role"], "content": m["contenu"]} for m in historique if m["role"] in ("user", "assistant")]
+            if image and messages:
+                messages[-1]["content"] = [{"type": "text", "text": contenu},
+                                           {"type": "image_url", "image_url": {"url": image}}]
+            await ctx.evenement({"type": "etape", "etape": "generation"})
+            self.c.definir_activite(d["appareil"], "discussion", discussion_id, ctx.id)
+
+            async def morceau(m, p):
+                await ctx.evenement({"type": "token", "texte": m, "pense": p})
+            try:
+                r = await self.generer(d["appareil"], {"messages": messages, "temperature": reglages.get("temperature", 0.7),
+                                                       "max_tokens": reglages.get("max_tokens", 1024),
+                                                       "cache_prompt": True}, morceau)
+            finally:
+                self.c.definir_activite(d["appareil"])
+            r["mesures"]["chargement_s"] = dem.get("chargement_s")
+            id_msg = self.stockage.ajouter_message(discussion_id, "assistant", r["texte"],
+                                                   {**r["mesures"], "raisonnement": r["raisonnement"] or None})
+            return {"message": id_msg, "mesures": r["mesures"]}
+
+        return self.taches.lancer("discussion", travail, appareil=d["appareil"], modele=d["modele"],
+                                  parametres={"discussion": discussion_id})

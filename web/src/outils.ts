@@ -1,0 +1,127 @@
+// formats (octets, durées, nombres), routeur minimal, identité des appareils.
+import { useSyncExternalStore } from "react";
+import { langueActuelle, t } from "./i18n";
+import type { Appareil, Tache } from "./api";
+
+const GIO = 1024 ** 3;
+const MIO = 1024 ** 2;
+
+export function octets(n: number | null | undefined, decimales = 1): string {
+  if (n == null || !isFinite(n)) return "–";
+  const sep = langueActuelle() === "fr" ? "," : ".";
+  const f = (x: number, d: number) => x.toFixed(d).replace(".", sep);
+  if (Math.abs(n) >= GIO) return `${f(n / GIO, n >= 10 * GIO ? 0 : decimales)}\u00a0${langueActuelle() === "fr" ? "Go" : "GB"}`;
+  if (Math.abs(n) >= MIO) return `${f(n / MIO, 0)}\u00a0${langueActuelle() === "fr" ? "Mo" : "MB"}`;
+  return `${f(n / 1024, 0)}\u00a0${langueActuelle() === "fr" ? "ko" : "KB"}`;
+}
+
+export function nombre(n: number | null | undefined, decimales = 1): string {
+  if (n == null || !isFinite(n)) return "–";
+  return n.toLocaleString(langueActuelle() === "fr" ? "fr-FR" : "en-US", {
+    maximumFractionDigits: decimales,
+    minimumFractionDigits: decimales,
+  });
+}
+
+export function entier(n: number | null | undefined): string {
+  if (n == null || !isFinite(n)) return "–";
+  return Math.round(n).toLocaleString(langueActuelle() === "fr" ? "fr-FR" : "en-US");
+}
+
+export function compact(n: number | null | undefined): string {
+  if (n == null) return "–";
+  return new Intl.NumberFormat(langueActuelle() === "fr" ? "fr-FR" : "en-US", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+}
+
+export function parametres(n: number | null | undefined): string {
+  if (!n) return "–";
+  if (n >= 0.95e9) return `${nombre(n / 1e9, n >= 1e10 ? 0 : 1)} B`;
+  return `${entier(n / 1e6)} M`;
+}
+
+export function duree(s: number | null | undefined): string {
+  if (s == null || !isFinite(s)) return "–";
+  if (s < 1) return `${entier(s * 1000)} ms`;
+  if (s < 60) return `${nombre(s, s < 10 ? 2 : 1)} s`;
+  const m = Math.floor(s / 60);
+  return `${m} min ${Math.round(s % 60)} s`;
+}
+
+export function depuis(ts: number | null | undefined): string {
+  if (!ts) return t("jamais");
+  const s = Date.now() / 1000 - ts;
+  const rtf = new Intl.RelativeTimeFormat(langueActuelle() === "fr" ? "fr" : "en", { numeric: "auto" });
+  if (s < 45) return t("à l'instant");
+  if (s < 3600) return rtf.format(-Math.round(s / 60), "minute");
+  if (s < 86400) return rtf.format(-Math.round(s / 3600), "hour");
+  return rtf.format(-Math.round(s / 86400), "day");
+}
+
+export function nomModele(id: string | null | undefined): string {
+  if (!id) return "–";
+  const [depot, format] = id.split(":");
+  const nom = depot.split("/").pop()!.replace(/-GGUF$/i, "").replace(/-gguf$/i, "");
+  return format ? `${nom} ${format}` : nom;
+}
+
+// --- identité des appareils : une teinte stable par appareil ---------------------------------
+export function identite(id: string): string {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return `var(--id-${h % 6})`;
+}
+
+export type EtatEdge = "travail" | "termine" | "repos" | "hors" | "attente" | "erreur";
+
+export function etatEdge(a: Appareil, taches: Record<string, Tache>): EtatEdge {
+  if (a.statut === "en_attente") return "attente";
+  if (!a.en_ligne) return "hors";
+  if (a.activite) return "travail";
+  if (a.moteur?.etat === "erreur") return "erreur";
+  const recente = Object.values(taches)
+    .filter((x) => x.appareil === a.id && x.etat === "termine" && x.fini && Date.now() / 1000 - x.fini < 15 * 60)
+    .sort((x, y) => (y.fini ?? 0) - (x.fini ?? 0))[0];
+  if (recente) return "termine";
+  return "repos";
+}
+
+export function libelleEtat(e: EtatEdge): string {
+  return {
+    travail: t("En train de travailler"),
+    termine: t("Travail terminé"),
+    repos: t("Au repos"),
+    hors: t("Hors ligne"),
+    attente: t("En attente d'approbation"),
+    erreur: t("Erreur"),
+  }[e];
+}
+
+// --- routeur ------------------------------------------------------------------------------------
+const abonnes = new Set<() => void>();
+window.addEventListener("popstate", () => abonnes.forEach((f) => f()));
+
+export function naviguer(chemin: string, remplacer = false) {
+  if (chemin === location.pathname + location.search) return;
+  if (remplacer) history.replaceState(null, "", chemin);
+  else history.pushState(null, "", chemin);
+  abonnes.forEach((f) => f());
+  document.querySelector(".page")?.scrollTo(0, 0);
+}
+
+export function useRoute(): { chemin: string; parties: string[]; params: URLSearchParams } {
+  const cle = useSyncExternalStore(
+    (f) => {
+      abonnes.add(f);
+      return () => abonnes.delete(f);
+    },
+    () => location.pathname + location.search,
+  );
+  const url = new URL(cle, location.origin);
+  return { chemin: url.pathname, parties: url.pathname.split("/").filter(Boolean), params: url.searchParams };
+}
+
+export function lien(e: React.MouseEvent, chemin: string) {
+  if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return;
+  e.preventDefault();
+  naviguer(chemin);
+}

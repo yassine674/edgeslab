@@ -1,0 +1,38 @@
+# Publie l'agent des edge devices sur GitHub à chaque version (tag v*) :
+# un fichier par type d'appareil + le script d'installation, téléchargeables par
+#   curl -fsSL https://raw.githubusercontent.com/<compte>/edgeslab/main/agent/install.sh | bash
+name: agent
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publier:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.25"
+      - name: Compiler l'agent
+        working-directory: agent
+        run: |
+          for c in linux/arm64 linux/amd64 linux/arm darwin/arm64; do
+            os=${c%/*}; ar=${c#*/}
+            CGO_ENABLED=0 GOOS=$os GOARCH=$ar GOARM=7 go build -trimpath -ldflags="-s -w" -o dist/edgeslab-agent-$os-$ar .
+          done
+          cp install.sh dist/install.sh
+          (cd dist && sha256sum * > SHA256SUMS)
+      - name: Publier la version
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" agent/dist/* \
+            --title "EdgesLab $GITHUB_REF_NAME" \
+            --notes "Agent des edge devices. Installation : curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/agent/install.sh | bash"

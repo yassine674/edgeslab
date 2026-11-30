@@ -1,0 +1,283 @@
+# tests de performance, toujours dans les mêmes conditions pour pouvoir comparer :
+# température 0, graine fixe, longueur de réponse imposée (ignore_eos), cache du prompt désactivé.
+#
+#   rapide  (~1 min)  : vitesse de lecture et d'écriture, premier mot, mémoire, énergie si mesurable
+#   general (~3 min)  : rapide + trois tailles de texte + démarrage à froid
+#   ciblés            : une question précise chacun (contexte long, limite mémoire, chauffe,
+#                       carte graphique, démarrage, énergie, quantification)
+import asyncio
+import statistics
+import time
+from pathlib import Path
+
+from . import estimation as E
+from .appareils import ErreurAppareil
+
+TEXTE = (Path(__file__).parent / "donnees" / "reference_qualite.txt").read_text()
+GIO = 1024 ** 3
+
+TESTS = {
+    "rapide": {"groupe": "base", "duree": "≈ 1 min"},
+    "general": {"groupe": "base", "duree": "≈ 3 min"},
+    "contexte_long": {"groupe": "cible", "duree": "≈ 3 min"},
+    "limite_memoire": {"groupe": "cible", "duree": "≈ 5 min"},
+    "chauffe": {"groupe": "cible", "duree": "5 min"},
+    "gpu": {"groupe": "cible", "duree": "≈ 3 min", "accel": True},
+    "demarrage": {"groupe": "cible", "duree": "≈ 2 min"},
+    "energie": {"groupe": "cible", "duree": "≈ 2 min"},
+    "quantification": {"groupe": "cible", "duree": "≈ 2 min par version"},
+}
+
+
+def prompt(n_tokens, decalage=0):
+    """Texte d'environ n tokens (≈ 4 caractères par token en anglais technique)."""
+    n_car = int(n_tokens * 4)
+    debut = (decalage * 997) % max(1, len(TEXTE) - 1)
+    texte = (TEXTE[debut:] + "\n\n" + TEXTE) * (1 + n_car // len(TEXTE))
+    return "Summarize the following text.\n\n" + texte[:n_car]
+
+
+def corps(n_prompt, n_gen, decalage=0):
+    return {"messages": [{"role": "user", "content": prompt(n_prompt, decalage)}], "temperature": 0, "seed": 42,
+            "max_tokens": n_gen, "ignore_eos": True, "cache_prompt": False}
+
+
+def mediane(valeurs):
+    v = [x for x in valeurs if x is not None]
+    return statistics.median(v) if v else None
+
+
+def score(m):
+    """Score sur 100 : vitesse d'écriture (60 %, échelle log 2 -> 20 tokens/s) et réactivité
+    (40 %, premier mot 10 s -> 0,5 s) ; plafonné à 60 si l'appareil utilise le swap. (edgefit/banc.py)"""
+    import math
+    tps, ttft = m.get("ecriture_tokens_s"), m.get("ttft_s")
+    if not tps or not ttft:
+        return None
+    borne = lambda x: max(0.0, min(1.0, x))  # noqa: E731
+    v = borne(math.log(tps / 2) / math.log(10))
+    r = borne(math.log(10 / ttft) / math.log(20))
+    s = round(100 * (0.6 * v + 0.4 * r))
+    if m.get("swap_max_octets", 0) > 64 * 1024 ** 2:
+        s = min(s, 60)
+    return s
+
+
+class Essais:
+    def __init__(self, stockage, concentrateur, execution):
+        self.stockage = stockage
+        self.c = concentrateur
+        self.x = execution
+
+    def lancer(self, type_, appareil_id, modele_id, reglages, base_url, options=None):
+        if type_ not in TESTS:
+            raise ErreurAppareil("test inconnu", "introuvable")
+        options = options or {}
+        fonction = getattr(self, f"_t_{type_}")
+
+        async def travail(ctx):
+            self.c.definir_activite(appareil_id, "test", type_, ctx.id)
+            try:
+                return await fonction(ctx, appareil_id, modele_id, reglages, base_url, options)
+            finally:
+                self.c.definir_activite(appareil_id)
+
+        return self.x.taches.lancer("test", travail, sous_type=type_, appareil=appareil_id, modele=modele_id,
+                                    parametres={"reglages": reglages, "options": options})
+
+    async def _pret(self, ctx, a, m, r, base_url):
+        return await self.x.demarrer(ctx, a, m, r, base_url)
+
+    async def _mesure(self, ctx, a, n_prompt, n_gen, decalage=0, etiquette=None):
+        res = await self.x.generer(a, corps(n_prompt, n_gen, decalage))
+        point = {**res["mesures"], "etiquette": etiquette}
+        await ctx.evenement({"type": "point", "point": point})
+        return point
+
+    # --- tests de base ------------------------------------------------------------------------
+    async def _t_rapide(self, ctx, a, m, r, base_url, o):
+        dem = await self._pret(ctx, a, m, r, base_url)
+        await ctx.progression(0.2, {"etape": "chauffe"})
+        await self._mesure(ctx, a, 64, 16, 0, "chauffe")           # réveille les caches
+        points = []
+        for i in range(3):
+            points.append(await self._mesure(ctx, a, 300, 64, i + 1, f"essai {i + 1}"))
+            await ctx.progression(0.3 + 0.23 * (i + 1), {"etape": f"essai {i + 1}/3"})
+        return self._resumer(points, dem)
+
+    async def _t_general(self, ctx, a, m, r, base_url, o):
+        dem = await self._pret(ctx, a, m, r, base_url)
+        ctx_max = dem["reglages"]["contexte"]
+        tailles = [("court", 128), ("moyen", 512), ("long", min(1536, ctx_max - 300))]
+        await self._mesure(ctx, a, 64, 16, 0, "chauffe")
+        points = []
+        for i, (nom, n) in enumerate(tailles):
+            for j in range(2):
+                points.append(await self._mesure(ctx, a, n, 128, i * 2 + j + 1, nom))
+                await ctx.progression(0.1 + 0.12 * (i * 2 + j + 1), {"etape": f"{nom} {j + 1}/2"})
+        await ctx.progression(0.85, {"etape": "démarrage à froid"})
+        await self.x.arreter(a)
+        froid = await self._pret(ctx, a, m, r, base_url)
+        res = self._resumer([p for p in points if p["etiquette"] == "moyen"], froid)
+        res["par_taille"] = {nom: self._resumer([p for p in points if p["etiquette"] == nom], None)
+                             for nom, _ in tailles}
+        res["points"] = points
+        return res
+
+    # --- tests ciblés -------------------------------------------------------------------------
+    async def _t_contexte_long(self, ctx, a, m, r, base_url, o):
+        dem = await self._pret(ctx, a, m, r, base_url)
+        ctx_max = dem["reglages"]["contexte"]
+        tailles = [n for n in (128, 512, 1024, 2048, 4096, 8192, 16384) if n < ctx_max - 200]
+        points = []
+        for i, n in enumerate(tailles):
+            p = await self._mesure(ctx, a, n, 64, i, f"{n}")
+            p["contexte_tokens"] = p.get("tokens_prompt") or n
+            points.append(p)
+            await ctx.progression((i + 1) / len(tailles), {"etape": f"{n} tokens"})
+        premier, dernier = points[0].get("ecriture_tokens_s"), points[-1].get("ecriture_tokens_s")
+        return {"points": points, "baisse_pct": round(100 * (1 - dernier / premier), 1) if premier and dernier else None,
+                "reglages": dem["reglages"]}
+
+    async def _t_limite_memoire(self, ctx, a, m, r, base_url, o):
+        modele = self.stockage.modele(m)
+        etat = self.c.etat(a)
+        b = E.budget(etat["materiel"].get("ram_totale") or 0, (etat.get("mesure") or {}).get("ram_disponible") or 0)
+        ctx_max = (modele["architecture"] or {}).get("context_max") or 4096
+        essais, dernier_ok = [], None
+        tailles = [c for c in (1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072) if c <= ctx_max]
+        for i, c in enumerate(tailles):
+            reg = {**r, "contexte": c}
+            reg = self.x.reglages_complets(a, modele, reg)
+            reg["contexte"] = c
+            est = E.estimer(modele["architecture"], modele["taille_octets"], c, reg["type_k"], reg["type_v"],
+                            reg["micro_lot"], reg["flash"], etat["acceleration"])
+            if est["total"] > b["utilisable"] * 1.15:
+                essais.append({"contexte": c, "resultat": "evite", "estime_octets": est["total"]})
+                break
+            await ctx.progression(i / len(tailles), {"etape": f"contexte {c}"})
+            try:
+                dem = await self.x.demarrer(ctx, a, m, reg, base_url)
+                p = await self._mesure(ctx, a, min(512, c - 200), 32, i, f"{c}")
+            except ErreurAppareil as e:
+                essais.append({"contexte": c, "resultat": "echec", "message": str(e), "estime_octets": est["total"]})
+                break
+            swap = p.get("swap_max_octets", 0) > 64 * 1024 ** 2
+            essais.append({"contexte": c, "resultat": "swap" if swap else "ok", "memoire_octets": dem.get("memoire_octets"),
+                           "estime_octets": est["total"], "ecriture_tokens_s": p.get("ecriture_tokens_s")})
+            if swap:
+                break
+            dernier_ok = c
+        try:
+            await self.x.arreter(a)
+        except ErreurAppareil:
+            pass
+        return {"essais": essais, "contexte_max_ok": dernier_ok}
+
+    async def _t_chauffe(self, ctx, a, m, r, base_url, o):
+        duree = min(30 * 60, max(60, int(o.get("duree_s", 300))))
+        await self._pret(ctx, a, m, r, base_url)
+        t0, points, i = time.time(), [], 0
+        while time.time() - t0 < duree:
+            p = await self._mesure(ctx, a, 200, 128, i, f"{int(time.time() - t0)} s")
+            p["t_s"] = time.time() - t0
+            points.append(p)
+            i += 1
+            await ctx.progression(min(1, (time.time() - t0) / duree), {"etape": f"{int(time.time() - t0)} / {duree} s"})
+        debut = mediane(p.get("ecriture_tokens_s") for p in points[:3])
+        fin = mediane(p.get("ecriture_tokens_s") for p in points[-3:])
+        return {"points": points, "debut_tokens_s": debut, "fin_tokens_s": fin,
+                "baisse_pct": round(100 * (1 - fin / debut), 1) if debut and fin else None,
+                "temp_max_c": max((p.get("temp_max_c") or 0 for p in points), default=None),
+                "bridage": any(p.get("bridage") for p in points), "duree_s": duree}
+
+    async def _t_gpu(self, ctx, a, m, r, base_url, o):
+        etat = self.c.etat(a)
+        if etat["acceleration"] == "cpu":
+            raise ErreurAppareil("cet appareil n'a pas de carte graphique utilisable par llama.cpp", "pas_de_gpu")
+        modele = self.stockage.modele(m)
+        n = (modele["architecture"] or {}).get("num_layers") or 32
+        resultats = []
+        for i, couches in enumerate([0, n // 2, n + 1]):
+            reg = {**self.x.reglages_complets(a, modele, r), "couches_gpu": couches}
+            await ctx.progression(i / 3, {"etape": f"{couches} couches sur le GPU"})
+            await self.x.demarrer(ctx, a, m, reg, base_url)
+            await self._mesure(ctx, a, 64, 16, 0, "chauffe")
+            pts = [await self._mesure(ctx, a, 300, 64, k + 1, f"{couches}") for k in range(2)]
+            resultats.append({"couches_gpu": couches, **self._resumer(pts, None)})
+        return {"resultats": resultats}
+
+    async def _t_demarrage(self, ctx, a, m, r, base_url, o):
+        temps = []
+        for i in range(3):
+            await ctx.progression(i / 3, {"etape": f"démarrage {i + 1}/3"})
+            try:
+                await self.x.arreter(a)
+            except ErreurAppareil:
+                pass
+            if i == 0:
+                try:
+                    await self.c.appeler(a, "systeme.vider_cache", {}, delai=30)
+                except ErreurAppareil:
+                    pass
+            dem = await self._pret(ctx, a, m, r, base_url)
+            temps.append({"essai": i + 1, "froid": i == 0, "chargement_s": dem.get("chargement_s"),
+                          "memoire_octets": dem.get("memoire_octets")})
+            await ctx.evenement({"type": "point", "point": temps[-1]})
+        return {"essais": temps, "froid_s": temps[0]["chargement_s"],
+                "chaud_s": mediane(t["chargement_s"] for t in temps[1:])}
+
+    async def _t_energie(self, ctx, a, m, r, base_url, o):
+        await self._pret(ctx, a, m, r, base_url)
+        await asyncio.sleep(3)
+        lien = self.c.liens.get(a)
+        repos = [x.get("puissance_w") for x in list(lien.mesures)[-5:] if x.get("puissance_w") is not None] if lien else []
+        points = []
+        for i in range(3):
+            points.append(await self._mesure(ctx, a, 200, 256, i, f"essai {i + 1}"))
+            await ctx.progression((i + 1) / 3, {"etape": f"essai {i + 1}/3"})
+        res = self._resumer(points, None)
+        res["puissance_repos_w"] = mediane(repos)
+        if not res.get("joules_par_token"):
+            res["mesurable"] = False
+        elif res.get("puissance_repos_w") and res.get("puissance_moyenne_w") and res.get("ecriture_tokens_s"):
+            res["joules_par_token_net"] = (res["puissance_moyenne_w"] - res["puissance_repos_w"]) / res["ecriture_tokens_s"]
+        return res
+
+    async def _t_quantification(self, ctx, a, m, r, base_url, o):
+        modele = self.stockage.modele(m)
+        versions = [x for x in self.stockage.modeles() if x["depot"] == modele["depot"]]
+        if o.get("versions"):
+            versions = [x for x in versions if x["id"] in o["versions"]]
+        resultats = []
+        for i, v in enumerate(sorted(versions, key=lambda x: x["taille_octets"])):
+            await ctx.progression(i / len(versions), {"etape": v["format"]})
+            reg = {k: r[k] for k in ("contexte", "objectif") if k in r}
+            try:
+                dem = await self.x.demarrer(ctx, a, v["id"], reg, base_url)
+            except ErreurAppareil as e:
+                resultats.append({"format": v["format"], "modele": v["id"], "erreur": str(e)})
+                continue
+            await self._mesure(ctx, a, 64, 16, 0, "chauffe")
+            pts = [await self._mesure(ctx, a, 300, 64, k + 1, v["format"]) for k in range(2)]
+            resultats.append({"format": v["format"], "modele": v["id"], "taille_octets": v["taille_octets"],
+                              "perplexite": v.get("perplexite"), "memoire_octets": dem.get("memoire_octets"),
+                              **self._resumer(pts, None)})
+        return {"resultats": resultats}
+
+    def _resumer(self, points, demarrage):
+        cles = ("prefill_tokens_s", "ecriture_tokens_s", "ttft_s", "ram_max_octets", "temp_max_c",
+                "puissance_moyenne_w", "joules_par_token", "cpu_moyen_pct", "gpu_moyen_pct", "swap_max_octets")
+        r = {k: mediane(p.get(k) for p in points) for k in cles}
+        r = {k: v for k, v in r.items() if v is not None}
+        if demarrage:
+            r["chargement_s"] = demarrage.get("chargement_s")
+            r["memoire_octets"] = demarrage.get("memoire_octets")
+            r["reglages"] = demarrage.get("reglages")
+            if demarrage.get("estimation"):
+                r["estime_octets"] = demarrage["estimation"]["total"]
+            if demarrage.get("vitesse_estimee"):
+                r["vitesse_estimee"] = demarrage["vitesse_estimee"]
+        r["score"] = score(r)
+        r["bridage"] = any(p.get("bridage") for p in points)
+        return r

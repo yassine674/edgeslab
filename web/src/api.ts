@@ -1,0 +1,239 @@
+// accès au serveur du PC + état partagé en direct (événements SSE).
+import { useSyncExternalStore } from "react";
+
+export type Mesure = {
+  t: number;
+  ram_totale: number;
+  ram_disponible: number;
+  ram_utilisee: number;
+  swap_utilise: number;
+  cpu_pct: number;
+  freq_mhz?: number;
+  temp_c?: number;
+  temp_gpu_c?: number;
+  gpu_pct?: number;
+  puissance_w?: number;
+  bridage?: boolean;
+  alertes?: string[];
+  moteur_rss?: number;
+  disque_libre: number;
+  agent_rss: number;
+};
+
+export type Appareil = {
+  id: string;
+  nom: string;
+  statut: "en_attente" | "approuve" | "refuse";
+  code: string | null;
+  en_ligne: boolean;
+  vu: number | null;
+  materiel: any;
+  fiche: { nom_carte: string; famille: string; bande_passante_go_s: number | null; type_memoire: string | null };
+  acceleration: "cpu" | "cuda" | "vulkan" | "metal";
+  rendement: number | null;
+  moteur: { etat: string; modele?: string; args?: string[]; detail?: string; chargement_s?: number; memoire_octets?: number; journal?: string[] };
+  modeles_locaux: { chemin: string; taille: number }[];
+  mesure: Mesure | null;
+  liaison: { type: "local" | "passerelle" | "distant"; via?: string; adresse?: string } | null;
+  activite: { type: string; libelle: string; tache: string; depuis: number } | null;
+  installes?: string[];
+  observations?: any[];
+};
+
+export type Tache = {
+  id: string;
+  type: string;
+  sous_type: string | null;
+  appareil: string | null;
+  modele: string | null;
+  etat: "en_cours" | "termine" | "erreur" | "annule";
+  progression: number;
+  message: string | null;
+  parametres: any;
+  resultat: any;
+  cree: number;
+  fini: number | null;
+};
+
+export type ModeleStock = {
+  id: string;
+  depot: string;
+  format: string;
+  fichiers: string[];
+  taille_octets: number;
+  architecture: any;
+  categorie: string | null;
+  origine: string;
+  perplexite: number | null;
+  cree: number;
+};
+
+export class ErreurApi extends Error {
+  code: string;
+  constructor(message: string, code: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
+export async function api<T = any>(chemin: string, options: { methode?: string; corps?: any } = {}): Promise<T> {
+  const r = await fetch(chemin, {
+    method: options.methode ?? (options.corps !== undefined ? "POST" : "GET"),
+    headers: options.corps !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: options.corps !== undefined ? JSON.stringify(options.corps) : undefined,
+  });
+  const texte = await r.text();
+  const donnees = texte ? JSON.parse(texte) : null;
+  if (!r.ok) {
+    throw new ErreurApi(donnees?.erreur ?? donnees?.detail ?? `HTTP ${r.status}`, donnees?.code ?? String(r.status));
+  }
+  return donnees as T;
+}
+
+// --- état partagé -----------------------------------------------------------------------
+type Etat = {
+  pret: boolean;
+  connecte: boolean;
+  version: string;
+  adresse: string;
+  appareils: Record<string, Appareil>;
+  taches: Record<string, Tache>;
+  stock: ModeleStock[];
+  tests: Record<string, { groupe: string; duree: string; accel?: boolean }>;
+};
+
+const HISTO = 600;
+let etat: Etat = { pret: false, connecte: false, version: "", adresse: "", appareils: {}, taches: {}, stock: [], tests: {} };
+const series: Record<string, Mesure[]> = {};
+let versionSeries = 0;
+const abonnes = new Set<() => void>();
+
+function notifier() {
+  abonnes.forEach((f) => f());
+}
+function maj(p: Partial<Etat>) {
+  etat = { ...etat, ...p };
+  notifier();
+}
+
+export function useEtat<T>(choix: (e: Etat) => T): T {
+  return useSyncExternalStore(
+    (f) => {
+      abonnes.add(f);
+      return () => abonnes.delete(f);
+    },
+    () => choix(etat),
+  );
+}
+
+export function useSeries(id: string | null | undefined): Mesure[] {
+  useSyncExternalStore(
+    (f) => {
+      abonnes.add(f);
+      return () => abonnes.delete(f);
+    },
+    () => versionSeries,
+  );
+  return id ? (series[id] ?? []) : [];
+}
+
+export async function rechargerStock() {
+  const s = await api<{ modeles: ModeleStock[] }>("/api/stock");
+  maj({ stock: s.modeles });
+}
+
+async function chargerSeries(id: string) {
+  try {
+    const m = await api<Mesure[]>(`/api/appareils/${id}/mesures`);
+    series[id] = m.slice(-HISTO);
+    versionSeries++;
+    notifier();
+  } catch {
+    /* hors ligne */
+  }
+}
+
+export async function demarrer() {
+  const e = await api<any>("/api/etat");
+  const appareils: Record<string, Appareil> = {};
+  for (const a of e.appareils) appareils[a.id] = a;
+  const taches: Record<string, Tache> = {};
+  for (const t of e.taches) taches[t.id] = t;
+  maj({ pret: true, version: e.version, adresse: e.adresse, appareils, taches, stock: e.stock, tests: e.tests });
+  Object.keys(appareils).forEach(chargerSeries);
+  ecouter();
+}
+
+let source: EventSource | null = null;
+function ecouter() {
+  source?.close();
+  source = new EventSource("/api/evenements");
+  source.onopen = () => maj({ connecte: true });
+  source.onerror = () => maj({ connecte: false });
+  source.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.type === "appareil") {
+      const a = m.donnees as Appareil;
+      const nouveau = !etat.appareils[a.id];
+      maj({ appareils: { ...etat.appareils, [a.id]: { ...etat.appareils[a.id], ...a } } });
+      if (nouveau) chargerSeries(a.id);
+    } else if (m.type === "appareil_supprime") {
+      const copie = { ...etat.appareils };
+      delete copie[m.donnees.id];
+      maj({ appareils: copie });
+    } else if (m.type === "mesures") {
+      const { appareil, mesure } = m.donnees;
+      const s = (series[appareil] ??= []);
+      s.push(mesure);
+      if (s.length > HISTO) s.splice(0, s.length - HISTO);
+      versionSeries++;
+      const a = etat.appareils[appareil];
+      if (a) etat = { ...etat, appareils: { ...etat.appareils, [appareil]: { ...a, mesure } } };
+      notifier();
+    } else if (m.type === "tache") {
+      const t = m.donnees as Tache;
+      maj({ taches: { ...etat.taches, [t.id]: t } });
+      if (t.etat !== "en_cours" && (t.type === "telechargement" || t.type === "quantification" || t.type === "qualite")) {
+        rechargerStock();
+      }
+    }
+  };
+}
+
+// flux d'une tâche (rejoue tout depuis le début, puis en direct)
+export function suivreTache(id: string, surEvenement: (ev: any) => void): () => void {
+  const s = new EventSource(`/api/taches/${id}/flux`);
+  s.onmessage = (e) => {
+    const ev = JSON.parse(e.data);
+    surEvenement(ev);
+    if (ev.type === "termine" || ev.type === "erreur" || ev.type === "annule" || ev.type === "etat") s.close();
+  };
+  s.onerror = () => {
+    // la fin du flux ferme la connexion : on ne relance pas
+    s.close();
+  };
+  return () => s.close();
+}
+
+// --- petits événements d'interface (toasts) ----------------------------------------------
+type Toast = { id: number; texte: string; type?: "erreur" | "info" };
+let toasts: Toast[] = [];
+const abonnesToasts = new Set<() => void>();
+export function toast(texte: string, type: "erreur" | "info" = "info") {
+  const id = Date.now() + Math.random();
+  toasts = [...toasts, { id, texte, type }];
+  abonnesToasts.forEach((f) => f());
+  setTimeout(() => {
+    toasts = toasts.filter((x) => x.id !== id);
+    abonnesToasts.forEach((f) => f());
+  }, 5200);
+}
+export function useToasts(): Toast[] {
+  return useSyncExternalStore(
+    (f) => {
+      abonnesToasts.add(f);
+      return () => abonnesToasts.delete(f);
+    },
+    () => toasts,
+  );
+}

@@ -1,0 +1,174 @@
+# proposition automatique de réglages : "quelle est la meilleure combinaison pour CET appareil ?"
+#
+# EdgesLab essaie toutes les combinaisons raisonnables (version quantifiée, type du cache KV,
+# taille du contexte, taille du micro-lot), garde celles qui tiennent dans la mémoire mesurée
+# de l'appareil, puis choisit selon l'objectif :
+#   rapide    : le plus de tokens/s, sans descendre sous ~4,5 bits par poids (qualité) ;
+#   memoire   : le moins de mémoire, même plancher de qualité ;
+#   energie   : sur un même appareil, finir plus vite = moins d'énergie par token, et toutes les
+#               couches sur le GPU quand il existe (bien plus efficace que le processeur) ;
+#   equilibre : la meilleure qualité qui garde au moins 60 % de la vitesse maximale et 15 % de marge.
+# Chaque choix est accompagné de sa raison (codes traduits par l'interface).
+from . import estimation as E
+
+OBJECTIFS = ("equilibre", "rapide", "memoire", "energie")
+BITS_PLANCHER = 4.5
+CONTEXTES = [32768, 16384, 8192, 4096, 2048, 1024]
+RENDEMENT_DEFAUT = {"cpu": 0.45, "cuda": 0.6, "vulkan": 0.5, "metal": 0.65}
+
+
+def versions_possibles(arch, versions):
+    """Versions téléchargeables + versions que le PC peut fabriquer (si une source F16/BF16 existe)."""
+    liste = [dict(v, source=v.get("source", "huggingface")) for v in versions]
+    presents = {v["format"] for v in liste}
+    source = next((v for v in liste if v["format"] in ("BF16", "F16", "F32")), None)
+    nb = arch.get("nb_param") or (source and source["taille_octets"] * 8 / E.BITS_PAR_POIDS[source["format"]])
+    if source and nb:
+        for f in E.FORMATS_FABRICABLES:
+            if f not in presents:
+                liste.append({"format": f, "taille_octets": E.taille_estimee(nb, f), "exacte": False,
+                              "source": "fabriquer", "depuis": source["format"]})
+    return liste
+
+
+def _perte(format_, qualite):
+    if qualite and format_ in qualite:
+        return qualite[format_], "mesuree"
+    return E.PERTE_PPL_REFERENCE.get(format_), "reference"
+
+
+def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4096, qualite=None, imposer=None):
+    """appareil : {ram_totale, ram_disponible, acceleration, coeurs, bande_passante_go_s, rendement}
+    imposer : réglages fixés par l'utilisateur (ex. {"format": "Q8_0"}) ; le reste est recalculé autour."""
+    imposer = imposer or {}
+    objectif = objectif if objectif in OBJECTIFS else "equilibre"
+    accel = appareil.get("acceleration") or "cpu"
+    b = E.budget(appareil["ram_totale"], appareil["ram_disponible"])
+    rendement = appareil.get("rendement") or RENDEMENT_DEFAUT.get(accel, 0.45)
+    bp = appareil.get("bande_passante_go_s")
+    ctx_max = arch.get("context_max") or 4096
+    souhaite = min(int(imposer.get("contexte") or contexte_souhaite), ctx_max)
+    nb_param = arch.get("nb_param")
+
+    candidats_versions = versions_possibles(arch, versions)
+    if imposer.get("format"):
+        candidats_versions = [v for v in candidats_versions if v["format"] == imposer["format"]] or candidats_versions
+
+    types_kv = [imposer["type_kv"]] if imposer.get("type_kv") else (["q8_0", "f16", "q4_0"] if objectif == "memoire" else ["q8_0", "f16"])
+    contextes = [souhaite] + [c for c in CONTEXTES if c < souhaite]
+    micro_lots = [int(imposer["micro_lot"])] if imposer.get("micro_lot") else [512, 256, 128]
+
+    essais = []
+    for v in candidats_versions:
+        bpp = E.bits(v["format"], v["taille_octets"], nb_param)
+        perte, source_perte = _perte(v["format"], qualite)
+        vitesse = E.vitesse_estimee(v["taille_octets"], bp, rendement)
+        for kv in types_kv:
+            flash = kv != "f16" or accel != "cpu"
+            for ctx in contextes:
+                for ub in micro_lots:
+                    est = E.estimer(arch, v["taille_octets"], ctx, kv, kv, ub, flash, accel, v.get("projecteur_octets", 0))
+                    essais.append({"version": v, "format": v["format"], "bits": bpp, "perte_ppl": perte,
+                                   "source_perte": source_perte, "type_kv": kv, "contexte": ctx, "micro_lot": ub,
+                                   "flash": flash, "estimation": est, "vitesse": vitesse,
+                                   "verdict": E.verdict(est["total"], b)})
+
+    tiennent = [e for e in essais if e["verdict"] != "trop_gros"]
+    raisons = []
+
+    def qualite_ok(e):
+        return e["bits"] is None or e["bits"] >= BITS_PLANCHER
+
+    def cle_vitesse(e):
+        # une version à fabriquer demande un téléchargement et une quantification en plus :
+        # elle ne passe devant une version publiée que si elle apporte plus de 5 %
+        v = e["vitesse"] or 1e12 / e["version"]["taille_octets"]
+        return v * (0.95 if e["version"]["source"] == "fabriquer" else 1)
+
+    def cle_memoire(e):
+        return e["estimation"]["total"] * (1.05 if e["version"]["source"] == "fabriquer" else 1)
+
+    # on préfère d'abord le contexte demandé, un micro-lot de 512 (préremplissage plus rapide),
+    # un cache KV en q8_0 (moitié moins de mémoire qu'en f16, perte négligeable)
+    def preferences(e):
+        return (e["contexte"] == souhaite, e["micro_lot"] == 512, e["type_kv"] == "q8_0")
+
+    choix = None
+    pool = [e for e in tiennent if qualite_ok(e)] or tiennent
+    if pool and pool is tiennent and any(not qualite_ok(e) for e in pool):
+        raisons.append({"code": "sous_plancher_qualite"})
+    if pool:
+        if objectif in ("rapide", "energie"):
+            choix = max(pool, key=lambda e: (e["contexte"] == souhaite, round(cle_vitesse(e), 1), *preferences(e)[1:],
+                                             -(e["perte_ppl"] or 0)))
+            raisons.append({"code": "objectif_" + objectif})
+        elif objectif == "memoire":
+            au_contexte = [e for e in pool if e["contexte"] == souhaite] or pool
+            choix = min(au_contexte, key=lambda e: (cle_memoire(e), e["perte_ppl"] or 0))
+            raisons.append({"code": "objectif_memoire"})
+        else:
+            au_contexte = [e for e in pool if e["contexte"] == souhaite] or pool
+            plus_rapide = max(cle_vitesse(e) for e in au_contexte)
+            confortables = [e for e in au_contexte if cle_vitesse(e) >= 0.6 * plus_rapide
+                            and e["estimation"]["total"] <= 0.85 * b["utilisable"]] or au_contexte
+            choix = min(confortables, key=lambda e: (e["perte_ppl"] if e["perte_ppl"] is not None else 1,
+                                                     tuple(not p for p in preferences(e))))
+            raisons.append({"code": "objectif_equilibre"})
+
+    proposition = None
+    if choix:
+        couches = (arch["num_layers"] + 1) if accel != "cpu" else 0
+        coeurs = appareil.get("coeurs") or 4
+        threads = coeurs if (accel == "cpu" or objectif != "energie") else max(1, min(2, coeurs))
+        proposition = {
+            "format": choix["format"], "version": choix["version"], "contexte": choix["contexte"],
+            "type_k": choix["type_kv"], "type_v": choix["type_kv"], "couches_gpu": couches,
+            "threads": int(imposer.get("threads") or threads), "micro_lot": choix["micro_lot"],
+            "flash": choix["flash"], "estimation": choix["estimation"], "vitesse_estimee": choix["vitesse"],
+            "perte_ppl": choix["perte_ppl"], "source_perte": choix["source_perte"], "verdict": choix["verdict"],
+        }
+        if choix["version"]["source"] == "fabriquer":
+            raisons.append({"code": "version_a_fabriquer", "params": {"format": choix["format"],
+                                                                        "depuis": choix["version"]["depuis"]}})
+        if choix["contexte"] < souhaite:
+            raisons.append({"code": "contexte_reduit", "params": {"demande": souhaite, "retenu": choix["contexte"]}})
+        if choix["type_kv"] != "f16":
+            raisons.append({"code": "kv_quantifie", "params": {"type": choix["type_kv"]}})
+        if choix["micro_lot"] < 512:
+            raisons.append({"code": "micro_lot_reduit", "params": {"valeur": choix["micro_lot"]}})
+        if accel != "cpu":
+            raisons.append({"code": "gpu_complet", "params": {"acceleration": accel, "couches": couches}})
+        else:
+            raisons.append({"code": "cpu_seul", "params": {"threads": proposition["threads"]}})
+        if objectif == "energie" and accel != "cpu":
+            raisons.append({"code": "energie_threads", "params": {"threads": proposition["threads"]}})
+    else:
+        raisons.append({"code": "rien_ne_tient"})
+
+    # tableau des versions au contexte demandé (le meilleur réglage de chacune)
+    options = []
+    for v in candidats_versions:
+        siens = [e for e in essais if e["version"] is v and e["contexte"] == souhaite]
+        if not siens:
+            continue
+        # mêmes réglages que la proposition (cache KV, micro-lot) pour comparer les versions à l'identique
+        if choix:
+            pareils = [e for e in siens if e["type_kv"] == choix["type_kv"] and e["micro_lot"] == choix["micro_lot"]]
+            siens = pareils or siens
+        meilleur = min(siens, key=lambda e: e["estimation"]["total"])
+        options.append({"format": v["format"], "source": v["source"], "taille_octets": v["taille_octets"],
+                        "exacte": v.get("exacte", True), "bits": meilleur["bits"], "total": meilleur["estimation"]["total"],
+                        "verdict": meilleur["verdict"], "vitesse": meilleur["vitesse"], "perte_ppl": meilleur["perte_ppl"],
+                        "source_perte": meilleur["source_perte"]})
+    options.sort(key=lambda o: o["taille_octets"])
+    return {"objectif": objectif, "proposition": proposition, "raisons": raisons, "options": options, "budget": b,
+            "rendement": rendement, "contexte_souhaite": souhaite}
+
+
+def arguments_llama(p, chemin_modele, port=8080):
+    """Réglages -> ligne de commande de llama-server (affichée telle quelle dans l'interface)."""
+    args = ["-m", chemin_modele, "--host", "127.0.0.1", "--port", str(port), "-c", str(p["contexte"]),
+            "-ctk", p["type_k"], "-ctv", p["type_v"], "-ub", str(p["micro_lot"]), "-b", str(max(p["micro_lot"], 512)),
+            "-t", str(p["threads"]), "-ngl", str(p["couches_gpu"]), "-fa", "on" if p["flash"] else "auto",
+            "--metrics", "--no-webui", "-np", "1"]
+    return args

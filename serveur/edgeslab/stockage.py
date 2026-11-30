@@ -1,0 +1,273 @@
+# base SQLite du PC : appareils, modèles stockés, discussions, tâches (tests), mesures.
+# Une seule connexion par opération (SQLite gère très bien ce cas, et FastAPI peut
+# appeler depuis plusieurs fils). Les données détaillées sont en JSON dans une colonne.
+import json
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+from pathlib import Path
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS appareils (
+    id TEXT PRIMARY KEY,
+    nom TEXT NOT NULL,
+    statut TEXT NOT NULL DEFAULT 'en_attente',   -- en_attente | approuve | refuse
+    code TEXT,
+    jeton TEXT,
+    materiel TEXT NOT NULL DEFAULT '{}',
+    rendement REAL,
+    cree REAL NOT NULL,
+    vu REAL
+);
+CREATE TABLE IF NOT EXISTS modeles (
+    id TEXT PRIMARY KEY,               -- depot:format
+    depot TEXT NOT NULL,
+    format TEXT NOT NULL,
+    fichiers TEXT NOT NULL,            -- JSON : chemins relatifs dans le stock du PC
+    projecteur TEXT,
+    taille_octets INTEGER NOT NULL,
+    architecture TEXT NOT NULL DEFAULT '{}',
+    categorie TEXT,
+    origine TEXT NOT NULL DEFAULT 'huggingface',  -- huggingface | fabrique
+    perplexite REAL,
+    cree REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS installations (
+    appareil TEXT NOT NULL,
+    modele TEXT NOT NULL,
+    cree REAL NOT NULL,
+    PRIMARY KEY (appareil, modele)
+);
+CREATE TABLE IF NOT EXISTS discussions (
+    id TEXT PRIMARY KEY,
+    appareil TEXT NOT NULL,
+    modele TEXT NOT NULL,
+    titre TEXT NOT NULL DEFAULT '',
+    reglages TEXT NOT NULL DEFAULT '{}',
+    cree REAL NOT NULL,
+    modifie REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    discussion TEXT NOT NULL,
+    role TEXT NOT NULL,
+    contenu TEXT NOT NULL,
+    mesures TEXT,
+    cree REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS taches (
+    id TEXT PRIMARY KEY,
+    type TEXT NOT NULL,               -- test | telechargement | envoi | quantification | qualite | discussion
+    sous_type TEXT,
+    appareil TEXT,
+    modele TEXT,
+    etat TEXT NOT NULL,               -- en_cours | termine | erreur | annule
+    progression REAL NOT NULL DEFAULT 0,
+    message TEXT,
+    parametres TEXT NOT NULL DEFAULT '{}',
+    resultat TEXT,
+    cree REAL NOT NULL,
+    fini REAL
+);
+CREATE TABLE IF NOT EXISTS observations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    appareil TEXT NOT NULL,
+    modele TEXT NOT NULL,
+    reglages TEXT NOT NULL,
+    estime_octets INTEGER,
+    mesure_octets INTEGER,
+    vitesse_estimee REAL,
+    vitesse_mesuree REAL,
+    cree REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_discussion ON messages(discussion);
+CREATE INDEX IF NOT EXISTS taches_appareil ON taches(appareil, cree);
+"""
+
+CHAMPS_JSON = {"materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur"}
+
+
+class Stockage:
+    def __init__(self, chemin):
+        self.chemin = Path(chemin)
+        self.chemin.parent.mkdir(parents=True, exist_ok=True)
+        with self._c() as c:
+            c.executescript(SCHEMA)
+
+    @contextmanager
+    def _c(self):
+        c = sqlite3.connect(self.chemin, timeout=10)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA journal_mode=WAL")
+        try:
+            yield c
+            c.commit()
+        finally:
+            c.close()
+
+    @staticmethod
+    def _ligne(r):
+        if r is None:
+            return None
+        d = dict(r)
+        for k in CHAMPS_JSON & d.keys():
+            if isinstance(d[k], str):
+                try:
+                    d[k] = json.loads(d[k])
+                except ValueError:
+                    pass
+        return d
+
+    @staticmethod
+    def _valeur(k, v):
+        return json.dumps(v) if k in CHAMPS_JSON and not isinstance(v, str) and v is not None else v
+
+    def _tous(self, sql, args=()):
+        with self._c() as c:
+            return [self._ligne(r) for r in c.execute(sql, args)]
+
+    def _un(self, sql, args=()):
+        with self._c() as c:
+            return self._ligne(c.execute(sql, args).fetchone())
+
+    def _inserer(self, table, champs):
+        cles = list(champs)
+        with self._c() as c:
+            c.execute(f"INSERT OR REPLACE INTO {table} ({','.join(cles)}) VALUES ({','.join('?' * len(cles))})",
+                      [self._valeur(k, champs[k]) for k in cles])
+
+    def _modifier(self, table, id_, champs, cle="id"):
+        if not champs:
+            return
+        with self._c() as c:
+            c.execute(f"UPDATE {table} SET {', '.join(f'{k}=?' for k in champs)} WHERE {cle}=?",
+                      [self._valeur(k, v) for k, v in champs.items()] + [id_])
+
+    # --- appareils ----------------------------------------------------------------------
+    def appareils(self):
+        return self._tous("SELECT * FROM appareils WHERE statut != 'refuse' ORDER BY cree")
+
+    def appareil(self, id_):
+        return self._un("SELECT * FROM appareils WHERE id=?", (id_,))
+
+    def enregistrer_appareil(self, id_, **champs):
+        if self.appareil(id_):
+            self._modifier("appareils", id_, champs)
+        else:
+            self._inserer("appareils", {"id": id_, "cree": time.time(), **champs})
+
+    def supprimer_appareil(self, id_):
+        with self._c() as c:
+            c.execute("DELETE FROM appareils WHERE id=?", (id_,))
+            c.execute("DELETE FROM installations WHERE appareil=?", (id_,))
+
+    # --- modèles du stock du PC ---------------------------------------------------------
+    def modeles(self):
+        return self._tous("SELECT * FROM modeles ORDER BY cree DESC")
+
+    def modele(self, id_):
+        return self._un("SELECT * FROM modeles WHERE id=?", (id_,))
+
+    def ajouter_modele(self, **champs):
+        self._inserer("modeles", {"cree": time.time(), **champs})
+
+    def modifier_modele(self, id_, **champs):
+        self._modifier("modeles", id_, champs)
+
+    def supprimer_modele(self, id_):
+        with self._c() as c:
+            c.execute("DELETE FROM modeles WHERE id=?", (id_,))
+            c.execute("DELETE FROM installations WHERE modele=?", (id_,))
+
+    def installations(self, appareil=None):
+        if appareil:
+            return self._tous("SELECT * FROM installations WHERE appareil=?", (appareil,))
+        return self._tous("SELECT * FROM installations")
+
+    def installer(self, appareil, modele):
+        self._inserer("installations", {"appareil": appareil, "modele": modele, "cree": time.time()})
+
+    def desinstaller(self, appareil, modele):
+        with self._c() as c:
+            c.execute("DELETE FROM installations WHERE appareil=? AND modele=?", (appareil, modele))
+
+    # --- discussions --------------------------------------------------------------------
+    def discussions(self, appareil=None, limite=100):
+        if appareil:
+            return self._tous("SELECT * FROM discussions WHERE appareil=? ORDER BY modifie DESC LIMIT ?", (appareil, limite))
+        return self._tous("SELECT * FROM discussions ORDER BY modifie DESC LIMIT ?", (limite,))
+
+    def discussion(self, id_):
+        d = self._un("SELECT * FROM discussions WHERE id=?", (id_,))
+        if d:
+            d["messages"] = self._tous("SELECT * FROM messages WHERE discussion=? ORDER BY id", (id_,))
+        return d
+
+    def creer_discussion(self, appareil, modele, reglages, titre=""):
+        id_ = uuid.uuid4().hex[:12]
+        t = time.time()
+        self._inserer("discussions", {"id": id_, "appareil": appareil, "modele": modele, "titre": titre,
+                                      "reglages": reglages, "cree": t, "modifie": t})
+        return id_
+
+    def modifier_discussion(self, id_, **champs):
+        self._modifier("discussions", id_, {**champs, "modifie": time.time()})
+
+    def supprimer_discussion(self, id_):
+        with self._c() as c:
+            c.execute("DELETE FROM discussions WHERE id=?", (id_,))
+            c.execute("DELETE FROM messages WHERE discussion=?", (id_,))
+
+    def ajouter_message(self, discussion, role, contenu, mesures=None):
+        with self._c() as c:
+            cur = c.execute("INSERT INTO messages (discussion, role, contenu, mesures, cree) VALUES (?,?,?,?,?)",
+                            (discussion, role, contenu, json.dumps(mesures) if mesures else None, time.time()))
+            c.execute("UPDATE discussions SET modifie=? WHERE id=?", (time.time(), discussion))
+            return cur.lastrowid
+
+    def modifier_message(self, id_, contenu, mesures=None):
+        with self._c() as c:
+            c.execute("UPDATE messages SET contenu=?, mesures=? WHERE id=?",
+                      (contenu, json.dumps(mesures) if mesures else None, id_))
+
+    # --- tâches -------------------------------------------------------------------------
+    def taches(self, appareil=None, type_=None, limite=100):
+        sql, args = "SELECT * FROM taches WHERE 1=1", []
+        if appareil:
+            sql += " AND appareil=?"
+            args.append(appareil)
+        if type_:
+            sql += " AND type=?"
+            args.append(type_)
+        return self._tous(sql + " ORDER BY cree DESC LIMIT ?", (*args, limite))
+
+    def tache(self, id_):
+        return self._un("SELECT * FROM taches WHERE id=?", (id_,))
+
+    def creer_tache(self, type_, sous_type=None, appareil=None, modele=None, parametres=None):
+        id_ = uuid.uuid4().hex[:12]
+        self._inserer("taches", {"id": id_, "type": type_, "sous_type": sous_type, "appareil": appareil,
+                                 "modele": modele, "etat": "en_cours", "progression": 0,
+                                 "parametres": parametres or {}, "cree": time.time()})
+        return id_
+
+    def modifier_tache(self, id_, **champs):
+        if champs.get("etat") in ("termine", "erreur", "annule"):
+            champs.setdefault("fini", time.time())
+        self._modifier("taches", id_, champs)
+
+    def interrompre_taches_orphelines(self):
+        # au redémarrage du PC, une tâche "en cours" ne peut plus se terminer
+        with self._c() as c:
+            c.execute("UPDATE taches SET etat='erreur', message='interrompue par un redémarrage', fini=? "
+                      "WHERE etat='en_cours'", (time.time(),))
+
+    # --- observations (estimation contre mesure) -----------------------------------------
+    def ajouter_observation(self, **champs):
+        self._inserer("observations", {"cree": time.time(), **champs})
+
+    def observations(self, appareil=None, limite=500):
+        if appareil:
+            return self._tous("SELECT * FROM observations WHERE appareil=? ORDER BY cree DESC LIMIT ?", (appareil, limite))
+        return self._tous("SELECT * FROM observations ORDER BY cree DESC LIMIT ?", (limite,))
