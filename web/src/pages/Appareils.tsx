@@ -175,7 +175,7 @@ function Ajouter() {
   );
 }
 
-const COMMANDE_GITHUB = "curl -fsSL https://raw.githubusercontent.com/yassine674/edgeslab/main/agent/install.sh | bash";
+const COMMANDE_GITHUB = "curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh | bash";
 
 function langueEn() {
   return document.documentElement.lang === "en";

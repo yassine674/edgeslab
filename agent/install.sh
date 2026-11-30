@@ -5,7 +5,7 @@
 # voir l'état, redémarrer, désinstaller.
 #
 #   depuis GitHub (l'appareil a Internet) :
-#     curl -fsSL https://raw.githubusercontent.com/yassine674/edgeslab/main/agent/install.sh | bash
+#     curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh | bash
 #   depuis le PC (l'appareil n'a pas besoin d'Internet) : la commande affichée dans EdgesLab,
 #     Appareils > Ajouter un appareil.
 #

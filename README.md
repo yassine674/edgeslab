@@ -54,7 +54,7 @@ Deux façons, avec le même script (`agent/install.sh`) :
 **Depuis GitHub** (l'appareil a Internet) :
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/yassine674/edgeslab/main/agent/install.sh | bash
+curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh | bash
 ```
 
 Un menu s'ouvre : installer, changer l'adresse du PC, mettre à jour, voir l'état, redémarrer,
