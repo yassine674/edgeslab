@@ -8,7 +8,8 @@ dependencies = [
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "httpx>=0.27",
-    "cryptography>=43",
+    "asyncssh>=2.17",
+    "zeroconf>=0.136",
 ]
 
 [project.optional-dependencies]

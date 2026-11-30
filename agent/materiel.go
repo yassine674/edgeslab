@@ -38,18 +38,21 @@ type Materiel struct {
 	Disque        Disque            `json:"disque"`
 	Hote          string            `json:"hote"`
 	Moteurs       map[string]string `json:"moteurs"`
-	MoteurSysteme string            `json:"moteur_systeme,omitempty"`
+	MoteurSysteme string            `json:"moteur_systeme,omitempty"` // llama.cpp déjà présent (compilé sur place...)
+	Instructions  []string          `json:"instructions"`             // jeux d'instructions utiles à llama.cpp
 	Jetson        *Jetson           `json:"jetson,omitempty"`
 	Raspberry     bool              `json:"raspberry,omitempty"`
 }
 
 type GPU struct {
-	Nom        string `json:"nom,omitempty"`
-	CUDA       string `json:"cuda,omitempty"`
-	Vulkan     bool   `json:"vulkan"`
-	VulkanNom  string `json:"vulkan_nom,omitempty"`
-	VramOctets int64  `json:"vram_octets,omitempty"`
-	Pilote     string `json:"pilote,omitempty"`
+	Nom       string `json:"nom,omitempty"`
+	CUDA      string `json:"cuda,omitempty"`
+	Vulkan    bool   `json:"vulkan"`
+	VulkanNom string `json:"vulkan_nom,omitempty"`
+	// false quand seul le pilote est présent (vulkaninfo absent) : à confirmer en essayant le moteur
+	VulkanVerifie bool   `json:"vulkan_verifie,omitempty"`
+	VramOctets    int64  `json:"vram_octets,omitempty"`
+	Pilote        string `json:"pilote,omitempty"`
 }
 
 type Jetson struct {
@@ -214,6 +217,7 @@ func detecterGPU(m *Materiel) {
 				if !strings.Contains(strings.ToLower(nom), "llvmpipe") {
 					m.GPU.Vulkan = true
 					m.GPU.VulkanNom = nom
+					m.GPU.VulkanVerifie = true
 					if m.GPU.Nom == "" {
 						m.GPU.Nom = nom
 					}
@@ -222,6 +226,70 @@ func detecterGPU(m *Materiel) {
 			}
 		}
 	}
+}
+
+// pilote Vulkan installé, même sans l'outil vulkaninfo (Raspberry Pi OS : broadcom_icd.json)
+func piloteVulkan(m *Materiel) {
+	if m.GPU.Vulkan {
+		return
+	}
+	for _, motif := range []string{"/usr/share/vulkan/icd.d/*.json", "/etc/vulkan/icd.d/*.json"} {
+		fichiers, _ := filepath.Glob(motif)
+		for _, f := range fichiers {
+			nom := strings.TrimSuffix(filepath.Base(f), ".json")
+			n := strings.ToLower(nom)
+			if strings.Contains(n, "lvp") || strings.Contains(n, "llvmpipe") {
+				continue // rendu logiciel, sans intérêt
+			}
+			m.GPU.Vulkan = true
+			m.GPU.VulkanNom = strings.TrimSuffix(strings.Split(nom, ".")[0], "_icd")
+			if m.GPU.Nom == "" {
+				m.GPU.Nom = m.GPU.VulkanNom
+			}
+			return
+		}
+	}
+}
+
+// jeux d'instructions du processeur que llama.cpp sait utiliser
+func instructions() []string {
+	utiles := map[string]string{"avx": "AVX", "avx2": "AVX2", "avx512f": "AVX-512", "fma": "FMA", "f16c": "F16C",
+		"asimd": "NEON", "asimddp": "DotProd", "i8mm": "I8MM", "sve": "SVE", "fphp": "FP16", "neon": "NEON"}
+	vus := map[string]bool{}
+	r := []string{}
+	for _, l := range strings.Split(lireFichier("/proc/cpuinfo"), "\n") {
+		if !strings.HasPrefix(l, "flags") && !strings.HasPrefix(l, "Features") {
+			continue
+		}
+		for _, f := range strings.Fields(strings.SplitN(l, ":", 2)[1]) {
+			if n, ok := utiles[f]; ok && !vus[n] {
+				vus[n] = true
+				r = append(r, n)
+			}
+		}
+		break
+	}
+	if runtime.GOARCH == "arm64" && !vus["NEON"] {
+		r = append([]string{"NEON"}, r...) // toujours présent en arm64
+	}
+	return r
+}
+
+// llama.cpp déjà installé sur l'appareil, hors EdgesLab
+func moteurSysteme(dossier string) string {
+	if b := trouverServeur(filepath.Join(dossier, "moteurs", "local")); b != "" {
+		return b
+	}
+	if p, err := exec.LookPath("llama-server"); err == nil {
+		return p
+	}
+	home, _ := os.UserHomeDir()
+	for _, p := range []string{"/usr/local/bin/llama-server", filepath.Join(home, "llama.cpp", "build", "bin", "llama-server")} {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	return ""
 }
 
 // processus d'un bureau graphique (Raspberry Pi OS : labwc ou wayfire ; Jetson : Xorg)
@@ -360,9 +428,9 @@ func DetecterMateriel(c *Config) Materiel {
 		m.FreqMaxMHz = khz / 1000
 	}
 	detecterGPU(&m)
+	piloteVulkan(&m)
 	m.Ecran = detecterEcran()
-	if p, err := exec.LookPath("llama-server"); err == nil {
-		m.MoteurSysteme = p
-	}
+	m.MoteurSysteme = moteurSysteme(c.Dossier)
+	m.Instructions = instructions()
 	return m
 }

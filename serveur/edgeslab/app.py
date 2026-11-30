@@ -1,22 +1,22 @@
-# serveur EdgesLab (sur le PC, dans Docker) : API pour l'interface web, liaison avec les agents
-# des appareils, et fichiers à leur envoyer (agent, moteur llama.cpp, modèles).
+# serveur EdgesLab (sur le PC, dans Docker) : API pour l'interface web (seulement sur ce PC),
+# et liaison avec les appareils, que le PC appelle lui-même par SSH (voir appareils.py).
 import asyncio
-import json
 import os
-import socket
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from . import estimation as E
 from . import optimisation as O
-from .appareils import Concentrateur, ErreurAppareil
+from . import moteurs as MO
+from . import ssh as S
+from .appareils import Concentrateur, ErreurAppareil, commande_json
+from .installation import Installations
 from .catalogue import CATEGORIES, Catalogue, ErreurCatalogue
-from .securite import certificat, empreinte_courte
 from .essais import TESTS, Essais
 from .evenements import Diffuseur
 from .execution import Execution
@@ -25,67 +25,15 @@ from .stockage import Stockage
 from .taches import Taches
 
 DONNEES = Path(os.environ.get("EDGESLAB_DONNEES", Path.cwd() / "donnees"))
-PORT = int(os.environ.get("EDGESLAB_PORT", "8484"))            # interface web, seulement sur le PC
-# port des appareils : chiffré (TLS), ne sert que les adresses /api/agent/... (voir securite.py)
-PORT_AGENTS = int(os.environ.get("EDGESLAB_PORT_AGENTS", "8485"))
-# port UDP fixe où les agents cherchent le PC (indépendant du port de l'application)
-PORT_DECOUVERTE = int(os.environ.get("EDGESLAB_PORT_DECOUVERTE", "8484"))
+PORT = int(os.environ.get("EDGESLAB_PORT", "8484"))   # interface web, seulement sur ce PC (127.0.0.1)
 OUTILS = os.environ.get("EDGESLAB_OUTILS_LLAMA")
 AGENTS = Path(os.environ.get("EDGESLAB_AGENTS", Path(__file__).resolve().parents[2] / "agent" / "dist"))
 WEB = Path(os.environ.get("EDGESLAB_WEB", Path(__file__).resolve().parents[2] / "web" / "dist"))
-# le même script que sur GitHub (agent/install.sh) ; le PC y écrit son adresse
-INSTALLEUR = next((p for p in (AGENTS / "install.sh", Path(__file__).resolve().parents[2] / "agent" / "install.sh")
-                   if p.exists()), AGENTS / "install.sh")
-
-
-def adresse_locale():
-    """Adresse du PC sur le réseau local (celle que les appareils utiliseront)."""
-    if a := os.environ.get("EDGESLAB_ADRESSE"):
-        return a
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("10.255.255.255", 1))
-        return s.getsockname()[0]
-    except OSError:
-        return "127.0.0.1"
-    finally:
-        s.close()
-
-
-def empreinte_pc():
-    """Empreinte du certificat du PC, que chaque appareil retient (sha256//...)."""
-    return certificat(DONNEES)[2]
-
-
-def url_agents(ip=None):
-    return f"https://{ip or adresse_locale()}:{PORT_AGENTS}"
+DEPOT = os.environ.get("EDGESLAB_DEPOT", "yassine674/edgeslab")
 
 
 class Etat:
     pass
-
-
-class Decouverte(asyncio.DatagramProtocol):
-    """Répond « je suis là » aux agents qui cherchent le PC sur le réseau local (diffusion UDP)."""
-
-    def connection_made(self, transport):
-        self.transport = transport
-
-    def datagram_received(self, donnees, adresse):
-        if donnees.strip() != b"EDGESLAB?":
-            return
-        # adresse du PC vue depuis l'appareil qui demande (la bonne carte réseau)
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        try:
-            s.connect((adresse[0], 9))
-            ip = s.getsockname()[0]
-        except OSError:
-            ip = adresse_locale()
-        finally:
-            s.close()
-        reponse = {"url": url_agents(ip), "nom": socket.gethostname(), "version": __version__,
-                   "empreinte": empreinte_courte(empreinte_pc())}
-        self.transport.sendto(json.dumps(reponse).encode(), adresse)
 
 
 etat = Etat()
@@ -96,21 +44,17 @@ async def cycle(app):
     etat.stockage = Stockage(DONNEES / "edgeslab.db")
     etat.stockage.interrompre_taches_orphelines()
     etat.evenements = Diffuseur()
-    etat.concentrateur = Concentrateur(etat.stockage, etat.evenements)
+    etat.cle_pc, etat.cle_publique = S.cle_pc(DONNEES)
+    etat.concentrateur = Concentrateur(etat.stockage, etat.evenements, etat.cle_pc, AGENTS, __version__)
     etat.catalogue = Catalogue(jeton_hf=os.environ.get("HF_TOKEN"))
     etat.stock = Stock(DONNEES, etat.stockage, OUTILS)
     etat.taches = Taches(etat.stockage, etat.evenements)
     etat.execution = Execution(etat.stockage, etat.concentrateur, etat.stock, etat.taches)
     etat.essais = Essais(etat.stockage, etat.concentrateur, etat.execution)
-    decouverte = None
-    try:
-        decouverte, _ = await asyncio.get_running_loop().create_datagram_endpoint(
-            Decouverte, local_addr=("0.0.0.0", PORT_DECOUVERTE), allow_broadcast=True)
-    except OSError as e:
-        print(f"découverte UDP indisponible : {e}")
+    etat.installations = Installations(etat.concentrateur, etat.stockage, etat.stock, AGENTS, etat.cle_publique)
+    etat.concentrateur.demarrer()   # le PC appelle chaque appareil déjà ajouté
     yield
-    if decouverte:
-        decouverte.close()
+    await etat.concentrateur.arreter()
     await etat.catalogue.fermer()
     await etat.stock.fermer()
 
@@ -122,24 +66,15 @@ app = FastAPI(title="EdgesLab", version=__version__, lifespan=cycle)
 @app.exception_handler(ErreurCatalogue)
 @app.exception_handler(ErreurStock)
 async def erreur_metier(request, e):
-    statut = {"introuvable": 404, "hors_ligne": 503, "protege": 403, "sature": 429}.get(e.code, 400)
+    statut = {"introuvable": 404, "hors_ligne": 503, "protege": 403, "sature": 429, "expire": 410}.get(e.code, 400)
     return JSONResponse({"erreur": str(e), "code": e.code}, status_code=statut)
-
-
-def url_pc(appareil_id=None, request=None):
-    """URL du PC telle que l'appareil la connaît (celle qu'il a utilisée pour se connecter)."""
-    lien = etat.concentrateur.liens.get(appareil_id) if appareil_id else None
-    if lien and lien.bonjour.get("url_pc"):
-        return lien.bonjour["url_pc"].rstrip("/")
-    return url_agents()
 
 
 # --- général --------------------------------------------------------------------------------
 @app.get("/api/etat")
 async def api_etat():
     taches = etat.stockage.taches(limite=30)
-    return {"version": __version__, "version_llama": VERSION_LLAMA, "adresse": url_agents(),
-            "appareils": etat.concentrateur.etats(),
+    return {"version": __version__, "version_llama": VERSION_LLAMA,             "appareils": etat.concentrateur.etats(),
             "taches": taches, "categories": list(CATEGORIES), "objectifs": list(O.OBJECTIFS),
             "tests": TESTS, "stock": etat.stockage.modeles()}
 
@@ -172,12 +107,6 @@ async def api_mesures(id_: str, depuis: float = 0):
     return etat.concentrateur.mesures(id_, depuis)
 
 
-@app.post("/api/appareils/{id_}/approuver")
-async def api_approuver(id_: str, corps: dict | None = None):
-    await etat.concentrateur.approuver(id_, (corps or {}).get("nom"))
-    return etat.concentrateur.etat(id_)
-
-
 @app.patch("/api/appareils/{id_}")
 async def api_renommer(id_: str, corps: dict):
     if nom := (corps.get("nom") or "").strip():
@@ -192,15 +121,78 @@ async def api_oublier(id_: str):
     return {"ok": True}
 
 
-@app.post("/api/appareils/installation")
-async def api_installation():
-    jeton = etat.concentrateur.nouveau_jeton()
-    base, e = url_agents(), empreinte_pc()
-    # -k : le certificat du PC n'est signé par personne ; --pinnedpubkey : curl vérifie que c'est
-    # bien CE PC (même empreinte), sinon il refuse avant d'échanger quoi que ce soit
-    commande = f"curl -fsSLk --pinnedpubkey '{e}' {base}/installer.sh | bash -s -- --jeton {jeton}"
-    return {"commande": commande, "jeton": jeton, "adresse": base, "empreinte": empreinte_courte(e),
-            "expire_s": 1800}
+# --- ajouter un appareil (dans l'ordre : sonder, connecter + détecter, finaliser) ----------------
+@app.get("/api/pc")
+async def api_pc():
+    """Clé publique du PC et commande d'installation depuis l'appareil (GitHub)."""
+    commande = (f"curl -fsSL https://github.com/{DEPOT}/releases/latest/download/install.sh | "
+                f"bash -s -- --cle-pc '{etat.cle_publique}'")
+    return {"cle_publique": etat.cle_publique, "empreinte": S.empreinte(etat.cle_publique), "commande": commande}
+
+
+@app.get("/api/appareils/reseau")
+async def api_reseau():
+    """Machines qui s'annoncent sur le réseau local (mDNS)."""
+    connus = {(a.get("connexion") or {}).get("hote") for a in etat.stockage.appareils()}
+    trouves = await S.chercher_appareils()
+    for t in trouves:
+        t["deja_ajoute"] = any(ad in connus for ad in t["adresses"])
+    return trouves
+
+
+@app.post("/api/appareils/sonder")
+async def api_sonder(corps: dict):
+    return await etat.installations.sonder(corps["hote"], int(corps.get("port") or 22), corps.get("via"))
+
+
+@app.post("/api/appareils/connecter")
+async def api_connecter(corps: dict):
+    return await etat.installations.connecter(
+        corps["hote"], corps.get("adresse") or corps["hote"], int(corps.get("port") or 22), corps["utilisateur"],
+        corps["cle_hote"], corps.get("mot_de_passe"), corps.get("via"))
+
+
+@app.post("/api/appareils/finaliser")
+async def api_finaliser(corps: dict):
+    sid = corps["session"]
+    etat.installations.options_session(sid)
+    id_ = etat.taches.lancer("ajout", lambda ctx: etat.installations.finaliser(ctx, sid, corps.get("variante"),
+                                                                               corps.get("nom")))
+    return {"tache": id_}
+
+
+@app.delete("/api/appareils/sessions/{sid}")
+async def api_abandonner(sid: str):
+    etat.installations.fermer(sid)
+    return {"ok": True}
+
+
+@app.get("/api/appareils/{id_}/voisins")
+async def api_voisins(id_: str):
+    """Appareils vus par celui-ci (pour en ajouter un branché derrière lui)."""
+    lien = etat.concentrateur.liens.get(id_)
+    if not lien:
+        raise ErreurAppareil("l'appareil est hors ligne", "hors_ligne")
+    r = await commande_json(lien.conn, "voisins", delai=15)
+    connus = {(a.get("connexion") or {}).get("hote") for a in etat.stockage.appareils()}
+    propres = set(((lien.bonjour.get("reseau") or {}).get("adresses")) or [])
+    return [v for v in r.get("voisins") or [] if v["adresse"] not in connus and v["adresse"] not in propres]
+
+
+@app.get("/api/appareils/{id_}/moteurs")
+async def api_moteurs(id_: str):
+    a = etat.stockage.appareil(id_)
+    if not a:
+        raise HTTPException(404, "appareil inconnu")
+    options = MO.options(a["materiel"] or {})
+    return {"moteurs": options, "conseil": MO.conseil(a["materiel"] or {}, options), "choisi": a.get("moteur")}
+
+
+@app.post("/api/appareils/{id_}/moteur")
+async def api_changer_moteur(id_: str, corps: dict):
+    v = corps["variante"]
+    tache = etat.taches.lancer("moteur", lambda ctx: etat.installations.changer_moteur(ctx, id_, v), appareil=id_)
+    return {"tache": tache}
 
 
 @app.post("/api/appareils/{id_}/moteur/arreter")
@@ -210,114 +202,42 @@ async def api_arreter(id_: str):
 
 @app.websocket("/api/appareils/{id_}/ecran")
 async def api_ecran(ws: WebSocket, id_: str):
-    """Partage d'écran : le navigateur (noVNC) <-> le PC <-> l'agent <-> le serveur VNC de l'appareil.
-    Le tunnel n'existe que tant que le panneau est ouvert."""
+    """Partage d'écran : le navigateur (noVNC) <-> le PC <-> SSH <-> le serveur VNC local de l'appareil.
+    Le transfert n'existe que tant que le panneau est ouvert."""
     await ws.accept(subprotocol="binary" if "binary" in (ws.scope.get("subprotocols") or []) else None)
     a = etat.concentrateur.etat(id_)
     port = ((a or {}).get("materiel") or {}).get("ecran", {}).get("port_vnc") or 5900
     try:
-        agent_ws = await etat.concentrateur.ouvrir_tunnel(id_, port)
-    except (ErreurAppareil, asyncio.TimeoutError) as e:
+        lecteur, ecrivain = await etat.concentrateur.ouvrir_ecran(id_, port)
+    except Exception as e:  # noqa: BLE001 : toute erreur ferme proprement le panneau
         await ws.close(code=4004, reason=str(e)[:100])
         return
-    await _relier(ws, agent_ws)
 
-
-async def _relier(a, b):
-    async def copier(src, dst):
+    async def vers_appareil():
         try:
             while True:
-                donnees = await src.receive_bytes()
-                await dst.send_bytes(donnees)
-        except (WebSocketDisconnect, RuntimeError, KeyError):
+                ecrivain.write(await ws.receive_bytes())
+                await ecrivain.drain()
+        except (WebSocketDisconnect, RuntimeError, KeyError, OSError):
             pass
-    t1 = asyncio.create_task(copier(a, b))
-    t2 = asyncio.create_task(copier(b, a))
+
+    async def vers_navigateur():
+        try:
+            while donnees := await lecteur.read(65536):
+                await ws.send_bytes(donnees)
+        except (RuntimeError, OSError):
+            pass
+
+    t1, t2 = asyncio.create_task(vers_appareil()), asyncio.create_task(vers_navigateur())
     await asyncio.wait([t1, t2], return_when=asyncio.FIRST_COMPLETED)
     for t in (t1, t2):
         t.cancel()
-    for w in (a, b):
-        try:
-            await w.close()
-        except RuntimeError:
-            pass
-
-
-# --- côté agent -----------------------------------------------------------------------------
-@app.websocket("/api/agent/ws")
-async def agent_ws(ws: WebSocket):
-    await etat.concentrateur.accueillir(ws)
-
-
-def _agent_autorise(request_or_ws):
-    h = request_or_ws.headers
-    q = request_or_ws.query_params
-    id_ = h.get("x-edgeslab-id") or q.get("id")
-    cle = h.get("x-edgeslab-cle") or q.get("cle")
-    if not etat.concentrateur.verifier_agent(id_, cle):
-        raise HTTPException(403, "agent non autorisé")
-    return id_
-
-
-@app.websocket("/api/agent/tunnel/{tunnel}")
-async def agent_tunnel(ws: WebSocket, tunnel: str):
+    ecrivain.close()
     try:
-        _agent_autorise(ws)
-    except HTTPException:
-        await ws.close(code=4003)
-        return
-    await ws.accept()
-    if not etat.concentrateur.tunnel_arrive(tunnel, ws):
-        await ws.close(code=4004)
-        return
-    # la connexion est désormais servie par api_ecran : on la garde ouverte jusqu'à sa fermeture
-    try:
-        while ws.client_state.name == "CONNECTED":
-            await asyncio.sleep(1)
-    except asyncio.CancelledError:
+        await ws.close()
+    except RuntimeError:
         pass
-
-
-@app.get("/api/agent/fichier/{index}")
-async def agent_fichier(request: Request, index: str, modele: str):
-    _agent_autorise(request)
-    m = etat.stockage.modele(modele)
-    if not m:
-        raise HTTPException(404, "modèle absent du stock")
-    chemin = etat.stock.chemin_projecteur(m) if index == "projecteur" else etat.stock.chemin(m, int(index))
-    if not chemin or not chemin.exists():
-        raise HTTPException(404, "fichier absent du stock")
-    return FileResponse(chemin, media_type="application/octet-stream")
-
-
-@app.get("/api/agent/moteur/{nom}")
-async def agent_moteur(request: Request, nom: str):
-    _agent_autorise(request)
-    chemin = etat.stock.moteurs_dir / Path(nom).name
-    if not chemin.exists():
-        raise HTTPException(404, "moteur non préparé")
-    return FileResponse(chemin, media_type="application/gzip")
-
-
-@app.get("/api/agent/binaire/{plateforme}")
-async def agent_binaire(plateforme: str):
-    chemin = AGENTS / f"edgeslab-agent-{Path(plateforme).name}"
-    if not chemin.exists():
-        raise HTTPException(404, f"pas d'agent pour {plateforme}")
-    return FileResponse(chemin, media_type="application/octet-stream")
-
-
-@app.get("/api/agent/sante")
-async def agent_sante():
-    """Réponse minimale pour vérifier qu'on joint bien le PC (rien de privé)."""
-    return {"edgeslab": True, "version": __version__}
-
-
-@app.get("/installer.sh")
-async def installeur():
-    texte = (INSTALLEUR.read_text().replace('PC_DEFAUT=""', f'PC_DEFAUT="{url_agents()}"', 1)
-             .replace('EMPREINTE_DEFAUT=""', f'EMPREINTE_DEFAUT="{empreinte_pc()}"', 1))
-    return PlainTextResponse(texte, media_type="text/x-shellscript")
+    await etat.concentrateur.fermer_ecran(id_)
 
 
 # --- catalogue ------------------------------------------------------------------------------
@@ -473,7 +393,7 @@ async def api_supprimer_modele(modele: str):
 @app.post("/api/stock/envoyer")
 async def api_envoyer(corps: dict):
     a, m = corps["appareil"], corps["modele"]
-    id_ = etat.taches.lancer("envoi", lambda ctx: etat.execution.envoyer(ctx, a, m, url_pc(a)), appareil=a, modele=m)
+    id_ = etat.taches.lancer("envoi", lambda ctx: etat.execution.envoyer(ctx, a, m), appareil=a, modele=m)
     return {"tache": id_}
 
 
@@ -536,7 +456,7 @@ async def api_message(id_: str, corps: dict):
     d = etat.stockage.discussion(id_)
     if not d:
         raise HTTPException(404, "discussion introuvable")
-    tache = etat.execution.lancer_reponse(id_, corps["contenu"], url_pc(d["appareil"]), corps.get("image"))
+    tache = etat.execution.lancer_reponse(id_, corps["contenu"], corps.get("image"))
     return {"tache": tache}
 
 
@@ -568,7 +488,7 @@ async def api_annuler(id_: str):
 @app.post("/api/tests")
 async def api_test(corps: dict):
     a = corps["appareil"]
-    id_ = etat.essais.lancer(corps["type"], a, corps["modele"], corps.get("reglages") or {}, url_pc(a),
+    id_ = etat.essais.lancer(corps["type"], a, corps["modele"], corps.get("reglages") or {},
                              corps.get("options"))
     return {"tache": id_}
 

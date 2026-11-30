@@ -74,7 +74,6 @@ export function identite(id: string): string {
 export type EtatEdge = "travail" | "termine" | "repos" | "hors" | "attente" | "erreur";
 
 export function etatEdge(a: Appareil, taches: Record<string, Tache>): EtatEdge {
-  if (a.statut === "en_attente") return "attente";
   if (!a.en_ligne) return "hors";
   if (a.activite) return "travail";
   if (a.moteur?.etat === "erreur") return "erreur";

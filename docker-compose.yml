@@ -6,17 +6,12 @@ services:
     image: edgeslab:0.2.0
     container_name: edgeslab
     restart: unless-stopped
-    # réseau de l'hôte. Deux portes :
-    #   8484 (TCP) : l'interface web, seulement sur ce PC  -> http://localhost:8484
-    #   8485 (TCP) : les appareils, chiffré (TLS) et réservé aux agents (clé + empreinte du PC)
-    #   8484 (UDP) : la découverte (« EDGESLAB ? »), qui ne donne que l'adresse du PC
-    # Pare-feu du PC (ufw) : sudo ufw allow 8485/tcp && sudo ufw allow 8484/udp
+    # réseau de l'hôte : le PC appelle les appareils par SSH et les trouve par mDNS.
+    # AUCUN port n'est ouvert vers le réseau : l'interface (8484) n'écoute que sur ce PC.
     network_mode: host
     volumes:
-      - ./donnees:/donnees   # base SQLite, modèles téléchargés, moteurs préparés
+      - ./donnees:/donnees   # base SQLite, modèles, moteurs, clé SSH du PC (donnees/ssh)
     environment:
       - EDGESLAB_PORT=8484
-      - EDGESLAB_PORT_AGENTS=8485
       # - HF_TOKEN=...        # seulement pour les modèles protégés de Hugging Face
-      # - EDGESLAB_ADRESSE=192.168.1.10   # si la détection de l'adresse du PC se trompe
     mem_limit: 6g            # la quantification sur le PC ne doit pas saturer la machine

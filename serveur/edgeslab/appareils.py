@@ -1,33 +1,29 @@
-# liaison avec les appareils : chaque edge fait tourner un petit agent (Go) qui se connecte
-# LUI-MÊME au PC par WebSocket. Le PC n'a jamais besoin de joindre l'appareil : ça marche
-# derrière une box ou derrière un autre appareil (la Jetson branchée sur la Raspberry Pi
-# sort sur le réseau par la Pi, qui partage sa connexion).
+# Liaison avec les appareils : c'est le PC qui appelle chaque edge par SSH (port 22, déjà
+# ouvert sur l'appareil). Le PC n'a aucun port ouvert vers le réseau.
 #
-# Sur cette unique connexion passent : la fiche matériel, les mesures (1 par seconde),
-# l'état du moteur llama.cpp, et des "appels" du PC (démarrer le moteur, discuter...) dont
-# la réponse arrive en un ou plusieurs messages (flux de tokens).
+# Pour chaque appareil ajouté, le PC garde une connexion SSH (clé du PC, empreinte de
+# l'appareil exigée) et, dedans, lance « relier » : l'entrée et la sortie sont branchées sur
+# le service de l'agent. Sur cette liaison passent la fiche matériel, les mesures (1 par
+# seconde), l'état du moteur llama.cpp, et des "appels" du PC dont la réponse arrive en un
+# ou plusieurs messages (flux de tokens). Un objet JSON par ligne.
 #
-# Appairage, comme T3 Code : un nouvel appareil affiche un code (ex. K7QM-2XFD) ; le PC
-# montre le même code et attend qu'on l'approuve. Une commande d'installation générée
-# par le PC contient un jeton à usage unique : l'appareil est alors approuvé d'office.
+# Les fichiers (modèles, moteurs) passent par d'autres commandes SSH dans la même connexion,
+# le partage d'écran par un transfert de port SSH vers le serveur d'écran LOCAL de l'appareil.
+# Si la liaison coupe, le PC se reconnecte tout seul (et retrouve l'appareil par son nom
+# mDNS s'il a changé d'adresse : l'empreinte garantit que c'est bien le même).
 import asyncio
-import hashlib
-import ipaddress
-import secrets
+import json
 import time
 import uuid
 from collections import deque
-
-from fastapi import WebSocket, WebSocketDisconnect
+from pathlib import Path
+from urllib.parse import quote
 
 from . import materiel as M
+from . import ssh as S
 
 HISTORIQUE_S = 15 * 60       # mesures gardées en mémoire par appareil (1 par seconde)
-DUREE_JETON_S = 30 * 60      # jeton d'installation à usage unique
-
-
-def _hacher(cle):
-    return hashlib.sha256(cle.encode()).hexdigest()
+MORCEAU = 1 << 20            # envoi des fichiers par morceaux de 1 Mio
 
 
 class ErreurAppareil(Exception):
@@ -37,11 +33,12 @@ class ErreurAppareil(Exception):
 
 
 class Lien:
-    """Un agent connecté."""
+    """Un appareil connecté : sa connexion SSH et la liaison avec son agent."""
 
-    def __init__(self, ws, id_, bonjour, adresse):
-        self.ws = ws
+    def __init__(self, id_, conn, processus, bonjour, adresse):
         self.id = id_
+        self.conn = conn
+        self.processus = processus
         self.bonjour = bonjour
         self.adresse = adresse
         self.connecte_depuis = time.time()
@@ -54,35 +51,65 @@ class Lien:
 
     async def envoyer(self, message):
         async with self.verrou:
-            await self.ws.send_json(message)
+            self.processus.stdin.write((json.dumps(message) + "\n").encode())
+            await self.processus.stdin.drain()
+
+
+async def commande(conn, demande, entree=None, delai=120):
+    """Lance une demande de l'agent (« edgeslab-agent ssh ») ; renvoie (code, sortie, erreurs)."""
+    try:
+        r = await asyncio.wait_for(conn.run(demande, input=entree, encoding=None, check=False), timeout=delai)
+    except asyncio.TimeoutError as e:
+        raise ErreurAppareil(f"l'appareil ne répond pas ({demande.split()[0]})", "delai") from e
+    return r.exit_status, (r.stdout or b"").decode(errors="replace"), (r.stderr or b"").decode(errors="replace")
+
+
+async def commande_json(conn, demande, entree=None, delai=120):
+    code, sortie, erreurs = await commande(conn, demande, entree, delai)
+    if code != 0:
+        raise ErreurAppareil((erreurs or sortie).strip() or f"échec de « {demande} »", "agent")
+    try:
+        return json.loads(sortie.strip().splitlines()[-1])
+    except (ValueError, IndexError) as e:
+        raise ErreurAppareil(f"réponse illisible de l'agent ({demande.split()[0]})", "agent") from e
+
+
+async def pousser_fichier(conn, demande, local: Path, decalage=0, progression=None):
+    """Envoie un fichier à une demande de l'agent (recevoir, moteur-recevoir...) par morceaux."""
+    processus = await conn.create_process(demande, encoding=None)
+    taille = local.stat().st_size
+    fait = decalage
+    try:
+        with open(local, "rb") as f:
+            f.seek(decalage)
+            while morceau := f.read(MORCEAU):
+                processus.stdin.write(morceau)
+                await processus.stdin.drain()
+                fait += len(morceau)
+                if progression:
+                    await progression(fait, taille)
+        processus.stdin.write_eof()
+        r = await asyncio.wait_for(processus.wait(check=False), timeout=600)
+    finally:
+        processus.close()
+    if r.exit_status != 0:
+        raise ErreurAppareil(((r.stderr or b"").decode(errors="replace") or "envoi refusé").strip(), "envoi")
+    return (r.stdout or b"").decode(errors="replace")
 
 
 class Concentrateur:
-    def __init__(self, stockage, evenements):
+    def __init__(self, stockage, evenements, cle, agents=None, version=None):
         self.stockage = stockage
         self.evenements = evenements   # diffuseur vers l'interface (voir evenements.py)
+        self.cle = cle                 # clé privée SSH du PC
         self.liens = {}                # id -> Lien
-        self.jetons = {}               # jeton d'installation -> expiration
-        self.tunnels = {}              # id tunnel -> Future(WebSocket de l'agent)
+        self.surveillances = {}        # id -> tâche qui garde la liaison ouverte
+        self.problemes = {}            # id -> {code, message, t} : pourquoi il n'est pas connecté
         self.activites = {}            # id appareil -> {type, libelle, tache, depuis}
-
-    # --- jetons d'installation ------------------------------------------------------------
-    def nouveau_jeton(self):
-        jeton = secrets.token_urlsafe(18)
-        maintenant = time.time()
-        self.jetons = {j: e for j, e in self.jetons.items() if e > maintenant}
-        self.jetons[jeton] = maintenant + DUREE_JETON_S
-        return jeton
-
-    def _consommer_jeton(self, jeton):
-        if jeton and self.jetons.get(jeton, 0) > time.time():
-            del self.jetons[jeton]
-            return True
-        return False
-
-    def verifier_agent(self, id_, cle):
-        a = self.stockage.appareil(id_)
-        return bool(a and a["statut"] == "approuve" and a.get("jeton") == _hacher(cle or ""))
+        self._tunnels = {}             # connexion -> connexion de la passerelle qui la porte
+        self.agents = Path(agents) if agents else None   # agents à jour, un par système
+        self.version = version
+        self.mises_a_jour = set()      # (appareil, version) déjà tentées
 
     # --- état pour l'interface ------------------------------------------------------------
     def etat(self, id_):
@@ -91,38 +118,34 @@ class Concentrateur:
             return None
         lien = self.liens.get(id_)
         materiel = a["materiel"] or {}
-        fiche = M.identifier(materiel)
+        choix = a.get("moteur") or {}
+        cx = a.get("connexion") or {}
         derniere = lien.mesures[-1] if lien and lien.mesures else None
         return {
-            "id": a["id"], "nom": a["nom"], "statut": a["statut"], "code": a["code"] if a["statut"] == "en_attente" else None,
-            "en_ligne": lien is not None, "vu": a["vu"], "materiel": materiel, "fiche": fiche,
-            "acceleration": M.acceleration(materiel), "rendement": a.get("rendement"),
+            "id": a["id"], "nom": a["nom"], "statut": a["statut"],
+            "en_ligne": lien is not None, "vu": a["vu"], "materiel": materiel, "fiche": M.identifier(materiel),
+            "acceleration": choix.get("acceleration") or M.acceleration(materiel), "rendement": a.get("rendement"),
+            "moteur_choisi": choix or None,
             "moteur": lien.moteur if lien else {"etat": "hors_ligne"},
             "modeles_locaux": lien.modeles if lien else [],
-            "mesure": derniere, "liaison": self._liaison(id_),
+            "mesure": derniere, "liaison": self._liaison(a),
+            "connexion": {"hote": cx.get("hote"), "utilisateur": cx.get("utilisateur"), "port": cx.get("port", 22),
+                          "via": cx.get("via"), "empreinte": S.empreinte(cx["cle_hote"]) if cx.get("cle_hote") else None},
+            "probleme": None if lien else (self.problemes.get(id_) if cx else {
+                "code": "ancien", "message": "ajouté avec l'ancienne version d'EdgesLab : retirez-le puis ajoutez-le à nouveau"}),
             "activite": self.activites.get(id_),
         }
 
     def etats(self):
         return [e for a in self.stockage.appareils() if (e := self.etat(a["id"]))]
 
-    def _liaison(self, id_):
-        """Comment l'appareil est relié : réseau local direct, ou via un autre appareil."""
-        lien = self.liens.get(id_)
-        if not lien:
+    def _liaison(self, a):
+        cx = a.get("connexion") or {}
+        if not cx:
             return None
-        propres = set((lien.bonjour.get("reseau") or {}).get("adresses") or [])
-        source = lien.adresse
-        if not source or source in propres or source.startswith("127.") or source == "::1":
-            return {"type": "local", "adresse": source}
-        for autre_id, autre in self.liens.items():
-            if autre_id != id_ and source in set((autre.bonjour.get("reseau") or {}).get("adresses") or []):
-                return {"type": "passerelle", "via": autre_id, "adresse": source}
-        try:
-            prive = ipaddress.ip_address(source).is_private
-        except ValueError:
-            prive = True
-        return {"type": "local" if prive else "distant", "adresse": source}
+        if cx.get("via"):
+            return {"type": "passerelle", "via": cx["via"], "adresse": cx.get("hote")}
+        return {"type": "local", "adresse": cx.get("hote")}
 
     def mesures(self, id_, depuis=0):
         lien = self.liens.get(id_)
@@ -137,59 +160,129 @@ class Concentrateur:
             self.activites[id_] = {"type": type_, "libelle": libelle, "tache": tache, "depuis": time.time()}
         self.evenements.publier("appareil", self.etat(id_))
 
-    # --- connexion d'un agent ---------------------------------------------------------------
-    async def accueillir(self, ws: WebSocket):
-        await ws.accept()
-        try:
-            bonjour = await asyncio.wait_for(ws.receive_json(), timeout=15)
-        except (asyncio.TimeoutError, WebSocketDisconnect, ValueError):
-            await ws.close(code=4000)
-            return
-        if bonjour.get("type") != "bonjour" or not bonjour.get("id") or not bonjour.get("cle"):
-            await ws.close(code=4000)
-            return
-        id_ = str(bonjour["id"])[:64]
-        cle = str(bonjour["cle"])
-        a = self.stockage.appareil(id_)
-        nom = (bonjour.get("nom") or "appareil")[:64]
-        if a is None:
-            statut = "approuve" if self._consommer_jeton(bonjour.get("jeton_installation")) else "en_attente"
-            self.stockage.enregistrer_appareil(id_, nom=nom, statut=statut, code=bonjour.get("code"), jeton=_hacher(cle),
-                                               materiel=bonjour.get("materiel") or {}, vu=time.time())
-        else:
-            if a["jeton"] != _hacher(cle):
-                await ws.send_json({"type": "refus", "raison": "cle"})
-                await ws.close(code=4003)
-                return
-            if a["statut"] == "refuse":
-                await ws.send_json({"type": "refus", "raison": "refuse"})
-                await ws.close(code=4003)
-                return
-            if a["statut"] == "en_attente" and self._consommer_jeton(bonjour.get("jeton_installation")):
-                self.stockage.enregistrer_appareil(id_, statut="approuve")
-            self.stockage.enregistrer_appareil(id_, materiel=bonjour.get("materiel") or a["materiel"], vu=time.time(),
-                                               code=bonjour.get("code") or a["code"])
-        a = self.stockage.appareil(id_)
+    # --- garder la liaison ouverte -----------------------------------------------------------
+    def demarrer(self):
+        for a in self.stockage.appareils():
+            if a.get("connexion"):
+                self.surveiller(a["id"])
 
-        ancien = self.liens.get(id_)
-        if ancien:
-            try:
-                await ancien.ws.close(code=4001)
-            except RuntimeError:
-                pass
-        adresse = ws.client.host if ws.client else None
-        lien = Lien(ws, id_, bonjour, adresse)
-        self.liens[id_] = lien
-        await lien.envoyer({"type": "bienvenue", "statut": a["statut"], "nom": a["nom"]})
+    async def arreter(self):
+        for t in list(self.surveillances.values()):
+            t.cancel()
+        await asyncio.gather(*self.surveillances.values(), return_exceptions=True)
+        self.surveillances.clear()
+
+    def surveiller(self, id_):
+        t = self.surveillances.get(id_)
+        if t is None or t.done():
+            self.surveillances[id_] = asyncio.create_task(self._maintenir(id_))
+
+    def _probleme(self, id_, code, message):
+        self.problemes[id_] = {"code": code, "message": message, "t": time.time()}
         self.evenements.publier("appareil", self.etat(id_))
+
+    async def tunnel_vers(self, via, hote, port=22):
+        """Connexion à travers un appareil passerelle (ex. la Jetson branchée sur la Pi).
+        La passerelle autorise d'abord la clé du PC à rejoindre CE port SSH (et lui seul),
+        puis le PC ouvre une nouvelle connexion vers elle, qui porte cette autorisation."""
+        passerelle = self.liens.get(via)
+        a = self.stockage.appareil(via)
+        if not passerelle or not a:
+            raise S.ErreurSSH("l'appareil passerelle n'est pas connecté", "passerelle")
+        code, _, erreurs = await commande(passerelle.conn, f"autoriser-passage {hote} {int(port)}", delai=20)
+        if code != 0:
+            raise S.ErreurSSH(f"la passerelle refuse le passage : {erreurs.strip()[:200]}", "passerelle")
+        return await self.connexion_ssh(a["connexion"])
+
+    async def connexion_ssh(self, cx, hote=None):
+        """Connexion SSH par la clé du PC (à travers l'appareil passerelle si besoin)."""
+        tunnel = await self.tunnel_vers(cx["via"], hote or cx["hote"], cx.get("port", 22)) if cx.get("via") else None
         try:
-            while True:
-                msg = await ws.receive_json()
+            conn = await S.connecter(hote or cx["hote"], cx.get("port", 22), cx["utilisateur"], cx["cle_hote"],
+                                     cle_client=self.cle, tunnel=tunnel)
+        except S.ErreurSSH:
+            if tunnel:
+                tunnel.close()
+            raise
+        if tunnel:
+            self._tunnels[id(conn)] = tunnel
+        return conn
+
+    def fermer_connexion(self, conn):
+        conn.close()
+        if t := self._tunnels.pop(id(conn), None):
+            t.close()
+
+    async def _maintenir(self, id_):
+        attente, echecs = 2, 0
+        while True:
+            a = self.stockage.appareil(id_)
+            if not a or not a.get("connexion"):
+                return
+            cx = a["connexion"]
+            try:
+                conn = await self.connexion_ssh(cx)
+            except S.ErreurSSH as e:
+                echecs += 1
+                # l'appareil a peut-être changé d'adresse : on le cherche par son nom (mDNS)
+                if e.code == "injoignable" and echecs % 3 == 0 and cx.get("nom_mdns"):
+                    ip = await S.resoudre(cx["nom_mdns"])
+                    if ip and ip != cx["hote"]:
+                        try:
+                            conn = await self.connexion_ssh(cx, hote=ip)
+                            self.stockage.enregistrer_appareil(id_, connexion={**cx, "hote": ip})
+                        except S.ErreurSSH:
+                            conn = None
+                        if conn:
+                            await self._servir(id_, conn)
+                            attente, echecs = 2, 0
+                            continue
+                self._probleme(id_, e.code, str(e))
+                await asyncio.sleep(60 if e.code in ("empreinte", "refuse") else attente)
+                attente = min(attente * 2, 30)
+                continue
+            debut = time.time()
+            await self._servir(id_, conn)
+            if time.time() - debut > 60:
+                attente, echecs = 2, 0
+            await asyncio.sleep(attente)
+            attente = min(attente * 2, 30)
+
+    async def _servir(self, id_, conn):
+        """Une liaison : bonjour, puis lecture des messages jusqu'à la coupure."""
+        lien = None
+        try:
+            processus = await conn.create_process("relier", encoding=None)
+            ligne = await asyncio.wait_for(processus.stdout.readline(), timeout=30)
+            bonjour = json.loads(ligne or b"{}")
+            if bonjour.get("type") == "service_arrete":
+                self._probleme(id_, "service", "le service de l'agent est arrêté sur l'appareil")
+                return
+            if bonjour.get("type") != "bonjour":
+                self._probleme(id_, "agent", "l'agent de l'appareil ne répond pas comme prévu")
+                return
+            if bonjour.get("id") != id_:
+                self._probleme(id_, "agent", "un autre agent répond à cette adresse")
+                return
+            if await self._mettre_a_jour(id_, conn, bonjour):
+                return   # l'agent redémarre avec la nouvelle version : on se reconnecte
+            lien = Lien(id_, conn, processus, bonjour, conn.get_extra_info("peername", ("", 0))[0])
+            self.liens[id_] = lien
+            self.problemes.pop(id_, None)
+            self.stockage.enregistrer_appareil(id_, materiel=bonjour.get("materiel") or {}, vu=time.time())
+            self.evenements.publier("appareil", self.etat(id_))
+            while ligne := await processus.stdout.readline():
+                try:
+                    msg = json.loads(ligne)
+                except ValueError:
+                    continue
                 await self._recevoir(lien, msg)
-        except (WebSocketDisconnect, RuntimeError, ValueError):
-            pass
+        except (OSError, asyncio.TimeoutError, ValueError) as e:
+            self._probleme(id_, "coupure", f"liaison coupée ({e or type(e).__name__})")
+        except Exception as e:  # noqa: BLE001 : erreur SSH inattendue -> on se reconnecte
+            self._probleme(id_, "coupure", f"liaison coupée ({e or type(e).__name__})")
         finally:
-            if self.liens.get(id_) is lien:
+            if lien and self.liens.get(id_) is lien:
                 del self.liens[id_]
                 self.stockage.enregistrer_appareil(id_, vu=time.time())
                 for f in lien.attentes.values():
@@ -197,7 +290,29 @@ class Concentrateur:
                         f.set_exception(ErreurAppareil("appareil déconnecté", "hors_ligne"))
                 for q in lien.flux.values():
                     q.put_nowait({"type": "erreur", "message": "appareil déconnecté", "code": "hors_ligne"})
+                if id_ not in self.problemes:
+                    self._probleme(id_, "coupure", "liaison coupée")
                 self.evenements.publier("appareil", self.etat(id_))
+            self.fermer_connexion(conn)
+
+    async def _mettre_a_jour(self, id_, conn, bonjour):
+        """L'agent de l'appareil est plus ancien que celui du PC : on envoie le nouveau (une fois)."""
+        if not self.agents or not self.version or bonjour.get("version") == self.version:
+            return False
+        if (id_, self.version) in self.mises_a_jour:
+            return False
+        self.mises_a_jour.add((id_, self.version))
+        m = bonjour.get("materiel") or {}
+        binaire = self.agents / f"edgeslab-agent-{m.get('os')}-{m.get('architecture')}"
+        if not binaire.exists():
+            return False
+        try:
+            await pousser_fichier(conn, f"mettre-a-jour {binaire.stat().st_size}", binaire)
+        except ErreurAppareil as e:
+            self._probleme(id_, "mise_a_jour", f"mise à jour de l'agent impossible : {e}")
+            return False
+        self._probleme(id_, "mise_a_jour", f"agent mis à jour ({bonjour.get('version')} -> {self.version}), redémarrage")
+        return True
 
     async def _recevoir(self, lien, msg):
         t = msg.get("type")
@@ -234,9 +349,6 @@ class Concentrateur:
         lien = self.liens.get(id_)
         if not lien:
             raise ErreurAppareil("l'appareil est hors ligne", "hors_ligne")
-        a = self.stockage.appareil(id_)
-        if not a or a["statut"] != "approuve":
-            raise ErreurAppareil("l'appareil n'est pas encore approuvé", "non_approuve")
         return lien
 
     async def appeler(self, id_, action, params=None, delai=30):
@@ -280,42 +392,74 @@ class Concentrateur:
                 except Exception:
                     pass
 
-    # --- tunnel (partage d'écran) ------------------------------------------------------------
-    async def ouvrir_tunnel(self, id_, port):
-        tunnel = secrets.token_urlsafe(12)
-        f = asyncio.get_running_loop().create_future()
-        self.tunnels[tunnel] = f
-        try:
-            await self.appeler(id_, "tunnel.ouvrir", {"tunnel": tunnel, "port": port}, delai=15)
-            return await asyncio.wait_for(f, timeout=10)
-        finally:
-            self.tunnels.pop(tunnel, None)
+    # --- fichiers et moteur ----------------------------------------------------------------------
+    async def envoyer_fichier(self, id_, local: Path, relatif: str, progression=None):
+        """Pousse un fichier de modèle vers l'appareil, en reprenant un envoi coupé."""
+        lien = self._lien(id_)
+        taille = local.stat().st_size
+        e = await self.appeler(id_, "fichier.etat", {"chemin": relatif})
+        if e.get("complet") == taille:
+            return 0
+        decalage = e.get("partiel") or 0
+        if decalage > taille:
+            decalage = 0
+        await pousser_fichier(lien.conn, f"recevoir {quote(relatif)} {taille} {decalage}", local, decalage, progression)
+        await self.appeler(id_, "modeles")
+        return taille - decalage
 
-    def tunnel_arrive(self, tunnel, ws):
-        f = self.tunnels.get(tunnel)
-        if f and not f.done():
-            f.set_result(ws)
-            return True
-        return False
+    async def installer_moteur(self, conn, option, stock, ctx):
+        """Envoie et ESSAIE le moteur choisi sur l'appareil. Renvoie le choix enregistré."""
+        from . import moteurs as MO
+        variante = option["variante"]
+        if variante == "systeme":
+            r = await commande_json(conn, "moteur-verifier systeme", delai=60)
+        else:
+            await commande_json(conn, f"moteur-vider {variante}")
+            noms = MO.archives(variante)
+            for i, nom in enumerate(noms):
+                await ctx.evenement({"type": "etape", "etape": "moteur", "detail": f"téléchargement sur le PC : {nom}"})
+                archive = await stock.preparer_archive(ctx, nom)
+
+                async def prog(fait, total, i=i):
+                    await ctx.progression((i + fait / total) / len(noms), {"octets": fait, "total": total})
+                await ctx.evenement({"type": "etape", "etape": "moteur", "detail": f"envoi à l'appareil : {nom}"})
+                await pousser_fichier(conn, f"moteur-recevoir {variante}", archive, progression=prog)
+            await ctx.evenement({"type": "etape", "etape": "essai", "detail": "llama-server --version sur l'appareil"})
+            r = await commande_json(conn, f"moteur-valider {variante}", delai=90)
+        acceleration = option.get("acceleration") or MO.acceleration_lue(r.get("peripheriques"))
+        return {"variante": variante, "acceleration": acceleration, "titre": option.get("titre"),
+                "ok": bool(r.get("ok")), "sortie": r.get("sortie"), "peripheriques": r.get("peripheriques"),
+                "diagnostic": None if r.get("ok") else MO.diagnostic(r.get("sortie")), "t": time.time()}
+
+    # --- partage d'écran -------------------------------------------------------------------------
+    async def ouvrir_ecran(self, id_, port):
+        """Transfert de port SSH vers le serveur d'écran local de l'appareil."""
+        lien = self._lien(id_)
+        rep = await self.appeler(id_, "ecran.preparer", {"port": port}, delai=20)
+        return await lien.conn.open_connection("127.0.0.1", int(rep.get("port") or port))
+
+    async def fermer_ecran(self, id_):
+        if id_ in self.liens:
+            try:
+                await self.appeler(id_, "ecran.fermer", {}, delai=10)
+            except ErreurAppareil:
+                pass
 
     # --- gestion ------------------------------------------------------------------------------
-    async def approuver(self, id_, nom=None):
-        champs = {"statut": "approuve"}
-        if nom:
-            champs["nom"] = nom[:64]
-        self.stockage.enregistrer_appareil(id_, **champs)
+    async def oublier(self, id_):
+        """Retire l'appareil : la clé du PC est effacée de l'appareil, puis tout est oublié."""
         lien = self.liens.get(id_)
         if lien:
-            await lien.envoyer({"type": "bienvenue", "statut": "approuve", "nom": nom or lien.bonjour.get("nom")})
-        self.evenements.publier("appareil", self.etat(id_))
-
-    async def oublier(self, id_):
-        lien = self.liens.pop(id_, None)
-        self.stockage.supprimer_appareil(id_)
-        if lien:
             try:
-                await lien.ws.send_json({"type": "refus", "raison": "oublie"})
-                await lien.ws.close(code=4003)
-            except RuntimeError:
+                await commande(lien.conn, "oublier-pc", delai=15)
+            except Exception:  # noqa: BLE001 : on oublie l'appareil même s'il ne répond pas
                 pass
+        t = self.surveillances.pop(id_, None)
+        if t:
+            t.cancel()
+        if lien:
+            self.fermer_connexion(lien.conn)
+            self.liens.pop(id_, None)
+        self.problemes.pop(id_, None)
+        self.stockage.supprimer_appareil(id_)
         self.evenements.publier("appareil_supprime", {"id": id_})

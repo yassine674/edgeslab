@@ -9,7 +9,7 @@ RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-# 2. agent des appareils (Go, un fichier par type d'appareil)
+# 2. agent des appareils (Go, un fichier par type d'appareil), copié sur l'appareil par SSH
 FROM golang:1.25-alpine AS agent
 WORKDIR /agent
 COPY agent/go.mod agent/go.sum ./
@@ -33,9 +33,8 @@ COPY serveur/ ./serveur/
 RUN pip install --no-cache-dir ./serveur
 COPY --from=web /web/dist /opt/web
 COPY --from=agent /agent/dist /opt/agents
-COPY agent/install.sh /opt/agents/install.sh
 ENV EDGESLAB_DONNEES=/donnees EDGESLAB_WEB=/opt/web EDGESLAB_AGENTS=/opt/agents \
-    EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_PORT=8484 EDGESLAB_PORT_AGENTS=8485
+    EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_PORT=8484
 VOLUME /donnees
-EXPOSE 8484 8485
+EXPOSE 8484
 CMD ["edgeslab"]

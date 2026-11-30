@@ -71,26 +71,11 @@ func portLibre() int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// installe une archive llama.cpp (tar.gz des versions officielles) envoyée par le PC
-func (a *Agent) installerMoteur(ctx context.Context, url, variante string) error {
-	req, _ := http.NewRequestWithContext(ctx, "GET", url, nil)
-	a.authentifier(req)
-	client, err := a.c.ClientPC()
-	if err != nil {
-		return err
-	}
-	rep, err := client.Do(req)
-	if err != nil {
-		return err
-	}
-	defer rep.Body.Close()
-	if rep.StatusCode != 200 {
-		return fmt.Errorf("le PC a refusé le moteur (%d)", rep.StatusCode)
-	}
-	cible := filepath.Join(a.c.Dossier, "moteurs", variante)
-	tmp := cible + ".tmp"
-	os.RemoveAll(tmp)
-	gz, err := gzip.NewReader(rep.Body)
+// extrait une archive llama.cpp (tar.gz des versions officielles) envoyée par le PC à travers
+// SSH, dans un dossier temporaire ; plusieurs archives peuvent s'y ajouter (CUDA : moteur +
+// bibliothèques CUDA), puis validerMoteur met le tout en place.
+func extraireMoteur(r io.Reader, dossier string) error {
+	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return err
 	}
@@ -98,7 +83,7 @@ func (a *Agent) installerMoteur(ctx context.Context, url, variante string) error
 	for {
 		h, err := tr.Next()
 		if err == io.EOF {
-			break
+			return nil
 		}
 		if err != nil {
 			return err
@@ -107,13 +92,14 @@ func (a *Agent) installerMoteur(ctx context.Context, url, variante string) error
 		if strings.HasPrefix(nom, "..") || filepath.IsAbs(nom) {
 			continue
 		}
-		p := filepath.Join(tmp, nom)
+		p := filepath.Join(dossier, nom)
 		switch h.Typeflag {
 		case tar.TypeDir:
 			os.MkdirAll(p, 0o755)
 		case tar.TypeSymlink:
 			if !strings.Contains(h.Linkname, "..") && !filepath.IsAbs(h.Linkname) {
 				os.MkdirAll(filepath.Dir(p), 0o755)
+				os.Remove(p)
 				os.Symlink(h.Linkname, p)
 			}
 		case tar.TypeReg:
@@ -129,26 +115,46 @@ func (a *Agent) installerMoteur(ctx context.Context, url, variante string) error
 			f.Close()
 		}
 	}
-	os.RemoveAll(cible)
-	return os.Rename(tmp, cible)
 }
 
+// essaie vraiment le moteur sur l'appareil (llama-server --version) : c'est la seule façon
+// sûre de savoir s'il démarre (bibliothèques, glibc, pilotes). --list-devices dit en plus
+// quelle accélération il voit (CUDA, Vulkan, Metal...).
+func verifierMoteur(binaire string) (bool, string, string) {
+	lancer := func(arg string) (string, error) {
+		ctx, annuler := context.WithTimeout(context.Background(), 30*time.Second)
+		defer annuler()
+		cmd := exec.CommandContext(ctx, binaire, arg)
+		cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Dir(binaire)+":"+os.Getenv("LD_LIBRARY_PATH"))
+		cmd.Dir = filepath.Dir(binaire)
+		sortie, err := cmd.CombinedOutput()
+		texte := strings.TrimSpace(string(sortie))
+		if len(texte) > 1500 {
+			texte = texte[len(texte)-1500:]
+		}
+		return texte, err
+	}
+	version, err := lancer("--version")
+	if err != nil {
+		return false, version, ""
+	}
+	appareils, _ := lancer("--list-devices")
+	return true, version, appareils
+}
+
+// binaireMoteur : le llama-server du moteur choisi pour cet appareil. « systeme » désigne un
+// llama.cpp déjà présent sur l'appareil (compilé sur place, par exemple sur une Jetson Nano).
 func (a *Agent) binaireMoteur(variante string) (string, error) {
-	if variante != "" {
+	if variante != "" && variante != "systeme" {
 		if b := trouverServeur(filepath.Join(a.c.Dossier, "moteurs", variante)); b != "" {
 			return b, nil
 		}
+		return "", fmt.Errorf("le moteur %s n'est pas installé sur cet appareil", variante)
 	}
-	// une installation déjà présente (compilée sur place, par exemple sur une Jetson Nano)
-	for _, d := range []string{filepath.Join(a.c.Dossier, "moteurs", "local")} {
-		if b := trouverServeur(d); b != "" {
-			return b, nil
-		}
+	if b := moteurSysteme(a.c.Dossier); b != "" {
+		return b, nil
 	}
-	if p, err := exec.LookPath("llama-server"); err == nil {
-		return p, nil
-	}
-	return "", errors.New("aucun moteur llama.cpp sur cet appareil")
+	return "", errors.New("aucun llama.cpp trouvé sur cet appareil")
 }
 
 func (a *Agent) arreterMoteur() {
@@ -174,16 +180,6 @@ func (a *Agent) arreterMoteur() {
 
 func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[string]any, error) {
 	variante, _ := p["variante"].(string)
-	if archive, _ := p["archive"].(string); archive != "" {
-		a.moteur.mu.Lock()
-		a.moteur.Etat, a.moteur.Detail = "demarrage", "installation du moteur"
-		a.moteur.mu.Unlock()
-		a.envoyer(a.moteur.etatMessage())
-		if err := a.installerMoteur(ctx, archive, variante); err != nil {
-			return nil, fmt.Errorf("installation du moteur impossible : %w", err)
-		}
-		a.envoyerMateriel()
-	}
 	binaire, err := a.binaireMoteur(variante)
 	if err != nil {
 		return nil, err

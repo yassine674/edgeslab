@@ -5,7 +5,7 @@ Choisir, optimiser, faire tourner et mesurer des LLM **locaux** sur des **edge d
 
 - **Le PC fait tout** : l'application, la gestion, le stockage des données, le téléchargement des
   modèles, la quantification et la mesure de qualité. Il tourne dans Docker, en arrière-plan.
-- **Chaque edge n'a qu'un petit agent** (Go, un seul fichier d'environ 6 Mo, environ 10 Mo de RAM),
+- **Chaque edge n'a qu'un petit agent** (Go, un seul fichier d'environ 6 Mo, environ 10 Mo de RAM, aucun port ouvert),
   pour laisser la mémoire au modèle. Le moteur d'inférence est **llama.cpp**.
 
 ## Ce que fait la première version
@@ -45,75 +45,82 @@ docker compose up -d --build      # première fois : quelques minutes
 # puis ouvrir http://localhost:8484
 ```
 
-Les données (base SQLite, modèles, moteurs, certificat du PC) sont dans `./donnees`.
+Les données (base SQLite, modèles, moteurs, clé SSH du PC) sont dans `./donnees`.
 
-## Sécurité sur le réseau local
+## Comment le PC parle aux appareils
 
-| Port | Qui | Ouvert à |
-|---|---|---|
-| 8484 TCP | l'interface web | ce PC seulement (`localhost`) |
-| 8485 TCP | les agents des appareils, chiffré (TLS) | le réseau local |
-| 8484 UDP | la découverte (« EDGESLAB ? ») | le réseau local |
+**C'est le PC qui appelle les appareils, par SSH** (le port 22 qu'ils ont déjà), comme un
+`ssh jetson@…`. **Aucun port n'est ouvert sur le PC** : l'interface (8484) n'écoute que sur le PC
+lui-même (`localhost`), et rien n'est à régler dans son pare-feu.
 
-- **L'interface n'est jamais visible depuis le réseau** : on l'ouvre sur le PC lui-même.
-- **Le port des appareils ne sert que les adresses des agents** (`/api/agent/...` et le script
-  d'installation) ; tout le reste répond 404.
-- **L'appareil vérifie le PC** : au premier lancement, le PC crée son certificat (`donnees/tls/`).
-  Chaque appareil retient l'empreinte de sa clé publique et refuse tout serveur qui en a une autre,
-  avant d'envoyer quoi que ce soit (même principe que les empreintes SSH). La découverte UDP n'est
-  qu'une indication : un faux PC qui répondrait ne passerait pas cette vérification.
-- **Le PC vérifie l'appareil** : chaque appareil a sa propre clé, acceptée seulement après
-  approbation dans l'interface (ou avec un jeton d'installation à usage unique, valable 30 min).
-
-Pare-feu du PC (ufw), si actif :
-
-```bash
-sudo ufw allow 8485/tcp
-sudo ufw allow 8484/udp
 ```
+PC (EdgesLab)  ──SSH, port 22──▶  appareil : sshd ──▶ agent ──▶ llama.cpp
+ aucun port ouvert                  port déjà ouvert
+```
+
+- **Le PC a sa clé SSH** (`donnees/ssh/`, créée au premier lancement).
+- **Le PC reconnaît chaque appareil** à l'empreinte de sa clé d'hôte SSH, acceptée une fois à
+  l'ajout, puis exigée à chaque connexion : une autre machine à la même adresse est refusée.
+- **Sur l'appareil, la clé du PC est bridée** dans `~/.ssh/authorized_keys` : `restrict` (pas de
+  terminal, pas de transfert), `command="…/edgeslab-agent ssh"` (seul l'agent démarre, avec une
+  liste fermée de demandes), `permitopen` vers le seul serveur d'écran local.
+- **L'agent n'écoute sur aucun port** : son service écoute sur une socket Unix (un fichier lisible
+  par son utilisateur seul). Le PC y arrive à travers SSH.
+- **Dans la connexion SSH passent** : les mesures (1 par seconde), les ordres (démarrer
+  llama.cpp, générer), les modèles et le moteur (poussés par le PC, reprise si coupure), le
+  partage d'écran (transfert de port SSH, seulement pendant que le panneau est ouvert).
+- **Coupure** : le PC se reconnecte tout seul. Si l'appareil a changé d'adresse, il le retrouve
+  par son nom mDNS (`nano.local`) ; l'empreinte garantit que c'est le même.
+- **Mise à jour** : si l'agent d'un appareil est plus ancien que celui du PC, le PC envoie le
+  nouveau à la connexion ; il est essayé avant de remplacer l'ancien.
 
 ## Ajouter un appareil
 
-Deux façons, avec le même script (`agent/install.sh`) :
+Il faut que SSH soit actif sur l'appareil (c'est le cas par défaut sur une Jetson ; sur une
+Raspberry Pi, il s'active à l'installation du système ou avec `sudo systemctl enable --now ssh`).
 
-**Depuis GitHub** (l'appareil a Internet) :
+**Depuis EdgesLab** (façon habituelle, sans Internet sur l'appareil) : **Appareils, Ajouter un
+appareil**, puis, dans l'ordre :
+
+1. **Où est l'appareil** : choisi dans la liste des machines qui s'annoncent sur le réseau (mDNS),
+   ou adresse tapée. Option : branché derrière un autre appareil (une Jetson sur le port Ethernet
+   d'une Raspberry Pi) ; le PC passe alors par lui, qui n'autorise que le SSH de cette adresse.
+2. **Est-ce bien lui** : EdgesLab affiche l'empreinte SSH de l'appareil (à comparer avec
+   `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` sur l'appareil), puis demande l'utilisateur
+   et le mot de passe. **Le mot de passe ne sert qu'une fois et n'est jamais enregistré.**
+3. **Matériel détecté et moteur d'inférence** : le PC copie l'agent, qui détecte la carte, le
+   processeur et ses instructions, la RAM, le système (glibc), le GPU (CUDA, Vulkan) et un
+   llama.cpp déjà présent. EdgesLab liste les moteurs possibles (processeur, Vulkan, CUDA, Metal,
+   ou le llama.cpp de l'appareil), dit pourquoi un moteur est impossible (glibc trop ancienne,
+   CUDA trop ancien...) et recommande le plus rapide. Le choix reste modifiable.
+4. **Installation** : clé du PC déposée (bridée), service de l'agent, connexion vérifiée avec la
+   seule clé, puis le moteur est envoyé et **essayé sur l'appareil** (`llama-server --version` et
+   `--list-devices`). S'il ne démarre pas, EdgesLab explique pourquoi en clair et donne la
+   commande à taper (par exemple `sudo apt install libgomp1`).
+
+Le moteur se change plus tard depuis la page de l'appareil (« Changer de moteur »).
+
+**Depuis l'appareil** (il lui faut Internet) : la commande est affichée dans EdgesLab, sous
+« Autre façon », avec la clé du PC :
 
 ```bash
-curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh | bash
+curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh | bash -s -- --cle-pc '<clé du PC>'
 ```
 
-Un menu s'ouvre : installer, changer l'adresse du PC, mettre à jour, voir l'état, redémarrer,
-désinstaller (flèches et Entrée, ou numéros). Le script **trouve le PC tout seul** sur le réseau
-local (diffusion UDP sur le port 8484). S'il n'y arrive pas, par exemple quand l'appareil est
-derrière un téléphone ou un autre appareil, il demande l'adresse du PC. Il affiche ensuite
-**l'empreinte du PC** : n'acceptez que si elle est identique à celle de EdgesLab, **Appareils,
-Ajouter un appareil**. L'appareil apparaît alors dans EdgesLab avec un code d'appairage à approuver.
+Le script installe l'agent, vérifie que SSH est actif (et propose de l'activer, seulement avec votre
+accord), autorise la clé du PC (bridée), puis affiche l'adresse, l'utilisateur et l'empreinte à
+donner à EdgesLab ; l'ajout se fait alors sans mot de passe. Sans argument, un menu s'ouvre : état,
+adresse pour EdgesLab, mise à jour, redémarrage, désinstallation (qui retire aussi la clé du PC).
+Options : `--installer`, `--etat`, `--adresse`, `--mettre-a-jour`, `--redemarrer`,
+`--desinstaller`, `--cle-pc`, `--oui` (voir `--aide`).
 
-**Depuis le PC** (l'appareil n'a pas besoin d'Internet) : dans EdgesLab, **Appareils, Ajouter
-un appareil**, copiez la commande affichée. Elle contient l'adresse du PC, son empreinte et un
-jeton à usage unique : rien à vérifier à la main, l'appareil est approuvé tout seul.
-
-```bash
-curl -fsSLk --pinnedpubkey 'sha256//<empreinte>' https://<adresse du PC>:8485/installer.sh | bash -s -- --jeton <jeton>
-```
-
-(`-k` parce que le certificat du PC n'est signé par aucune autorité ; `--pinnedpubkey` fait la
-vraie vérification : curl refuse tout autre serveur.)
-
-Sans menu, pour un script : `--installer`, `--changer-pc`, `--mettre-a-jour`, `--etat`,
-`--redemarrer`, `--desinstaller`, avec `--pc <adresse du PC>`, `--empreinte sha256//...` et `--oui`
-(voir `--aide`). L'empreinte n'est jamais acceptée d'office, même avec `--oui`.
-
-Si l'appareil change de réseau, l'agent retrouve le PC tout seul quand c'est possible ; sinon,
-**Changer l'adresse du PC** dans le menu. Un appareil branché derrière un autre (une Jetson sur le
-port Ethernet d'une Raspberry Pi) se connecte à travers lui. L'agent ne modifie ni le bureau ni le
-réseau de l'appareil.
+Retirer un appareil dans EdgesLab efface aussi la clé du PC sur l'appareil.
 
 ### Les edges sans Internet
 
-Un edge n'a **pas besoin d'Internet** : il lui suffit de joindre le PC. Le PC lui envoie les
-modèles (depuis son stock) et le moteur llama.cpp. Seul le PC a besoin d'Internet, et seulement
-pour chercher et télécharger de nouveaux modèles sur Hugging Face.
+Un edge n'a **pas besoin d'Internet** : il suffit que le PC puisse le joindre en SSH. Le PC lui
+envoie l'agent, les modèles (depuis son stock) et le moteur llama.cpp. Seul le PC a besoin
+d'Internet, et seulement pour chercher et télécharger de nouveaux modèles ou moteurs.
 
 ### Publier l'agent sur GitHub
 

@@ -21,7 +21,7 @@ Optimization grounded in the device itself: the agent detects the hardware (phys
 ## Operating Context
 - PC (Linux laptop, 14 GB RAM) runs Docker; opened in a browser on the PC.
 - Edges: Raspberry Pi 3 (905 MB RAM, Debian 13, has a desktop), Jetson Nano (3.9 GB, L4T R32, CUDA 10.2, behind the Pi on Ethernet). Devices are not the author's own: never change their configuration.
-- Connection V1: same LAN, or behind another device (outbound WebSocket from the agent). No Tailscale/Headscale in V1.
+- Connection V1: the PC calls each edge over SSH (port 22 already there); no port opened on the PC. Same LAN, or behind another device (SSH through the gateway). No Tailscale/Headscale in V1.
 - Model source: Hugging Face GGUF; the PC downloads once and sends to devices.
 
 ## Capabilities and Constraints

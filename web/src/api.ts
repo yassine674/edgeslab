@@ -23,8 +23,7 @@ export type Mesure = {
 export type Appareil = {
   id: string;
   nom: string;
-  statut: "en_attente" | "approuve" | "refuse";
-  code: string | null;
+  statut: "approuve";
   en_ligne: boolean;
   vu: number | null;
   materiel: any;
@@ -36,6 +35,9 @@ export type Appareil = {
   mesure: Mesure | null;
   liaison: { type: "local" | "passerelle" | "distant"; via?: string; adresse?: string } | null;
   activite: { type: string; libelle: string; tache: string; depuis: number } | null;
+  moteur_choisi: { variante: string; acceleration: string; titre?: string; ok: boolean; sortie?: string; diagnostic?: { explication: string; commande: string | null } | null } | null;
+  connexion: { hote: string; utilisateur: string; port: number; via: string | null; empreinte: string | null } | null;
+  probleme: { code: string; message: string; t?: number } | null;
   installes?: string[];
   observations?: any[];
 };

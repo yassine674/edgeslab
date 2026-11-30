@@ -179,6 +179,7 @@ const EN: Record<string, string> = {
   Discussions: "Chats",
   "Effacer": "Delete",
   "Fermer": "Close",
+  "Aucun appareil pour l'instant.": "No device yet.",
   "Détails": "Details",
   "Mesuré": "Measured",
   "Estimé": "Estimated",

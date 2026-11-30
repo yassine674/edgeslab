@@ -1,0 +1,355 @@
+package main
+
+// « edgeslab-agent ssh » : la SEULE commande que la clé SSH du PC peut lancer sur l'appareil.
+// Dans ~/.ssh/authorized_keys, la clé est écrite ainsi :
+//
+//	restrict,port-forwarding,permitopen="127.0.0.1:5900",...,command="…/edgeslab-agent ssh" ssh-ed25519 AAAA… edgeslab@pc
+//
+// restrict : pas de terminal, pas d'autre transfert ; command= : quoi que demande le PC,
+// c'est ce programme qui démarre, et il ne connaît que la liste ci-dessous (la demande du PC
+// arrive dans la variable SSH_ORIGINAL_COMMAND). Les transferts de port ne vont que vers le
+// serveur d'écran local (partage d'écran).
+//
+//	relier                      relie le PC au service de l'agent (socket Unix)
+//	recevoir <chemin> <taille> <décalage>   reçoit un fichier de modèle (reprise possible)
+//	moteur-vider <variante>     prépare la réception d'un moteur llama.cpp
+//	moteur-recevoir <variante>  reçoit une archive du moteur (tar.gz) et l'extrait
+//	moteur-valider <variante>   met le moteur en place et l'essaie (llama-server --version)
+//	moteur-verifier <variante>  essaie un moteur déjà installé (« systeme » : celui de l'appareil)
+//	mettre-a-jour <taille>      remplace l'agent par la version envoyée, puis redémarre le service
+//	autoriser-passage <ip> <port>  passerelle : ouvre le SSH d'un appareil branché derrière celui-ci
+//	voisins                     appareils vus sur ses réseaux (pour trouver ceux branchés derrière)
+//	oublier-pc                  retire la clé du PC de ~/.ssh/authorized_keys (appareil oublié)
+//	identite | materiel | version | etat
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/url"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+var reVariante = regexp.MustCompile(`^[A-Za-z0-9._-]{1,80}$`)
+
+func repondre(v any) {
+	donnees, _ := json.Marshal(v)
+	fmt.Println(string(donnees))
+}
+
+func echec(err error) int {
+	fmt.Fprintln(os.Stderr, "edgeslab-agent :", err)
+	return 1
+}
+
+// Passage exécute la demande du PC arrivée par SSH ; renvoie le code de sortie.
+func Passage(c *Config) int {
+	demande := strings.Fields(os.Getenv("SSH_ORIGINAL_COMMAND"))
+	if len(demande) == 0 {
+		// quelqu'un a essayé d'ouvrir un terminal avec la clé du PC
+		fmt.Fprintln(os.Stderr, "Cette clé ne sert qu'à EdgesLab : pas de terminal.")
+		return 1
+	}
+	arg := func(i int) string {
+		if i < len(demande) {
+			return demande[i]
+		}
+		return ""
+	}
+	switch demande[0] {
+	case "relier":
+		return relier(c)
+	case "recevoir":
+		taille, err1 := strconv.ParseInt(arg(2), 10, 64)
+		decalage, err2 := strconv.ParseInt(arg(3), 10, 64)
+		if err1 != nil || err2 != nil || decalage < 0 || decalage > taille {
+			return echec(errors.New("usage : recevoir <chemin> <taille> <décalage>"))
+		}
+		chemin, err := url.PathUnescape(arg(1)) // le PC encode le chemin (espaces...)
+		if err != nil {
+			return echec(errors.New("chemin invalide"))
+		}
+		if err := recevoirFichier(c, chemin, taille, decalage); err != nil {
+			return echec(err)
+		}
+		repondre(map[string]any{"ok": true, "octets": taille})
+		return 0
+	case "moteur-vider", "moteur-recevoir", "moteur-valider", "moteur-verifier":
+		variante := arg(1)
+		if !reVariante.MatchString(variante) {
+			return echec(errors.New("nom de moteur invalide"))
+		}
+		return commandeMoteur(c, demande[0], variante)
+	case "mettre-a-jour":
+		taille, err := strconv.ParseInt(arg(1), 10, 64)
+		if err != nil || taille <= 0 || taille > 200<<20 {
+			return echec(errors.New("usage : mettre-a-jour <taille>"))
+		}
+		if err := mettreAJour(c, taille); err != nil {
+			return echec(err)
+		}
+		repondre(map[string]any{"ok": true})
+		return 0
+	case "materiel":
+		donnees, _ := json.Marshal(DetecterMateriel(c))
+		fmt.Println(string(donnees))
+		return 0
+	case "version":
+		fmt.Println(Version)
+		return 0
+	case "identite":
+		hote, _ := os.Hostname()
+		repondre(map[string]any{"id": c.ID, "version": Version, "hote": hote})
+		return 0
+	case "autoriser-passage":
+		// cet appareil sert de passerelle (ex. Jetson branchée sur la Pi) : la clé du PC peut
+		// désormais rejoindre le SSH de CETTE adresse locale, et rien d'autre
+		port, err := strconv.Atoi(arg(2))
+		ip := net.ParseIP(arg(1))
+		if err != nil || port <= 0 || port > 65535 || ip == nil || ip.To4() == nil || !ip.IsPrivate() {
+			return echec(errors.New("usage : autoriser-passage <adresse IPv4 privée> <port>"))
+		}
+		if err := ajouterPassage(fmt.Sprintf("%s:%d", ip.String(), port)); err != nil {
+			return echec(err)
+		}
+		repondre(map[string]any{"ok": true})
+		return 0
+	case "voisins":
+		// appareils vus par celui-ci sur ses réseaux (table ARP) : aide à trouver une Jetson
+		// branchée derrière lui
+		repondre(map[string]any{"voisins": voisins()})
+		return 0
+	case "oublier-pc":
+		// l'appareil est retiré d'EdgesLab : on efface la clé du PC de authorized_keys
+		if err := retirerClePC(); err != nil {
+			return echec(err)
+		}
+		repondre(map[string]any{"ok": true})
+		return 0
+	case "etat":
+		donnees, err := os.ReadFile(cheminEtat(c))
+		if err != nil {
+			fmt.Println(`{"service":false}`)
+			return 0
+		}
+		fmt.Println(string(donnees))
+		return 0
+	}
+	return echec(fmt.Errorf("demande refusée : %s", demande[0]))
+}
+
+// relier : l'entrée et la sortie de SSH sont branchées sur la socket du service
+func relier(c *Config) int {
+	conn, err := net.DialTimeout("unix", c.Socket(), 5*time.Second)
+	if err != nil {
+		repondre(map[string]any{"type": "service_arrete", "message": "le service de l'agent ne tourne pas"})
+		return 3
+	}
+	defer conn.Close()
+	fini := make(chan struct{}, 2)
+	go func() { _, _ = io.Copy(conn, os.Stdin); fini <- struct{}{} }()
+	go func() { _, _ = io.Copy(os.Stdout, conn); fini <- struct{}{} }()
+	<-fini
+	return 0
+}
+
+func recevoirFichier(c *Config, relatif string, taille, decalage int64) error {
+	cible, err := cheminSur(filepath.Join(c.Dossier, "modeles"), relatif)
+	if err != nil {
+		return err
+	}
+	if !strings.HasSuffix(cible, ".gguf") {
+		return errors.New("seuls les fichiers .gguf sont acceptés")
+	}
+	if err := os.MkdirAll(filepath.Dir(cible), 0o755); err != nil {
+		return err
+	}
+	partiel := cible + ".partiel"
+	f, err := os.OpenFile(partiel, os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return err
+	}
+	if err := f.Truncate(decalage); err != nil {
+		f.Close()
+		return err
+	}
+	if _, err := f.Seek(decalage, io.SeekStart); err != nil {
+		f.Close()
+		return err
+	}
+	n, err := io.CopyN(f, os.Stdin, taille-decalage)
+	f.Close()
+	if err != nil {
+		if errors.Is(err, io.EOF) {
+			return fmt.Errorf("envoi interrompu (%d octets reçus sur %d)", decalage+n, taille)
+		}
+		return fmt.Errorf("écriture impossible (carte pleine ?) : %w", err)
+	}
+	return os.Rename(partiel, cible)
+}
+
+func commandeMoteur(c *Config, action, variante string) int {
+	racine := filepath.Join(c.Dossier, "moteurs")
+	tmp := filepath.Join(racine, variante+".reception")
+	cible := filepath.Join(racine, variante)
+	switch action {
+	case "moteur-vider":
+		if err := os.RemoveAll(tmp); err != nil {
+			return echec(err)
+		}
+		if err := os.MkdirAll(tmp, 0o755); err != nil {
+			return echec(err)
+		}
+		repondre(map[string]any{"ok": true})
+	case "moteur-recevoir":
+		if err := extraireMoteur(os.Stdin, tmp); err != nil {
+			return echec(fmt.Errorf("archive du moteur illisible : %w", err))
+		}
+		repondre(map[string]any{"ok": true})
+	case "moteur-valider":
+		binaire := trouverServeur(tmp)
+		if binaire == "" {
+			return echec(errors.New("pas de llama-server dans le moteur reçu"))
+		}
+		ok, sortie, peripheriques := verifierMoteur(binaire)
+		if !ok {
+			// on ne garde pas un moteur qui ne démarre pas sur cet appareil
+			_ = os.RemoveAll(tmp)
+			repondre(map[string]any{"ok": false, "sortie": sortie})
+			return 0
+		}
+		_ = os.RemoveAll(cible)
+		if err := os.Rename(tmp, cible); err != nil {
+			return echec(err)
+		}
+		repondre(map[string]any{"ok": true, "sortie": sortie, "peripheriques": peripheriques, "binaire": trouverServeur(cible)})
+	case "moteur-verifier":
+		var binaire string
+		if variante == "systeme" {
+			binaire = moteurSysteme(c.Dossier)
+		} else {
+			binaire = trouverServeur(cible)
+		}
+		if binaire == "" {
+			repondre(map[string]any{"ok": false, "sortie": "moteur absent"})
+			return 0
+		}
+		ok, sortie, peripheriques := verifierMoteur(binaire)
+		repondre(map[string]any{"ok": ok, "sortie": sortie, "peripheriques": peripheriques, "binaire": binaire})
+	}
+	return 0
+}
+
+// mettreAJour : la nouvelle version arrive par SSH, elle est essayée avant de remplacer
+// l'ancienne, puis le service redémarre tout seul (systemd/launchd le relancent).
+func mettreAJour(c *Config, taille int64) error {
+	actuel, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	actuel, _ = filepath.EvalSymlinks(actuel)
+	nouveau := actuel + ".nouveau"
+	f, err := os.OpenFile(nouveau, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	_, err = io.CopyN(f, os.Stdin, taille)
+	f.Close()
+	if err != nil {
+		os.Remove(nouveau)
+		return fmt.Errorf("envoi interrompu : %w", err)
+	}
+	if sortie, err := exec.Command(nouveau, "version").Output(); err != nil || len(sortie) == 0 {
+		os.Remove(nouveau)
+		return errors.New("la nouvelle version ne démarre pas sur cet appareil")
+	}
+	if err := os.Rename(nouveau, actuel); err != nil {
+		return err
+	}
+	// le service se termine ; son gestionnaire (systemd Restart=always, launchd KeepAlive) le relance
+	if conn, err := net.DialTimeout("unix", c.Socket(), 2*time.Second); err == nil {
+		donnees, _ := json.Marshal(map[string]any{"type": "rpc", "req": "maj", "action": "redemarrer"})
+		_, _ = conn.Write(append(donnees, '\n'))
+		time.Sleep(300 * time.Millisecond)
+		conn.Close()
+	}
+	return nil
+}
+
+// retirerClePC efface les lignes EdgesLab (celles qui lancent « edgeslab-agent ssh »)
+func retirerClePC() error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	chemin := filepath.Join(home, ".ssh", "authorized_keys")
+	donnees, err := os.ReadFile(chemin)
+	if err != nil {
+		return err
+	}
+	garder := []string{}
+	for _, l := range strings.Split(string(donnees), "\n") {
+		if strings.Contains(l, "edgeslab-agent ssh") {
+			continue
+		}
+		garder = append(garder, l)
+	}
+	tmp := chemin + ".edgeslab"
+	if err := os.WriteFile(tmp, []byte(strings.Join(garder, "\n")), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, chemin)
+}
+
+// ajouterPassage ajoute permitopen="ip:port" à la ligne EdgesLab de authorized_keys
+// (prise en compte à la prochaine connexion du PC)
+func ajouterPassage(cible string) error {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	chemin := filepath.Join(home, ".ssh", "authorized_keys")
+	donnees, err := os.ReadFile(chemin)
+	if err != nil {
+		return err
+	}
+	option := `permitopen="` + cible + `"`
+	lignes := strings.Split(string(donnees), "\n")
+	trouve := false
+	for i, l := range lignes {
+		if !strings.Contains(l, "edgeslab-agent ssh") {
+			continue
+		}
+		trouve = true
+		if !strings.Contains(l, option) {
+			lignes[i] = strings.Replace(l, "command=", option+",command=", 1)
+		}
+	}
+	if !trouve {
+		return errors.New("ligne EdgesLab introuvable dans authorized_keys")
+	}
+	tmp := chemin + ".edgeslab"
+	if err := os.WriteFile(tmp, []byte(strings.Join(lignes, "\n")), 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, chemin)
+}
+
+func voisins() []map[string]string {
+	r := []map[string]string{}
+	for _, l := range strings.Split(lireFichier("/proc/net/arp"), "\n")[1:] {
+		c := strings.Fields(l)
+		if len(c) >= 6 && c[2] != "0x0" && c[3] != "00:00:00:00:00:00" {
+			r = append(r, map[string]string{"adresse": c[0], "interface": c[5]})
+		}
+	}
+	return r
+}

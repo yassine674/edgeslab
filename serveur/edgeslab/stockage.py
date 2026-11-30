@@ -12,10 +12,12 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS appareils (
     id TEXT PRIMARY KEY,
     nom TEXT NOT NULL,
-    statut TEXT NOT NULL DEFAULT 'en_attente',   -- en_attente | approuve | refuse
+    statut TEXT NOT NULL DEFAULT 'approuve',     -- approuve (ajouté depuis le PC)
     code TEXT,
     jeton TEXT,
     materiel TEXT NOT NULL DEFAULT '{}',
+    connexion TEXT,                               -- JSON : hote, port, utilisateur, cle_hote, nom_mdns, via
+    moteur TEXT,                                  -- JSON : moteur choisi, essayé sur l'appareil
     rendement REAL,
     cree REAL NOT NULL,
     vu REAL
@@ -85,7 +87,7 @@ CREATE INDEX IF NOT EXISTS messages_discussion ON messages(discussion);
 CREATE INDEX IF NOT EXISTS taches_appareil ON taches(appareil, cree);
 """
 
-CHAMPS_JSON = {"materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur"}
+CHAMPS_JSON = {"connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur"}
 
 
 class Stockage:
@@ -94,6 +96,11 @@ class Stockage:
         self.chemin.parent.mkdir(parents=True, exist_ok=True)
         with self._c() as c:
             c.executescript(SCHEMA)
+            # bases créées par la version 0.1 (liaison par WebSocket) : colonnes ajoutées
+            colonnes = {r[1] for r in c.execute("PRAGMA table_info(appareils)")}
+            for col in ("connexion", "moteur"):
+                if col not in colonnes:
+                    c.execute(f"ALTER TABLE appareils ADD COLUMN {col} TEXT")
 
     @contextmanager
     def _c(self):

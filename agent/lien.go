@@ -1,10 +1,17 @@
 package main
 
-// la connexion avec le PC : une seule WebSocket ouverte PAR l'appareil (ça traverse les box
-// et les appareils qui partagent leur connexion), reconnexion automatique, et exécution des
-// demandes du PC.
+// Le service de l'agent : il écoute sur une socket Unix (un fichier, pas un port réseau),
+// que seul l'utilisateur de l'agent peut ouvrir. Le PC y arrive à travers SSH
+// (« edgeslab-agent ssh » + « relier », voir passage.go). Un seul PC à la fois : une nouvelle
+// connexion remplace l'ancienne (le PC qui se reconnecte après une coupure).
+//
+// Messages : un objet JSON par ligne, dans les deux sens.
+//   agent -> PC : bonjour, materiel, mesures (1/s), moteur, modeles, et les réponses aux
+//                 appels (reponse, flux, progression, fin, erreur)
+//   PC -> agent : rpc {req, action, params}
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,29 +19,26 @@ import (
 	"io"
 	"log"
 	"net"
-	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
-
-	"github.com/coder/websocket"
-	"github.com/coder/websocket/wsjson"
 )
 
 type Agent struct {
 	c        *Config
 	capteurs *Capteurs
 	moteur   *Moteur
-	conn     *websocket.Conn
+	sortie   io.Writer // connexion du PC en cours (nil si aucun PC)
 	envoi    sync.Mutex
 	annuler  map[string]context.CancelFunc
 	verrou   sync.Mutex
-	approuve bool
-	statut   string
+	ecran    *exec.Cmd // serveur d'écran lancé pour un partage, arrêté à la fin
+	session  net.Conn
+	sessionM sync.Mutex
 }
 
 func NouvelAgent(c *Config) *Agent {
@@ -44,21 +48,18 @@ func NouvelAgent(c *Config) *Agent {
 func jsonEncode(v any) ([]byte, error) { return json.Marshal(v) }
 func jsonDecode(b []byte, v any) error { return json.Unmarshal(b, v) }
 
-func (a *Agent) authentifier(r *http.Request) {
-	r.Header.Set("X-Edgeslab-Id", a.c.ID)
-	r.Header.Set("X-Edgeslab-Cle", a.c.Cle)
-}
-
 func (a *Agent) envoyer(msg any) {
-	a.envoi.Lock()
-	defer a.envoi.Unlock()
-	if a.conn == nil {
+	ligne, err := json.Marshal(msg)
+	if err != nil {
 		return
 	}
-	ctx, annuler := context.WithTimeout(context.Background(), 10*time.Second)
-	defer annuler()
-	if err := wsjson.Write(ctx, a.conn, msg); err != nil {
-		a.conn.Close(websocket.StatusGoingAway, "erreur d'envoi")
+	a.envoi.Lock()
+	defer a.envoi.Unlock()
+	if a.sortie == nil {
+		return
+	}
+	if _, err := a.sortie.Write(append(ligne, '\n')); err != nil {
+		a.sortie = nil
 	}
 }
 
@@ -79,69 +80,58 @@ func (a *Agent) envoyerMateriel() {
 	a.envoyer(map[string]any{"type": "materiel", "materiel": DetecterMateriel(a.c)})
 }
 
-func urlWS(base, chemin string) string {
-	u, _ := url.Parse(base)
-	if u.Scheme == "https" {
-		u.Scheme = "wss"
-	} else {
-		u.Scheme = "ws"
+// Servir : boucle principale du service.
+func (a *Agent) Servir() error {
+	chemin := a.c.Socket()
+	_ = os.Remove(chemin)          // socket laissée par un arrêt brutal
+	masque := syscall.Umask(0o177) // la socket naît en 0600 : personne d'autre ne peut l'ouvrir
+	l, err := net.Listen("unix", chemin)
+	syscall.Umask(masque)
+	if err != nil {
+		return fmt.Errorf("socket impossible (%s) : %w", chemin, err)
 	}
-	u.Path = chemin
-	return u.String()
-}
-
-func (a *Agent) Boucle() {
-	attente := time.Second
-	echecs := 0
+	_ = os.Chmod(chemin, 0o600)
+	EcrireEtat(a.c, false)
 	for {
-		debut := time.Now()
-		err := a.session()
-		if time.Since(debut) > time.Minute {
-			attente = time.Second
-			echecs = 0
+		conn, err := l.Accept()
+		if err != nil {
+			return err
 		}
-		echecs++
-		EcrireEtat(a.c, false, a.statut)
-		// l'appareil a peut-être changé de réseau : on cherche le PC par diffusion
-		if echecs%3 == 0 {
-			// on ne suit la nouvelle adresse que si c'est bien le même PC (même empreinte)
-			if trouves := ChercherPC(2 * time.Second); len(trouves) == 1 && trouves[0].URL != a.c.PC &&
-				memePC(trouves[0].URL, a.c.Empreinte) {
-				log.Printf("PC retrouvé sur le réseau : %s (avant : %s)", trouves[0].URL, a.c.PC)
-				a.c.PC = trouves[0].URL
-				_ = a.c.enregistrer()
-				attente = time.Second
-				continue
-			}
+		a.sessionM.Lock()
+		if a.session != nil {
+			a.session.Close() // le PC s'est reconnecté : l'ancienne liaison est périmée
 		}
-		log.Printf("connexion au PC perdue (%v), nouvel essai dans %s", err, attente)
-		time.Sleep(attente)
-		if attente < 30*time.Second {
-			attente *= 2
-		}
+		a.session = conn
+		a.sessionM.Unlock()
+		go a.servirPC(conn)
 	}
 }
 
-func (a *Agent) session() error {
+func (a *Agent) servirPC(conn net.Conn) {
 	ctx, annuler := context.WithCancel(context.Background())
 	defer annuler()
-	client, err := a.c.ClientPC()
-	if err != nil {
-		return err
-	}
-	conn, _, err := websocket.Dial(ctx, urlWS(a.c.PC, "/api/agent/ws"), &websocket.DialOptions{HTTPClient: client})
-	if err != nil {
-		return err
-	}
-	conn.SetReadLimit(16 * 1024 * 1024)
+	defer conn.Close()
 	a.envoi.Lock()
-	a.conn = conn
+	a.sortie = conn
 	a.envoi.Unlock()
+	EcrireEtat(a.c, true)
+	log.Printf("PC connecté")
 	defer func() {
 		a.envoi.Lock()
-		a.conn = nil
+		if a.sortie == conn {
+			a.sortie = nil
+		}
 		a.envoi.Unlock()
-		conn.Close(websocket.StatusNormalClosure, "")
+		a.sessionM.Lock()
+		dernier := a.session == conn
+		if dernier {
+			a.session = nil
+		}
+		a.sessionM.Unlock()
+		if dernier {
+			EcrireEtat(a.c, false)
+			log.Printf("PC déconnecté")
+		}
 	}()
 	hote, _ := os.Hostname()
 	nom := a.c.Nom
@@ -149,36 +139,25 @@ func (a *Agent) session() error {
 		nom = hote
 	}
 	a.envoyer(map[string]any{
-		"type": "bonjour", "id": a.c.ID, "cle": a.c.Cle, "code": a.c.Code(), "nom": nom, "version": Version,
+		"type": "bonjour", "id": a.c.ID, "nom": nom, "version": Version,
 		"materiel": DetecterMateriel(a.c), "modeles": a.modelesLocaux(), "moteur": a.moteur.etatMessage(),
-		"reseau": reseau(), "url_pc": a.c.PC, "jeton_installation": a.c.JetonInstallation,
+		"reseau": reseau(),
 	})
 	go a.envoyerMesures(ctx)
+	lecteur := bufio.NewReaderSize(conn, 1<<16)
 	for {
-		var msg map[string]any
-		if err := wsjson.Read(ctx, conn, &msg); err != nil {
-			return err
+		ligne, err := lecteur.ReadBytes('\n')
+		if len(ligne) > 64<<20 {
+			return
 		}
-		switch msg["type"] {
-		case "bienvenue":
-			statut, _ := msg["statut"].(string)
-			a.approuve = statut == "approuve"
-			a.statut = statut
-			EcrireEtat(a.c, true, statut)
-			if a.approuve && a.c.JetonInstallation != "" {
-				a.c.JetonInstallation = ""
-				_ = a.c.enregistrer()
-			}
-			if statut == "en_attente" {
-				log.Printf("en attente d'approbation sur le PC : code %s", a.c.Code())
-			}
-		case "refus":
-			log.Printf("le PC a refusé cet appareil (%v)", msg["raison"])
-			a.statut = "refuse"
-			EcrireEtat(a.c, true, "refuse")
-			time.Sleep(30 * time.Second)
-			return errors.New("refusé")
-		case "rpc":
+		if err != nil {
+			return
+		}
+		var msg map[string]any
+		if json.Unmarshal(ligne, &msg) != nil {
+			continue
+		}
+		if msg["type"] == "rpc" {
 			go a.executer(ctx, msg)
 		}
 	}
@@ -209,10 +188,6 @@ func (a *Agent) executer(parent context.Context, msg map[string]any) {
 	req, _ := msg["req"].(string)
 	action, _ := msg["action"].(string)
 	p, _ := msg["params"].(map[string]any)
-	if !a.approuve && action != "annuler" {
-		a.envoyer(map[string]any{"type": "erreur", "req": req, "message": "appareil pas encore approuvé", "code": "non_approuve"})
-		return
-	}
 	ctx, annuler := context.WithCancel(parent)
 	a.verrou.Lock()
 	a.annuler[req] = annuler
@@ -244,20 +219,32 @@ func (a *Agent) executer(parent context.Context, msg map[string]any) {
 		if err == nil {
 			return // "fin" déjà envoyé
 		}
-	case "fichier.recuperer":
-		reponse, err = a.recupererFichier(ctx, req, p)
+	case "fichier.etat":
+		reponse, err = a.etatFichier(p)
 	case "fichier.supprimer":
 		reponse, err = a.supprimerDossier(p)
+	case "modeles":
+		reponse = map[string]any{"modeles": a.modelesLocaux()}
+		a.envoyer(map[string]any{"type": "modeles", "modeles": reponse["modeles"]})
 	case "systeme.vider_cache":
 		// vide le cache disque pour mesurer un vrai démarrage à froid (seulement si sudo sans mot de passe)
 		_ = exec.Command("sync").Run()
 		err = exec.Command("sudo", "-n", "sh", "-c", "echo 1 > /proc/sys/vm/drop_caches").Run()
 		reponse = map[string]any{"vide": err == nil}
 		err = nil
-	case "tunnel.ouvrir":
-		reponse, err = a.ouvrirTunnel(p)
+	case "ecran.preparer":
+		reponse, err = a.preparerEcran(p)
+	case "ecran.fermer":
+		a.fermerEcran()
+		reponse = map[string]any{"ok": true}
 	case "materiel":
 		a.envoyerMateriel()
+		reponse = map[string]any{"ok": true}
+	case "redemarrer":
+		// après une mise à jour : on s'arrête proprement, le gestionnaire de service relance
+		log.Printf("redémarrage demandé (mise à jour)")
+		a.arreterMoteur()
+		go func() { time.Sleep(200 * time.Millisecond); os.Exit(0) }()
 		reponse = map[string]any{"ok": true}
 	default:
 		err = fmt.Errorf("action inconnue : %s", action)
@@ -282,67 +269,21 @@ func cheminSur(racine, relatif string) (string, error) {
 	return p, nil
 }
 
-func (a *Agent) recupererFichier(ctx context.Context, req string, p map[string]any) (map[string]any, error) {
-	adresse, _ := p["url"].(string)
+// où en est un fichier envoyé par le PC (pour reprendre un envoi coupé)
+func (a *Agent) etatFichier(p map[string]any) (map[string]any, error) {
 	relatif, _ := p["chemin"].(string)
 	cible, err := cheminSur(filepath.Join(a.c.Dossier, "modeles"), relatif)
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(cible), 0o755); err != nil {
-		return nil, err
+	r := map[string]any{"complet": int64(0), "partiel": int64(0)}
+	if s, err := os.Stat(cible); err == nil {
+		r["complet"] = s.Size()
 	}
-	r, _ := http.NewRequestWithContext(ctx, "GET", adresse, nil)
-	a.authentifier(r)
-	client, err := a.c.ClientPC()
-	if err != nil {
-		return nil, err
+	if s, err := os.Stat(cible + ".partiel"); err == nil {
+		r["partiel"] = s.Size()
 	}
-	rep, err := client.Do(r)
-	if err != nil {
-		return nil, err
-	}
-	defer rep.Body.Close()
-	if rep.StatusCode != 200 {
-		return nil, fmt.Errorf("le PC a refusé le fichier (%d)", rep.StatusCode)
-	}
-	partiel := cible + ".partiel"
-	f, err := os.Create(partiel)
-	if err != nil {
-		return nil, err
-	}
-	tampon := make([]byte, 1<<20)
-	var fait int64
-	derniere := time.Now()
-	for {
-		n, lerr := rep.Body.Read(tampon)
-		if n > 0 {
-			if _, werr := f.Write(tampon[:n]); werr != nil {
-				f.Close()
-				os.Remove(partiel)
-				return nil, fmt.Errorf("écriture impossible (carte pleine ?) : %w", werr)
-			}
-			fait += int64(n)
-			if time.Since(derniere) > 500*time.Millisecond {
-				derniere = time.Now()
-				a.envoyer(map[string]any{"type": "progression", "req": req, "octets": fait})
-			}
-		}
-		if lerr == io.EOF {
-			break
-		}
-		if lerr != nil {
-			f.Close()
-			os.Remove(partiel)
-			return nil, lerr
-		}
-	}
-	f.Close()
-	if err := os.Rename(partiel, cible); err != nil {
-		return nil, err
-	}
-	a.envoyer(map[string]any{"type": "modeles", "modeles": a.modelesLocaux()})
-	return map[string]any{"octets": fait}, nil
+	return r, nil
 }
 
 func (a *Agent) supprimerDossier(p map[string]any) (map[string]any, error) {
@@ -364,64 +305,47 @@ func (a *Agent) supprimerDossier(p map[string]any) (map[string]any, error) {
 	return map[string]any{"ok": true}, nil
 }
 
-// --- partage d'écran : tunnel entre le PC et le serveur VNC local, seulement pendant qu'on regarde
-func (a *Agent) ouvrirTunnel(p map[string]any) (map[string]any, error) {
-	tunnel, _ := p["tunnel"].(string)
+// --- partage d'écran ---------------------------------------------------------------------------
+// L'agent ne fait que s'assurer qu'un serveur VNC écoute en LOCAL (127.0.0.1). Le PC y accède
+// par un transfert de port SSH, autorisé seulement vers ces ports-là par la clé du PC.
+var portsEcran = []int{5900, 5901, 5917}
+
+func (a *Agent) preparerEcran(p map[string]any) (map[string]any, error) {
 	port := 5900
 	if v, ok := p["port"].(float64); ok && v > 0 {
 		port = int(v)
 	}
-	var lance *exec.Cmd
-	vnc, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), 2*time.Second)
-	if err != nil {
-		// aucun serveur VNC actif : on en lance un, local seulement, le temps du partage
-		lance, port, err = lancerServeurVNC()
-		if err != nil {
-			return nil, err
-		}
-		for i := 0; i < 30; i++ {
-			if vnc, err = net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), time.Second); err == nil {
-				break
-			}
-			time.Sleep(200 * time.Millisecond)
-		}
-		if err != nil {
-			lance.Process.Kill()
-			return nil, errors.New("le serveur d'écran n'a pas démarré")
-		}
+	if portEcoute(port) {
+		return map[string]any{"port": port, "lance": false}, nil
 	}
-	ctx := context.Background()
-	u := urlWS(a.c.PC, "/api/agent/tunnel/"+tunnel)
-	entetes := http.Header{}
-	entetes.Set("X-Edgeslab-Id", a.c.ID)
-	entetes.Set("X-Edgeslab-Cle", a.c.Cle)
-	client, err := a.c.ClientPC()
-	var ws *websocket.Conn
-	if err == nil {
-		ws, _, err = websocket.Dial(ctx, u, &websocket.DialOptions{HTTPHeader: entetes, HTTPClient: client})
-	}
+	a.fermerEcran()
+	lance, port, err := lancerServeurVNC()
 	if err != nil {
-		vnc.Close()
-		if lance != nil {
-			lance.Process.Kill()
-		}
 		return nil, err
 	}
-	ws.SetReadLimit(32 * 1024 * 1024)
-	nc := websocket.NetConn(ctx, ws, websocket.MessageBinary)
-	go func() {
-		fini := make(chan struct{}, 2)
-		go func() { io.Copy(nc, vnc); fini <- struct{}{} }()
-		go func() { io.Copy(vnc, nc); fini <- struct{}{} }()
-		<-fini
-		nc.Close()
-		vnc.Close()
-		if lance != nil && lance.Process != nil {
-			lance.Process.Kill()
-			lance.Wait()
+	for i := 0; i < 30; i++ {
+		if portEcoute(port) {
+			a.verrou.Lock()
+			a.ecran = lance
+			a.verrou.Unlock()
+			return map[string]any{"port": port, "lance": true}, nil
 		}
-	}()
-	return map[string]any{"ok": true, "port": port, "lance": lance != nil}, nil
+		time.Sleep(200 * time.Millisecond)
+	}
+	_ = lance.Process.Kill()
+	_, _ = lance.Process.Wait()
+	return nil, errors.New("le serveur d'écran n'a pas démarré")
+}
+
+func (a *Agent) fermerEcran() {
+	a.verrou.Lock()
+	lance := a.ecran
+	a.ecran = nil
+	a.verrou.Unlock()
+	if lance != nil && lance.Process != nil {
+		_ = lance.Process.Kill()
+		_, _ = lance.Process.Wait()
+	}
 }
 
 func lancerServeurVNC() (*exec.Cmd, int, error) {

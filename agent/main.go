@@ -1,40 +1,39 @@
 // edgeslab-agent : le petit programme qui tourne sur chaque edge.
 //
-// Il se connecte LUI-MÊME au PC (WebSocket), envoie la fiche matériel et les mesures
-// (une par seconde), et exécute ce que le PC demande : récupérer un modèle, démarrer
-// llama.cpp avec les bons réglages, relayer une discussion, ouvrir le partage d'écran.
-// Il ne garde aucune donnée à part sa configuration et les fichiers des modèles.
+// Il n'ouvre AUCUN port réseau. Le PC se connecte à l'appareil par SSH (le port 22 que
+// l'appareil a déjà), avec une clé qui ne peut lancer que « edgeslab-agent ssh » : pas de
+// terminal, pas d'autre commande. À travers SSH, le PC parle au service de l'agent, qui
+// écoute seulement sur un fichier local (une socket Unix lisible par cet utilisateur seul).
 //
-//	edgeslab-agent            lance l'agent (service)
-//	edgeslab-agent code       affiche le code d'appairage à comparer avec celui du PC
-//	edgeslab-agent configurer <url du PC> [empreinte] [jeton]
-//	edgeslab-agent empreinte <url du PC>   lit l'empreinte du certificat du PC
+// Le service envoie la fiche matériel et les mesures (une par seconde), et exécute ce que le
+// PC demande : démarrer llama.cpp avec les bons réglages, relayer une discussion, préparer
+// le partage d'écran. Il ne garde aucune donnée à part son identifiant, les modèles et les
+// moteurs reçus.
+//
+//	edgeslab-agent            lance le service (systemd, launchd...)
+//	edgeslab-agent ssh        commande imposée par la clé SSH du PC (voir passage.go)
+//	edgeslab-agent materiel   affiche la détection du matériel (JSON)
+//	edgeslab-agent etat       affiche l'état (JSON), pour le script d'installation
+//	edgeslab-agent version
 package main
 
 import (
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base32"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
 const Version = "0.2.0"
 
 type Config struct {
-	PC                string `json:"pc"`
-	Empreinte         string `json:"empreinte,omitempty"` // empreinte du certificat du PC (sha256//...)
-	ID                string `json:"id"`
-	Cle               string `json:"cle"`
-	Nom               string `json:"nom,omitempty"`
-	JetonInstallation string `json:"jeton_installation,omitempty"`
-	Dossier           string `json:"dossier"`
+	ID      string `json:"id"`
+	Nom     string `json:"nom,omitempty"`
+	Dossier string `json:"dossier"`
 }
 
 func cheminConfig() string {
@@ -68,10 +67,6 @@ func chargerConfig() (*Config, error) {
 		c.ID = aleatoire(8)
 		modifie = true
 	}
-	if c.Cle == "" {
-		c.Cle = aleatoire(24)
-		modifie = true
-	}
 	if c.Dossier == "" {
 		home, _ := os.UserHomeDir()
 		c.Dossier = filepath.Join(home, ".local", "share", "edgeslab")
@@ -94,24 +89,21 @@ func (c *Config) enregistrer() error {
 	return os.WriteFile(p, donnees, 0o600)
 }
 
-// état de la connexion, écrit par l'agent pour le script d'installation (« edgeslab-agent etat »)
+// socket Unix du service : seul l'utilisateur de l'agent peut l'ouvrir
+func (c *Config) Socket() string {
+	return filepath.Join(c.Dossier, "agent.sock")
+}
+
+// état écrit par le service pour le script d'installation (« edgeslab-agent etat »)
 func cheminEtat(c *Config) string {
 	return filepath.Join(c.Dossier, "etat.json")
 }
 
-func EcrireEtat(c *Config, connecte bool, statut string) {
-	donnees, _ := json.Marshal(map[string]any{"connecte": connecte, "statut": statut, "pc": c.PC, "empreinte": c.Empreinte, "code": c.Code(),
+func EcrireEtat(c *Config, pcConnecte bool) {
+	donnees, _ := json.Marshal(map[string]any{"service": true, "pc_connecte": pcConnecte, "id": c.ID,
 		"version": Version, "t": time.Now().Unix()})
 	_ = os.MkdirAll(c.Dossier, 0o755)
 	_ = os.WriteFile(cheminEtat(c), donnees, 0o644)
-}
-
-// code d'appairage : dérivé de l'identifiant, le même à chaque démarrage (ex. K7QM-2XFD)
-func (c *Config) Code() string {
-	h := sha256.Sum256([]byte(c.ID))
-	s := base32.StdEncoding.EncodeToString(h[:])
-	s = strings.NewReplacer("0", "8", "1", "9", "O", "P", "I", "J").Replace(s)
-	return s[:4] + "-" + s[4:8]
 }
 
 func main() {
@@ -122,52 +114,15 @@ func main() {
 	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
-		case "code":
-			fmt.Println(c.Code())
-			return
 		case "version":
 			fmt.Println(Version)
 			return
-		case "configurer":
-			if len(os.Args) < 3 {
-				log.Fatal("usage : edgeslab-agent configurer <url du PC> [empreinte] [jeton]")
-			}
-			c.PC = strings.TrimRight(os.Args[2], "/")
-			for _, arg := range os.Args[3:] {
-				switch {
-				case strings.HasPrefix(arg, prefixeEmpreinte):
-					c.Empreinte = arg
-				case arg != "":
-					c.JetonInstallation = arg
-				}
-			}
-			if err := c.enregistrer(); err != nil {
-				log.Fatal(err)
-			}
-			fmt.Println(c.Code())
-			return
-		case "chercher":
-			// une ligne par PC trouvé : adresse, nom, version (lue par le script d'installation)
-			for _, p := range ChercherPC(2 * time.Second) {
-				fmt.Printf("%s\t%s\t%s\n", p.URL, p.Nom, p.Version)
-			}
-			return
-		case "empreinte":
-			// empreinte complète puis version courte, séparées par une tabulation
-			if len(os.Args) < 3 {
-				log.Fatal("usage : edgeslab-agent empreinte <url du PC>")
-			}
-			e, err := LireEmpreinte(os.Args[2])
-			if err != nil {
-				fmt.Fprintln(os.Stderr, err)
-				os.Exit(1)
-			}
-			fmt.Printf("%s\t%s\n", e, EmpreinteCourte(e))
-			return
+		case "ssh":
+			os.Exit(Passage(c))
 		case "etat":
 			donnees, err := os.ReadFile(cheminEtat(c))
 			if err != nil {
-				fmt.Println(`{"connecte":false,"statut":"inconnu"}`)
+				fmt.Println(`{"service":false,"pc_connecte":false}`)
 				return
 			}
 			fmt.Println(string(donnees))
@@ -177,15 +132,18 @@ func main() {
 			donnees, _ := json.MarshalIndent(m, "", "  ")
 			fmt.Println(string(donnees))
 			return
+		default:
+			log.Fatalf("commande inconnue : %s", os.Args[1])
 		}
 	}
-	if c.PC == "" {
-		log.Fatal("adresse du PC inconnue : relancez le script d'installation")
+	for _, d := range []string{"modeles", "moteurs"} {
+		if err := os.MkdirAll(filepath.Join(c.Dossier, d), 0o755); err != nil {
+			log.Fatal(err)
+		}
 	}
-	if err := os.MkdirAll(filepath.Join(c.Dossier, "modeles"), 0o755); err != nil {
+	log.Printf("EdgesLab agent %s (%s), en attente du PC sur %s", Version, c.ID, c.Socket())
+	a := NouvelAgent(c)
+	if err := a.Servir(); err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("EdgesLab agent %s, code d'appairage %s, PC %s", Version, c.Code(), c.PC)
-	a := NouvelAgent(c)
-	a.Boucle()
 }

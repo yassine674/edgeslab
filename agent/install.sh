@@ -1,36 +1,37 @@
 #!/usr/bin/env bash
 {
 # EdgesLab : installation et gestion de l'agent sur un edge device (Raspberry Pi, Jetson, Mac,
-# carte Linux). Un seul script pour tout : installer, changer l'adresse du PC, mettre à jour,
-# voir l'état, redémarrer, désinstaller.
+# carte Linux). Un seul script : installer, voir l'état, mettre à jour, redémarrer, désinstaller.
 #
-#   depuis GitHub (l'appareil a Internet) :
-#     curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh | bash
-#   depuis le PC (l'appareil n'a pas besoin d'Internet) : la commande affichée dans EdgesLab,
-#     Appareils > Ajouter un appareil.
+# Façon habituelle : rien à faire ici. Dans EdgesLab (sur le PC), « Ajouter un appareil » se
+# connecte à l'appareil par SSH et installe tout. Ce script sert quand on préfère installer
+# depuis l'appareil lui-même (il lui faut Internet) :
 #
-# Le script ne touche ni au bureau, ni au réseau, ni à la configuration de l'appareil.
+#   curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh | bash -s -- --cle-pc '<clé du PC>'
+#
+# (la commande complète, avec la clé du PC, est affichée dans EdgesLab).
+#
+# Il installe l'agent, vérifie que SSH est actif (et propose de l'activer, seulement avec votre
+# accord), puis autorise la clé SSH du PC, BRIDÉE : elle ne peut lancer que l'agent, sans
+# terminal. L'agent n'ouvre aucun port : c'est le PC qui vient, par SSH.
+#
 # Garde contre un téléchargement coupé : tout est dans ce bloc { ... }, bash le lit en
 # entier avant d'exécuter la moindre commande.
 set -euo pipefail
 
 VERSION_SCRIPT="0.2.0"
 DEPOT="${EDGESLAB_DEPOT:-yassine674/edgeslab}"
-PC_DEFAUT=""          # rempli par le PC quand le script est servi par EdgesLab
-EMPREINTE_DEFAUT=""   # empreinte du certificat du PC, remplie de la même façon
 BIN_DIR="$HOME/.local/bin"
 AGENT="$BIN_DIR/edgeslab-agent"
 CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/edgeslab"
 DONNEES="$HOME/.local/share/edgeslab"
 SERVICE="edgeslab-agent"
+CLES="$HOME/.ssh/authorized_keys"
+PORTS_ECRAN="5900 5901 5917"
 
-PC="${EDGESLAB_PC:-$PC_DEFAUT}"
-EMPREINTE="${EDGESLAB_EMPREINTE:-$EMPREINTE_DEFAUT}"
-JETON=""
+CLE_PC="${EDGESLAB_CLE_PC:-}"
 ACTION=""
 OUI=false
-DEPUIS_PC=false
-PC_OPTION=false
 
 # --- apparence ------------------------------------------------------------------------------
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
@@ -186,21 +187,6 @@ confirmer() {
   case "$r" in o|O|oui|y|Y|yes) return 0 ;; *) return 1 ;; esac
 }
 
-carte_code() {
-  # $1 valeur mise en avant, $2 et $3 explications, $4 titre de la carte
-  local code="$1" ligne1="$2" ligne2="$3" titre_carte="${4:-}"
-  [ -n "$titre_carte" ] || titre_carte="Code d'appairage"
-  local gauche=$(( (40 - ${#code}) / 2 )); [ $gauche -lt 0 ] && gauche=0
-  local droite=$(( 40 - ${#code} - gauche )); [ $droite -lt 0 ] && droite=0
-  printf '\n  %s╭──────────────────────────────────────────╮%s\n' "$D" "$R"
-  printf '  %s│%s  %s%-40s%s%s│%s\n' "$D" "$R" "$D" "$titre_carte" "$R" "$D" "$R"
-  printf '  %s│%s                                          %s│%s\n' "$D" "$R" "$D" "$R"
-  printf '  %s│%s  %*s%s%s%s%s%*s%s│%s\n' "$D" "$R" "$gauche" "" "$G" "$BLEU" "$code" "$R" "$droite" "" "$D" "$R"
-  printf '  %s│%s                                          %s│%s\n' "$D" "$R" "$D" "$R"
-  printf '  %s│%s  %-40s%s│%s\n' "$D" "$R" "$ligne1" "$D" "$R"
-  printf '  %s│%s  %s%-40s%s%s│%s\n' "$D" "$R" "$D" "$ligne2" "$R" "$D" "$R"
-  printf '  %s╰──────────────────────────────────────────╯%s\n\n' "$D" "$R"
-}
 
 # --- l'appareil ------------------------------------------------------------------------------
 detecter() {
@@ -355,31 +341,14 @@ service_supprimer() {
 }
 
 # --- le programme ----------------------------------------------------------------------------
-# options de curl pour parler au PC : TLS, en n'acceptant que le certificat dont on connaît
-# l'empreinte (-k car il n'est signé par aucune autorité ; --pinnedpubkey fait la vraie vérification)
-options_pc() {
-  OPTS_PC=()
-  case "$PC" in https://*) OPTS_PC=(-k --pinnedpubkey "$EMPREINTE") ;; esac
-}
-
 recuperer_agent() {
   mkdir -p "$BIN_DIR"
   local tmp="$BIN_DIR/.edgeslab-agent.nouveau"
-  local depuis_pc_ok=false
-  options_pc
-  if [ -n "$PC" ] && [ -n "$EMPREINTE" ] && { $DEPUIS_PC || [ -n "$PC_DEFAUT" ]; }; then
-    if telecharger "$PC/api/agent/binaire/$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis le PC" ${OPTS_PC[@]+"${OPTS_PC[@]}"}; then
-      depuis_pc_ok=true
-    fi
-  fi
-  if ! $depuis_pc_ok; then
-    if ! telecharger "https://github.com/$DEPOT/releases/latest/download/edgeslab-agent-$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis GitHub"; then
-      # sans Internet, seule la commande copiée depuis EdgesLab permet de vérifier le PC
-      [ -n "$PC" ] && [ -n "$EMPREINTE" ] \
-        || echouer "GitHub injoignable (pas d'Internet ?)" "utilisez la commande affichée dans EdgesLab, Appareils > Ajouter : elle installe depuis le PC"
-      telecharger "$PC/api/agent/binaire/$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis le PC" ${OPTS_PC[@]+"${OPTS_PC[@]}"} \
-        || echouer "Agent introuvable" "ni sur GitHub ni sur le PC $PC"
-    fi
+  if [ -n "${EDGESLAB_BINAIRE:-}" ]; then   # agent déjà copié sur l'appareil (essais, hors ligne)
+    cp "$EDGESLAB_BINAIRE" "$tmp"
+  else
+  telecharger "https://github.com/$DEPOT/releases/latest/download/edgeslab-agent-$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis GitHub" \
+    || echouer "GitHub injoignable (pas d'Internet ?)" "sans Internet, ajoutez l'appareil depuis EdgesLab : le PC installe tout par SSH"
   fi
   chmod +x "$tmp"
   "$tmp" version >/dev/null 2>&1 || { rm -f "$tmp"; echouer "L'agent téléchargé ne démarre pas sur cet appareil" "$OS-$ARCH"; }
@@ -387,118 +356,106 @@ recuperer_agent() {
   ok "Agent installé" "$AGENT · $(octets_lisibles "$(wc -c <"$AGENT" | tr -d ' ')") · version $("$AGENT" version)"
 }
 
-pc_joignable() { options_pc; curl -fsS --max-time 5 ${OPTS_PC[@]+"${OPTS_PC[@]}"} "$1/api/agent/sante" >/dev/null 2>&1; }
-
-# normalise l'adresse tapée : https, port des appareils 8485 par défaut
-normaliser_pc() {
-  local a="${1%/}"
-  a="${a#https://}"; a="${a#http://}"
-  case "$a" in *:8484) a="${a%:8484}:8485" ;; *:[0-9]*) ;; *) a="$a:8485" ;; esac
-  printf 'https://%s' "$a"
-}
-
-# vérifie l'identité du PC : on lit l'empreinte de son certificat et, si on ne la connaît pas
-# encore, on la fait comparer avec celle affichée dans EdgesLab (comme la première connexion SSH)
-verifier_empreinte() {
-  if ! attendre "Lecture de l'empreinte du PC" "$AGENT" empreinte "$PC"; then
-    attention "Le PC ne répond pas" "$PC"
-    return 1
+# --- SSH : c'est par lui que le PC se connecte ---------------------------------------------------
+ssh_actif() {
+  if command -v systemctl >/dev/null 2>&1; then
+    systemctl is-active --quiet ssh 2>/dev/null && return 0
+    systemctl is-active --quiet sshd 2>/dev/null && return 0
   fi
-  local e courte
-  e="$(printf '%s' "$SORTIE" | cut -f1)"; courte="$(printf '%s' "$SORTIE" | cut -f2)"
-  if [ -n "$EMPREINTE" ] && [ "$e" = "$EMPREINTE" ]; then
-    ok "PC reconnu" "empreinte $courte"
-    return 0
-  fi
-  [ -n "$EMPREINTE" ] && attention "L'empreinte du PC a changé" "nouveau PC, ou quelqu'un se fait passer pour lui"
-  carte_code "$courte" "Comparez avec celle affichée dans" "EdgesLab, Appareils > Ajouter" "Empreinte du PC"
-  # jamais acceptée d'office (même avec --oui) : c'est la seule protection contre un faux PC
-  $INTERACTIF || echouer "Empreinte non confirmée" "relancez dans un terminal, ou utilisez la commande affichée dans EdgesLab"
-  local oui_avant=$OUI; OUI=false
-  if confirmer "Est-ce exactement la même empreinte ?" n; then
-    OUI=$oui_avant
-    EMPREINTE="$e"
-    ok "PC vérifié"
-    return 0
-  fi
-  OUI=$oui_avant
-  erreur "Empreinte refusée" "rien n'a été envoyé à ce serveur"
+  (exec 3<>/dev/tcp/127.0.0.1/22) 2>/dev/null && return 0
   return 1
 }
 
-choisir_pc() {
-  local trouves=""
-  if installe; then
-    attendre "Recherche du PC EdgesLab sur le réseau local" "$AGENT" chercher || true
-    trouves="$SORTIE"
+verifier_ssh() {
+  if ssh_actif; then
+    ok "SSH actif" "c'est par lui que le PC se connectera"
+    return 0
   fi
-  local n=0
-  [ -n "$trouves" ] && n=$(printf '%s\n' "$trouves" | grep -c '^http' || true)
-  if [ "$n" -eq 1 ]; then
-    PC="$(printf '%s' "$trouves" | cut -f1)"
-    ok "PC trouvé" "$(printf '%s' "$trouves" | cut -f2) · $PC"
-  elif [ "$n" -gt 1 ]; then
-    info "Plusieurs PC EdgesLab répondent" "choisissez le vôtre"
-    local options=() lignes=()
-    while IFS=$'\t' read -r url nom _version; do
-      [ -n "$url" ] || continue
-      options+=("$nom  ${url}"); lignes+=("$url")
-    done <<<"$trouves"
-    options+=("Taper une autre adresse")
-    menu "${options[@]}"
-    if [ "$CHOIX" -lt "${#lignes[@]}" ]; then PC="${lignes[$CHOIX]}"; else PC=""; fi
+  attention "SSH n'est pas actif sur cet appareil" "EdgesLab en a besoin : le PC se connecte par SSH"
+  if [ "$OS" = darwin ]; then
+    info "Sur Mac" "Réglages Système > Général > Partage > Session à distance (Remote Login)"
+    return 1
+  fi
+  $INTERACTIF || { info "Relancez dans un terminal pour l'activer"; return 1; }
+  if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ]; then
+    if command -v apt-get >/dev/null 2>&1 && confirmer "Installer le serveur SSH (sudo apt install openssh-server) ?" o; then
+      avoir_sudo || echouer "Droits administrateur nécessaires"
+      attendre "Installation du serveur SSH" sudo apt-get install -y openssh-server || echouer "Installation impossible" "$SORTIE"
+      ok "Serveur SSH installé"
+    else
+      info "Installez un serveur SSH, puis relancez ce script"
+      return 1
+    fi
+  fi
+  if confirmer "Activer SSH maintenant et à chaque démarrage (sudo systemctl enable --now ssh) ?" o; then
+    avoir_sudo || echouer "Droits administrateur nécessaires"
+    sudo systemctl enable --now ssh >/dev/null 2>&1 || sudo systemctl enable --now sshd >/dev/null 2>&1 || true
+    if ssh_actif; then ok "SSH activé"; return 0; fi
+    erreur "SSH ne démarre pas" "voir : sudo systemctl status ssh"
+    return 1
+  fi
+  info "SSH laissé tel quel" "le PC ne pourra pas se connecter tant qu'il n'est pas actif"
+  return 1
+}
+
+# ligne de authorized_keys : la clé du PC ne peut lancer que l'agent, sans terminal, et n'ouvre
+# que le partage d'écran local (même règle que celle écrite par le PC, voir serveur/ssh.py)
+ligne_cle_pc() {
+  local ouvertures="" p v maj min
+  for p in $PORTS_ECRAN; do ouvertures="${ouvertures}permitopen=\"127.0.0.1:$p\","; done
+  v="$(ssh -V 2>&1 | grep -o 'OpenSSH_[0-9]*\.[0-9]*' | head -1 | sed 's/OpenSSH_//')"
+  maj="${v%%.*}"; min="${v#*.}"
+  if [ -z "$v" ] || [ "${maj:-0}" -gt 7 ] || { [ "${maj:-0}" -eq 7 ] && [ "${min:-0}" -ge 2 ]; }; then
+    printf 'restrict,port-forwarding,%scommand="%s ssh" %s' "$ouvertures" "$AGENT" "$CLE_PC"
   else
-    info "Aucun PC trouvé automatiquement" "normal si l'appareil est derrière un téléphone ou un autre appareil"
-  fi
-  while [ -z "$PC" ]; do
-    demander "Adresse du PC (affichée dans EdgesLab, Appareils > Ajouter) :" "${PC_DEFAUT:-}"
-    PC="$REPONSE"
-    $INTERACTIF || [ -n "$PC" ] || echouer "Adresse du PC inconnue" "relancez avec --pc <adresse du PC>"
-  done
-  PC="$(normaliser_pc "$PC")"
-  if ! verifier_empreinte; then
-    if $INTERACTIF && confirmer "Essayer une autre adresse ?" o; then PC=""; choisir_pc; return; fi
-    echouer "PC non vérifié" "$PC"
-  fi
-  if attendre "Vérification de la liaison avec le PC" pc_joignable "$PC"; then
-    ok "PC joignable" "$PC"
-  else
-    attention "Le PC ne répond pas" "$PC"
-    printf '    %sVérifiez qu'"'"'EdgesLab tourne sur le PC et que les deux appareils sont sur le même réseau.%s\n' "$D" "$R"
-    if $INTERACTIF && confirmer "Essayer une autre adresse ?" o; then PC=""; choisir_pc; fi
+    printf 'no-pty,no-agent-forwarding,no-X11-forwarding,%scommand="%s ssh" %s' "$ouvertures" "$AGENT" "$CLE_PC"
   fi
 }
 
-attendre_approbation() {
-  local limite=$((SECONDS + ${1:-600})) code="" affiche=false i=0
-  curseur_cache
-  while [ $SECONDS -lt $limite ]; do
-    local e; e="$(etat_json)"
-    local connecte statut
-    connecte="$(champ "$e" connecte)"; statut="$(champ "$e" statut)"; code="$(champ "$e" code)"
-    if [ "$connecte" = "true" ] && [ "$statut" = "approuve" ]; then
-      printf '\r\033[K'; curseur_visible
-      ok "Appareil approuvé" "il apparaît dans EdgesLab, avec ses mesures en direct"
-      return 0
-    fi
-    if [ "$connecte" = "true" ] && [ "$statut" = "en_attente" ] && ! $affiche; then
-      printf '\r\033[K'; curseur_visible
-      ok "Connecté au PC" "$PC"
-      carte_code "$code" "Approuvez cet appareil dans EdgesLab :" "Appareils > Nouveaux appareils détectés"
-      affiche=true; curseur_cache
-    fi
-    if [ "$statut" = "refuse" ]; then
-      printf '\r\033[K'; curseur_visible
-      erreur "Le PC a refusé cet appareil" "il a été oublié dans EdgesLab ; réinstallez pour le réappairer"
-      return 1
-    fi
-    local libelle="Connexion au PC"
-    $affiche && libelle="En attente de votre approbation dans EdgesLab  ${D}(Ctrl+C : l'agent continue en arrière-plan)${R}"
-    printf '\r  %s%s%s %s' "$BLEU" "${IMAGES[i % 10]}" "$R" "$libelle"
-    i=$((i + 1)); sleep 0.25
+autoriser_cle_pc() {
+  if [ -z "$CLE_PC" ]; then
+    info "Pas de clé du PC fournie" "ajoutez l'appareil dans EdgesLab avec son mot de passe, ou relancez avec --cle-pc"
+    return 0
+  fi
+  [[ "$CLE_PC" =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa)\ [A-Za-z0-9+/=]+(\ [A-Za-z0-9@._-]+)?$ ]] \
+    || echouer "Clé du PC invalide" "copiez la commande complète depuis EdgesLab"
+  local b64; b64="$(printf '%s' "$CLE_PC" | cut -d' ' -f2)"
+  ( umask 077
+    mkdir -p "$HOME/.ssh"
+    touch "$CLES"
+    { grep -v -F "$b64" "$CLES" || true; ligne_cle_pc; printf '\n'; } > "$CLES.edgeslab"
+    mv -f "$CLES.edgeslab" "$CLES"
+    chmod 600 "$CLES" )
+  ok "Clé du PC autorisée" "bridée : elle ne lance que l'agent, sans terminal"
+}
+
+cle_pc_presente() { [ -f "$CLES" ] && grep -q "edgeslab-agent ssh" "$CLES"; }
+
+empreinte_ssh() {
+  local f
+  for f in /etc/ssh/ssh_host_ed25519_key.pub /etc/ssh/ssh_host_ecdsa_key.pub /etc/ssh/ssh_host_rsa_key.pub; do
+    [ -r "$f" ] && { ssh-keygen -lf "$f" 2>/dev/null | awk '{print $2}'; return; }
   done
-  printf '\r\033[K'; curseur_visible
-  attention "Pas encore de réponse du PC" "l'agent continue d'essayer en arrière-plan ; « État » dans le menu"
+}
+
+adresses() {
+  if [ "$OS" = darwin ]; then
+    ipconfig getifaddr en0 2>/dev/null || true
+  else
+    hostname -I 2>/dev/null | tr ' ' '\n' | grep -E '^[0-9]+\.' | grep -v '^172\.1[7-9]\.' || true
+  fi
+}
+
+afficher_pour_edgeslab() {
+  local a e
+  a="$(adresses | head -3 | tr '\n' ' ')"
+  e="$(empreinte_ssh || true)"
+  printf '\n  %sDans EdgesLab (sur le PC) :%s Appareils > Ajouter un appareil\n\n' "$G" "$R"
+  printf '    %sAdresse      %s %s%s%s\n' "$D" "$R" "$G" "${a:-inconnue (hostname -I)}" "$R"
+  printf '    %sUtilisateur  %s %s\n' "$D" "$R" "$(id -un)"
+  printf '    %sEmpreinte    %s %s\n' "$D" "$R" "${e:-inconnue}"
+  printf '    %sMot de passe %s %s\n\n' "$D" "$R" "$(cle_pc_presente && echo "inutile : laissez vide" || echo "celui de l'utilisateur ci-dessus")"
+  printf '  %sEdgesLab affichera la même empreinte : vérifiez qu'"'"'elle est identique avant d'"'"'accepter.%s\n' "$D" "$R"
 }
 
 # --- les actions -----------------------------------------------------------------------------
@@ -506,61 +463,20 @@ action_installer() {
   titre "Installation"
   info "Appareil" "$MODELE · $OS-$ARCH · ${RAM:-RAM inconnue}"
   recuperer_agent
-  if [ -n "$PC" ] && [ -n "$PC_DEFAUT" ] && [ "$PC" = "$PC_DEFAUT" ] && [ -n "$EMPREINTE" ]; then
-    # commande copiée depuis EdgesLab : adresse et empreinte viennent du PC lui-même
-    ok "PC" "$PC · empreinte $("$AGENT" empreinte "$PC" 2>/dev/null | cut -f2 || true)"
-  else
-    if [ -n "$PC" ]; then
-      PC="$(normaliser_pc "$PC")"
-      verifier_empreinte || PC=""
-    fi
-    [ -n "$PC" ] || choisir_pc
-  fi
-  local code; code="$("$AGENT" configurer "$PC" "$EMPREINTE" "$JETON")"
-  ok "Configuration enregistrée" "$CONFIG_DIR/agent.json"
   service_installer
-  if [ -n "$JETON" ]; then
-    attendre_approbation 120
-  else
-    attendre_approbation 600
-  fi
-  fin_installation
-}
-
-fin_installation() {
-  printf '\n  %sC'"'"'est prêt.%s Rien d'"'"'autre ne tourne sur cet appareil que l'"'"'agent (environ 10 Mo de RAM).\n' "$G" "$R"
-  printf '  %sPour revenir à ce menu :%s  curl -fsSL https://github.com/%s/releases/latest/download/install.sh | bash\n\n' "$D" "$R" "$DEPOT"
-}
-
-action_changer_pc() {
-  titre "Changer l'adresse du PC"
-  installe || echouer "L'agent n'est pas installé" "choisissez d'abord « Installer »"
-  local ancien; ancien="$(champ "$(etat_json)" pc)"
-  [ -n "$ancien" ] && info "Adresse actuelle" "$ancien"
-  [ -n "$EMPREINTE" ] || EMPREINTE="$(champ "$(etat_json)" empreinte)"
-  if $PC_OPTION; then
-    PC="$(normaliser_pc "$PC")"
-    verifier_empreinte || echouer "PC non vérifié" "$PC"
-  else
-    PC=""
-    choisir_pc
-  fi
-  "$AGENT" configurer "$PC" "$EMPREINTE" >/dev/null
-  ok "Nouvelle adresse enregistrée" "$PC"
-  service_redemarrer || attention "Redémarrage impossible" "relancez « Redémarrer » dans le menu"
-  ok "Agent redémarré"
-  attendre_approbation 60
+  verifier_ssh || attention "À régler avant d'ajouter l'appareil" "SSH doit être actif"
+  autoriser_cle_pc
+  afficher_pour_edgeslab
 }
 
 action_mettre_a_jour() {
   titre "Mise à jour"
   installe || echouer "L'agent n'est pas installé" "choisissez d'abord « Installer »"
   local avant; avant="$("$AGENT" version 2>/dev/null || echo "?")"
-  [ -n "$PC" ] || PC="$(champ "$(etat_json)" pc)"
-  [ -n "$EMPREINTE" ] || EMPREINTE="$(champ "$(etat_json)" empreinte)"
   recuperer_agent
   service_redemarrer || attention "Redémarrage impossible" "relancez « Redémarrer » dans le menu"
-  ok "Agent à jour" "$avant → $("$AGENT" version)"
+  ok "Agent à jour" "$avant -> $("$AGENT" version)"
+  info "Astuce" "EdgesLab met aussi l'agent à jour tout seul, à la connexion du PC"
 }
 
 action_etat() {
@@ -570,19 +486,20 @@ action_etat() {
     return
   fi
   local e; e="$(etat_json)"
-  local connecte statut pc code
-  connecte="$(champ "$e" connecte)"; statut="$(champ "$e" statut)"; pc="$(champ "$e" pc)"; code="$(champ "$e" code)"
   ok "Agent installé" "version $("$AGENT" version) · $AGENT"
   if service_actif; then ok "Service actif" "$(mode_service)"; else attention "Service arrêté" "« Redémarrer » dans le menu"; fi
-  if [ "$connecte" = "true" ]; then ok "Connecté au PC" "$pc"; else attention "Pas connecté au PC" "${pc:-adresse inconnue} · « Changer l'adresse du PC » si le réseau a changé"; fi
-  case "$statut" in
-    approuve) ok "Approuvé dans EdgesLab" ;;
-    en_attente) attention "En attente d'approbation" "code $code" ;;
-    refuse) erreur "Refusé par le PC" ;;
-  esac
-  local rss; rss="$(ps -o rss= -p "$(pgrep -f "$AGENT" | head -1)" 2>/dev/null | tr -d ' ' || true)"
+  if ssh_actif; then ok "SSH actif"; else attention "SSH inactif" "le PC ne peut pas se connecter"; fi
+  if cle_pc_presente; then ok "Clé du PC autorisée" "bridée à l'agent"; else attention "Clé du PC absente" "ajoutez l'appareil depuis EdgesLab"; fi
+  if [ "$(champ "$e" pc_connecte)" = "true" ]; then ok "PC connecté" "en ce moment"; else info "PC pas connecté" "en ce moment"; fi
+  local rss; rss="$(ps -o rss= -p "$(pgrep -f "$AGENT\$" | head -1)" 2>/dev/null | tr -d ' ' || true)"
   [ -n "$rss" ] && info "Mémoire de l'agent" "$(octets_lisibles $((rss * 1024)))"
   [ -d "$DONNEES/modeles" ] && info "Modèles sur l'appareil" "$(du -sh "$DONNEES/modeles" 2>/dev/null | cut -f1)"
+  return 0
+}
+
+action_adresse() {
+  titre "Pour ajouter cet appareil dans EdgesLab"
+  afficher_pour_edgeslab
 }
 
 action_redemarrer() {
@@ -590,27 +507,25 @@ action_redemarrer() {
   installe || echouer "L'agent n'est pas installé"
   service_redemarrer || attention "Redémarrage impossible"
   ok "Agent redémarré"
-  PC="$(champ "$(etat_json)" pc)"
-  attendre_approbation 30
 }
 
 action_desinstaller() {
   titre "Désinstallation"
-  if ! installe && [ "$(mode_service)" = aucun ]; then info "Rien à désinstaller"; return; fi
-  confirmer "Retirer l'agent EdgesLab de cet appareil ?" n || { info "Annulé"; return; }
+  if ! installe && [ "$(mode_service)" = aucun ] && ! cle_pc_presente; then info "Rien à désinstaller"; return; fi
+  confirmer "Retirer l'agent EdgesLab et la clé du PC de cet appareil ?" n || { info "Annulé"; return; }
   service_supprimer
   ok "Service retiré"
   rm -f "$AGENT"
-  ok "Agent supprimé"
-  if [ -d "$DONNEES/modeles" ] && confirmer "Garder les modèles téléchargés ($(du -sh "$DONNEES/modeles" 2>/dev/null | cut -f1)) ?" n; then
-    find "$DONNEES" -mindepth 1 -maxdepth 1 ! -name modeles -exec rm -rf {} +
-    info "Modèles gardés" "$DONNEES/modeles"
-  else
-    rm -rf "$DONNEES"
-    ok "Modèles et moteur supprimés"
+  ok "Agent retiré"
+  if [ -f "$CLES" ]; then
+    ( umask 077; { grep -v "edgeslab-agent ssh" "$CLES" || true; } > "$CLES.edgeslab"; mv -f "$CLES.edgeslab" "$CLES" )
+    ok "Clé du PC retirée" "le PC ne peut plus se connecter"
   fi
-  rm -rf "$CONFIG_DIR"
-  ok "Configuration supprimée" "pensez à oublier l'appareil dans EdgesLab"
+  if [ -d "$DONNEES" ] && confirmer "Effacer aussi les modèles et moteurs reçus ($(du -sh "$DONNEES" 2>/dev/null | cut -f1)) ?" n; then
+    rm -rf "$DONNEES" "$CONFIG_DIR"
+    ok "Données effacées"
+  fi
+  info "SSH est laissé tel quel"
 }
 
 aide() {
@@ -620,18 +535,15 @@ Usage : install.sh [action] [options]
 Sans action, un menu s'ouvre.
 
 Actions
-  --installer          installer l'agent
-  --changer-pc         changer l'adresse du PC (nouveau réseau)
+  --installer          installer l'agent (et autoriser la clé du PC)
   --mettre-a-jour      télécharger la dernière version de l'agent
   --etat               afficher l'état
+  --adresse            afficher l'adresse, l'utilisateur et l'empreinte à donner à EdgesLab
   --redemarrer         redémarrer l'agent
-  --desinstaller       retirer l'agent
+  --desinstaller       retirer l'agent et la clé du PC
 
 Options
-  --pc ADRESSE         adresse du PC, ex. 192.168.1.10 (port 8485, https)
-  --empreinte E        empreinte du certificat du PC (sha256//...), sinon elle est demandée
-  --jeton JETON        jeton d'installation donné par EdgesLab (approbation automatique)
-  --depuis-pc          télécharger l'agent depuis le PC plutôt que GitHub (sans Internet)
+  --cle-pc "CLÉ"       clé publique SSH du PC (affichée dans EdgesLab, Ajouter un appareil)
   --oui                répondre oui aux questions
 EOF
 }
@@ -640,26 +552,22 @@ main() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --installer) ACTION=installer ;;
-      --changer-pc) ACTION=changer_pc ;;
       --mettre-a-jour) ACTION=mettre_a_jour ;;
       --etat) ACTION=etat ;;
+      --adresse) ACTION=adresse ;;
       --redemarrer) ACTION=redemarrer ;;
       --desinstaller) ACTION=desinstaller ;;
-      --pc) [ $# -ge 2 ] || echouer "--pc demande une adresse"; PC="$2"; PC_OPTION=true; shift ;;
-      --empreinte) [ $# -ge 2 ] || echouer "--empreinte demande une valeur"; EMPREINTE="$2"; shift ;;
-      --jeton) [ $# -ge 2 ] || echouer "--jeton demande une valeur"; JETON="$2"; shift ;;
-      --depuis-pc) DEPUIS_PC=true ;;
+      --cle-pc) [ $# -ge 2 ] || echouer "--cle-pc demande la clé du PC"; CLE_PC="$2"; shift ;;
       --oui|-y) OUI=true ;;
       --aide|--help|-h) aide; exit 0 ;;
-      *) # ancien format : la commande du PC passait le jeton seul
-        if [ -z "$JETON" ] && [[ "$1" =~ ^[A-Za-z0-9_-]{16,}$ ]]; then JETON="$1"; else echouer "Option inconnue" "$1 (voir --aide)"; fi ;;
+      *) echouer "Option inconnue" "$1 (voir --aide)" ;;
     esac
     shift
   done
   command -v curl >/dev/null 2>&1 || echouer "curl est nécessaire" "sudo apt install curl"
   detecter
   banniere
-  [ -n "$JETON" ] && [ -z "$ACTION" ] && ACTION=installer
+  [ -n "$CLE_PC" ] && [ -z "$ACTION" ] && ACTION=installer
 
   if [ -n "$ACTION" ]; then
     "action_$ACTION"
@@ -672,16 +580,15 @@ main() {
 
   while true; do
     if installe; then
-      local e; e="$(etat_json)"
-      local statut pc connecte
-      statut="$(champ "$e" statut)"; pc="$(champ "$e" pc)"; connecte="$(champ "$e" connecte)"
-      local etat_txt="${ROUGE}pas connecté${R}"
-      [ "$connecte" = "true" ] && etat_txt="${VERT}connecté${R}"
-      printf '  %s%s%s · agent %s · %s · %s%s%s\n\n' "$G" "$MODELE" "$R" "$("$AGENT" version)" "$etat_txt" "$D" "${pc:-PC inconnu}" "$R"
-      menu "Voir l'état" "Changer l'adresse du PC" "Mettre à jour l'agent" "Redémarrer l'agent" "Désinstaller" "Quitter"
+      local e etat_txt
+      e="$(etat_json)"
+      etat_txt="${D}PC pas connecté${R}"
+      [ "$(champ "$e" pc_connecte)" = "true" ] && etat_txt="${VERT}PC connecté${R}"
+      printf '  %s%s%s · agent %s · %s\n\n' "$G" "$MODELE" "$R" "$("$AGENT" version)" "$etat_txt"
+      menu "Voir l'état" "Afficher l'adresse pour EdgesLab" "Mettre à jour l'agent" "Redémarrer l'agent" "Désinstaller" "Quitter"
       case "$CHOIX" in
         0) action_etat ;;
-        1) action_changer_pc ;;
+        1) action_adresse ;;
         2) action_mettre_a_jour ;;
         3) action_redemarrer ;;
         4) action_desinstaller ;;

@@ -17,7 +17,6 @@ from .catalogue import URL_HF, depot_valide
 VERSION_LLAMA = os.environ.get("EDGESLAB_LLAMA_VERSION", "b12852")
 URL_LLAMA = f"https://github.com/ggml-org/llama.cpp/releases/download/{VERSION_LLAMA}"
 # glibc des versions toutes prêtes de llama.cpp (compilées sur Ubuntu 22.04)
-GLIBC_MIN = (2, 35)
 REFERENCE_QUALITE = Path(__file__).parent / "donnees" / "reference_qualite.txt"
 
 
@@ -218,42 +217,16 @@ class Stock:
             shutil.rmtree(dossier)
         self.stockage.supprimer_modele(modele_id)
 
-    # --- moteurs llama.cpp pour les appareils ------------------------------------------------
-    @staticmethod
-    def variante_moteur(materiel, acceleration):
-        """Version toute prête de llama.cpp adaptée à l'appareil, ou None (compilation nécessaire)."""
-        os_, arch = materiel.get("os"), materiel.get("architecture")
-        glibc = tuple(int(x) for x in re.findall(r"\d+", materiel.get("glibc") or "0.0")[:2]) or (0, 0)
-        if os_ == "darwin":
-            return {"nom": f"macos-{'arm64' if arch == 'arm64' else 'x64'}", "acceleration": "metal" if arch == "arm64" else "cpu"}
-        if os_ != "linux" or arch not in ("arm64", "amd64"):
-            return None
-        if glibc < GLIBC_MIN:
-            return None
-        a = "arm64" if arch == "arm64" else "x64"
-        if acceleration == "vulkan":
-            return {"nom": f"ubuntu-vulkan-{a}", "acceleration": "vulkan"}
-        if acceleration == "cuda":
-            # les versions CUDA toutes prêtes visent les pilotes récents (CUDA 12.8 / 13.5) ;
-            # une Jetson avec un JetPack plus ancien demande une compilation sur place
-            cuda = tuple(int(x) for x in re.findall(r"\d+", (materiel.get("gpu") or {}).get("cuda") or "0.0")[:2])
-            if a == "x64" and cuda >= (12, 8):
-                return {"nom": "ubuntu-cuda-12.8-x64", "acceleration": "cuda"}
-            if cuda >= (13, 5):
-                return {"nom": f"ubuntu-cuda-13.5-{a}", "acceleration": "cuda"}
-            return {"nom": f"ubuntu-{a}", "acceleration": "cpu", "repli": "cuda_trop_ancien"}
-        return {"nom": f"ubuntu-{a}", "acceleration": "cpu"}
+    # --- moteurs llama.cpp pour les appareils (choix : voir moteurs.py) -----------------------
+    def archive_moteur(self, nom):
+        return self.moteurs_dir / Path(nom).name
 
-    def archive_moteur(self, variante):
-        return self.moteurs_dir / f"llama-{VERSION_LLAMA}-bin-{variante}.tar.gz"
-
-    async def preparer_moteur(self, ctx, variante):
-        cible = self.archive_moteur(variante)
-        if cible.exists():
-            return {"archive": cible.name}
-        url = f"{URL_LLAMA}/{cible.name}"
-        await self._telecharger_fichier(url, cible, ctx, 0, 0)
-        return {"archive": cible.name}
+    async def preparer_archive(self, ctx, nom):
+        """Télécharge une fois, sur le PC, une archive officielle de llama.cpp."""
+        cible = self.archive_moteur(nom)
+        if not cible.exists():
+            await self._telecharger_fichier(f"{URL_LLAMA}/{cible.name}", cible, ctx, 0, 0)
+        return cible
 
     async def fermer(self):
         await self._http.aclose()

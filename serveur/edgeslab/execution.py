@@ -5,7 +5,6 @@
 # l'appareil retrouve le flux de tokens en cours.
 import time
 from pathlib import Path
-from urllib.parse import quote
 
 from . import estimation as E
 from . import optimisation as O
@@ -70,8 +69,8 @@ class Execution:
             attendus.append(p)
         return all(a in locaux for a in attendus)
 
-    async def envoyer(self, ctx, appareil_id, modele_id, base_url):
-        """Envoie le modèle du stock du PC vers l'appareil (l'agent le récupère par HTTP)."""
+    async def envoyer(self, ctx, appareil_id, modele_id):
+        """Envoie le modèle du stock du PC vers l'appareil (poussé par SSH, reprise si coupure)."""
         modele = self.stockage.modele(modele_id)
         if not modele:
             raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
@@ -89,15 +88,12 @@ class Execution:
         self.c.definir_activite(appareil_id, "envoi", modele_id, ctx.id)
         try:
             deja = 0
-            for index, relatif, local in fichiers:
+            for _index, relatif, local in fichiers:
                 taille = local.stat().st_size
-                url = f"{base_url}/api/agent/fichier/{index}?modele={quote(modele_id, safe='')}"
-                async for msg in self.c.appeler_flux(appareil_id, "fichier.recuperer",
-                                                     {"url": url, "chemin": relatif, "taille": taille},
-                                                     delai_silence=120):
-                    if msg.get("type") == "progression":
-                        await ctx.progression((deja + msg.get("octets", 0)) / total,
-                                              {"octets": deja + msg.get("octets", 0), "total": total})
+
+                async def prog(fait, _taille, deja=deja):
+                    await ctx.progression((deja + fait) / total, {"octets": deja + fait, "total": total})
+                await self.c.envoyer_fichier(appareil_id, local, relatif, prog)
                 deja += taille
         finally:
             self.c.definir_activite(appareil_id)
@@ -127,13 +123,13 @@ class Execution:
         base = {k: p[k] for k in ("contexte", "type_k", "type_v", "couches_gpu", "threads", "micro_lot", "flash")}
         return {**base, **{k: v for k, v in reglages.items() if v is not None}}
 
-    async def demarrer(self, ctx, appareil_id, modele_id, reglages, base_url):
+    async def demarrer(self, ctx, appareil_id, modele_id, reglages):
         modele = self.stockage.modele(modele_id)
         if not modele:
             raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
         if not self.present(appareil_id, modele):
             await ctx.evenement({"type": "etape", "etape": "envoi"})
-            await self.envoyer(ctx, appareil_id, modele_id, base_url)
+            await self.envoyer(ctx, appareil_id, modele_id)
         r = self.reglages_complets(appareil_id, modele, reglages)
         args = O.arguments_llama(r, "{MODELES}/" + chemin_sur_appareil(modele))
         if p := chemin_projecteur(modele):
@@ -149,17 +145,15 @@ class Execution:
             return {"deja": True, "reglages": r, "chargement_s": lien.moteur.get("chargement_s"),
                     "memoire_octets": lien.moteur.get("memoire_octets"), "estimation": est, "vitesse_estimee": vitesse}
         await ctx.evenement({"type": "etape", "etape": "chargement"})
-        variante = self.stock.variante_moteur(etat["materiel"], etat["acceleration"])
-        archive = None
-        if variante and not (etat["materiel"].get("moteurs") or {}).get(variante["nom"]):
-            await ctx.evenement({"type": "etape", "etape": "moteur"})
-            await self.stock.preparer_moteur(ctx, variante["nom"])
-            archive = f"{base_url}/api/agent/moteur/{self.stock.archive_moteur(variante['nom']).name}"
+        # le moteur a été choisi et essayé à l'ajout de l'appareil (voir installation.py)
+        choix = etat.get("moteur_choisi") or {}
+        if not choix.get("ok"):
+            raise ErreurAppareil("aucun moteur d'inférence installé : choisissez-en un sur la page de l'appareil",
+                                 "moteur")
         self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
         try:
             rep = await self.c.appeler(appareil_id, "moteur.demarrer", {
-                "modele": modele_id, "args": args, "variante": variante["nom"] if variante else None,
-                "archive": archive}, delai=600)
+                "modele": modele_id, "args": args, "variante": choix["variante"]}, delai=600)
         finally:
             self.c.definir_activite(appareil_id)
         # mémoire estimée contre mesurée : la base de la calibration
@@ -214,7 +208,7 @@ class Execution:
             mesures["joules_par_token"] = mesures["puissance_moyenne_w"] / mesures["ecriture_tokens_s"]
         return {"texte": "".join(texte), "raisonnement": "".join(raisonnement), "mesures": mesures}
 
-    def lancer_reponse(self, discussion_id, contenu, base_url, image=None):
+    def lancer_reponse(self, discussion_id, contenu, image=None):
         d = self.stockage.discussion(discussion_id)
         if not d:
             raise ErreurAppareil("discussion introuvable", "introuvable")
@@ -224,7 +218,7 @@ class Execution:
 
         async def travail(ctx):
             reglages = d["reglages"] or {}
-            dem = await self.demarrer(ctx, d["appareil"], d["modele"], reglages, base_url)
+            dem = await self.demarrer(ctx, d["appareil"], d["modele"], reglages)
             if dem.get("reglages") and dem["reglages"] != reglages:
                 self.stockage.modifier_discussion(discussion_id, reglages={**reglages, **dem["reglages"]})
             historique = self.stockage.discussion(discussion_id)["messages"]
