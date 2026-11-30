@@ -9,6 +9,16 @@ import re
 from .stock import VERSION_LLAMA
 
 GLIBC_MIN = (2, 35)            # versions Linux toutes prêtes de llama.cpp (Ubuntu 22.04)
+
+# Jetson Nano / TX1 / TX2 (JetPack 4, CUDA 10.2) : les versions officielles demandent un CUDA
+# récent. kreier a compilé llama.cpp b5050 (avril 2025) avec nvcc 10.2 et gcc 8.5 pour ces
+# cartes (licence MIT) : https://github.com/kreier/llama.cpp-jetson . On épingle un commit précis
+# de son dépôt de binaires pour que le moteur ne change pas sans qu'on le sache.
+JETSON_CUDA10 = "jetson-cuda10-b5050"
+JETSON_CUDA10_SOURCE = "https://raw.githubusercontent.com/kreier/llama.cpp-jetson.nano/9caada5205f104c2b507b0b85c135f7f4fdf8e55/bin"
+JETSON_CUDA10_FICHIERS = ("llama-server", "libllama.so", "libggml.so", "libggml-base.so", "libggml-cpu.so",
+                          "libggml-cuda.so")
+GLIBC_JETSON_CUDA10 = (2, 27)  # compilé sur Ubuntu 18.04 (JetPack 4.6)
 CUDA_MIN = {"x64": (12, 8), "arm64": (13, 5)}
 
 
@@ -23,6 +33,8 @@ def _texte(v):
 
 def archives(variante):
     """Archives à envoyer pour une version toute prête (CUDA : moteur + bibliothèques CUDA)."""
+    if variante == JETSON_CUDA10:
+        return [f"{JETSON_CUDA10}.tar.gz"]   # assemblée sur le PC (voir stock.preparer_archive)
     noms = [f"llama-{VERSION_LLAMA}-bin-{variante}.tar.gz"]
     if "-cuda-" in variante:
         noms.append(f"cudart-llama-{VERSION_LLAMA}-bin-{variante}.tar.gz")
@@ -38,9 +50,9 @@ def options(materiel):
     raspberry = bool(materiel.get("raspberry"))
     r = []
 
-    def ajouter(variante, acceleration, titre, possible, raison, detail=None):
+    def ajouter(variante, acceleration, titre, possible, raison, detail=None, compat=None):
         r.append({"variante": variante, "acceleration": acceleration, "titre": titre, "possible": possible,
-                  "raison": raison, "detail": detail, "recommande": False,
+                  "raison": raison, "detail": detail, "recommande": False, "compat": compat,
                   "archives": archives(variante) if variante != "systeme" else []})
 
     if os_ == "darwin":
@@ -53,6 +65,14 @@ def options(materiel):
         glibc_ok = glibc is not None and glibc >= GLIBC_MIN
         trop_vieux = (f"système trop ancien : glibc {_texte(glibc) if glibc else 'inconnue'}, "
                       f"il faut {_texte(GLIBC_MIN)} ou plus (Ubuntu 22.04, Raspberry Pi OS 12, JetPack 6)")
+        # Jetson à CUDA 10 (Nano, TX1, TX2) : la version compilée exprès pour elles
+        if materiel.get("jetson") and a == "arm64" and cuda and cuda[0] == 10:
+            ok = glibc is not None and glibc >= GLIBC_JETSON_CUDA10
+            ajouter(JETSON_CUDA10, "cuda", "llama.cpp CUDA pour Jetson (CUDA 10.2)", ok,
+                    f"compilé pour CUDA {_texte(cuda)} et le GPU de la Jetson (llama.cpp b5050, par kreier)"
+                    if ok else f"système trop ancien : glibc {_texte(glibc) if glibc else 'inconnue'}",
+                    "version d'avril 2025 ; selon son auteur, le premier chargement d'un modèle prend plusieurs "
+                    "minutes, les suivants quelques secondes", compat="b5050")
         # GPU NVIDIA (CUDA)
         if cuda or materiel.get("jetson"):
             minimum = CUDA_MIN[a]
@@ -114,6 +134,9 @@ DIAGNOSTICS = [
     (r"libgomp\.so", "il manque la bibliothèque OpenMP (libgomp), utilisée par llama.cpp",
      "sudo apt install libgomp1"),
     (r"libvulkan\.so", "il manque la bibliothèque Vulkan", "sudo apt install libvulkan1 mesa-vulkan-drivers"),
+    (r"libcurl\.so", "il manque la bibliothèque curl", "sudo apt install libcurl4"),
+    (r"libcudart\.so|libcublas", "bibliothèques CUDA introuvables : JetPack (CUDA) n'est pas installé en entier",
+     "sudo apt install nvidia-jetpack"),
     (r"libcuda\.so|CUDA driver version is insufficient", "pilote NVIDIA absent ou trop ancien pour cette version de CUDA",
      None),
     (r"libstdc\+\+\.so\.6: version `GLIBCXX", "bibliothèque C++ du système trop ancienne", None),

@@ -222,11 +222,34 @@ class Stock:
         return self.moteurs_dir / Path(nom).name
 
     async def preparer_archive(self, ctx, nom):
-        """Télécharge une fois, sur le PC, une archive officielle de llama.cpp."""
+        """Télécharge une fois, sur le PC, une archive officielle de llama.cpp (ou l'assemble)."""
+        from . import moteurs as MO
         cible = self.archive_moteur(nom)
-        if not cible.exists():
+        if cible.exists():
+            return cible
+        if nom == f"{MO.JETSON_CUDA10}.tar.gz":
+            await self._assembler_jetson_cuda10(ctx, cible)
+        else:
             await self._telecharger_fichier(f"{URL_LLAMA}/{cible.name}", cible, ctx, 0, 0)
         return cible
+
+    async def _assembler_jetson_cuda10(self, ctx, cible):
+        """Les fichiers du llama.cpp pour Jetson à CUDA 10, réunis en une archive comme les officielles."""
+        import tarfile
+        from . import moteurs as MO
+        dossier = self.moteurs_dir / f"{MO.JETSON_CUDA10}.fichiers"
+        for nom in MO.JETSON_CUDA10_FICHIERS:
+            if not (dossier / nom).exists():
+                await self._telecharger_fichier(f"{MO.JETSON_CUDA10_SOURCE}/{nom}", dossier / nom, ctx, 0, 0)
+        provisoire = cible.with_suffix(".partiel")
+        with tarfile.open(provisoire, "w:gz") as tar:
+            for nom in MO.JETSON_CUDA10_FICHIERS:
+                info = tar.gettarinfo(str(dossier / nom), arcname=f"{MO.JETSON_CUDA10}/{nom}")
+                info.mode = 0o755 if nom == "llama-server" else 0o644
+                with open(dossier / nom, "rb") as f:
+                    tar.addfile(info, f)
+        provisoire.rename(cible)
+        shutil.rmtree(dossier, ignore_errors=True)
 
     async def fermer(self):
         await self._http.aclose()

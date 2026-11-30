@@ -8,14 +8,26 @@ PI5 = {"os": "linux", "architecture": "arm64", "glibc": "2.36", "raspberry": Tru
 PC_NVIDIA = {"os": "linux", "architecture": "amd64", "glibc": "2.39", "gpu": {"nom": "RTX 4060", "cuda": "12.9"}}
 
 
-def test_jetson_nano_rien_de_tout_pret():
+def test_jetson_nano_gpu_avec_cuda_10():
     o = {x["variante"]: x for x in MO.options(NANO)}
+    # les versions officielles ne démarrent pas, et on dit pourquoi
     assert not o["ubuntu-arm64"]["possible"] and "glibc 2.27" in o["ubuntu-arm64"]["raison"]
     assert not o["ubuntu-cuda-13.5-arm64"]["possible"] and "CUDA 10.2" in o["ubuntu-cuda-13.5-arm64"]["raison"]
-    assert MO.conseil(NANO, list(o.values()))   # explique quoi faire
-    # llama.cpp compilé sur la Nano : il est proposé et recommandé
-    o2 = MO.options({**NANO, "moteur_systeme": "/home/jetson/llama.cpp/build/bin/llama-server"})
-    assert [x["variante"] for x in o2 if x["recommande"]] == ["systeme"]
+    # la version compilée pour CUDA 10.2 est proposée et recommandée : le GPU sert
+    j = o[MO.JETSON_CUDA10]
+    assert j["possible"] and j["recommande"] and j["acceleration"] == "cuda" and j["compat"] == "b5050"
+    assert MO.archives(MO.JETSON_CUDA10) == [f"{MO.JETSON_CUDA10}.tar.gz"]
+    # même sous Ubuntu 20.04 (glibc 2.31, comme la Jetson du stage)
+    assert {x["variante"]: x for x in MO.options({**NANO, "glibc": "2.31"})}[MO.JETSON_CUDA10]["recommande"]
+
+
+def test_arguments_ancienne_version():
+    from edgeslab.optimisation import arguments_llama
+    r = {"contexte": 4096, "type_k": "f16", "type_v": "f16", "micro_lot": 512, "threads": 4, "couches_gpu": 99, "flash": False}
+    assert "-fa" not in arguments_llama(r, "m.gguf", compat="b5050")
+    assert arguments_llama({**r, "flash": True}, "m.gguf", compat="b5050").count("on") == 0
+    a = arguments_llama(r, "m.gguf")
+    assert a[a.index("-fa") + 1] == "auto"
 
 
 def test_raspberry_pi_5_processeur_recommande():

@@ -165,10 +165,15 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
             "rendement": rendement, "contexte_souhaite": souhaite}
 
 
-def arguments_llama(p, chemin_modele, port=8080):
-    """Réglages -> ligne de commande de llama-server (affichée telle quelle dans l'interface)."""
+def arguments_llama(p, chemin_modele, port=8080, compat=None):
+    """Réglages -> ligne de commande de llama-server (affichée telle quelle dans l'interface).
+    compat="b5050" : llama.cpp d'avril 2025 (Jetson à CUDA 10), où -fa est un simple interrupteur."""
     args = ["-m", chemin_modele, "--host", "127.0.0.1", "--port", str(port), "-c", str(p["contexte"]),
             "-ctk", p["type_k"], "-ctv", p["type_v"], "-ub", str(p["micro_lot"]), "-b", str(max(p["micro_lot"], 512)),
-            "-t", str(p["threads"]), "-ngl", str(p["couches_gpu"]), "-fa", "on" if p["flash"] else "auto",
-            "--metrics", "--no-webui", "-np", "1"]
+            "-t", str(p["threads"]), "-ngl", str(p["couches_gpu"])]
+    if compat == "b5050":
+        args += ["-fa"] if p["flash"] else []
+    else:
+        args += ["-fa", "on" if p["flash"] else "auto"]
+    args += ["--metrics", "--no-webui", "-np", "1"]
     return args

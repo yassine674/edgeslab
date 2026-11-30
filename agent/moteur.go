@@ -125,7 +125,7 @@ func verifierMoteur(binaire string) (bool, string, string) {
 		ctx, annuler := context.WithTimeout(context.Background(), 30*time.Second)
 		defer annuler()
 		cmd := exec.CommandContext(ctx, binaire, arg)
-		cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Dir(binaire)+":"+os.Getenv("LD_LIBRARY_PATH"))
+		cmd.Env = append(os.Environ(), envMoteur(binaire))
 		cmd.Dir = filepath.Dir(binaire)
 		sortie, err := cmd.CombinedOutput()
 		texte := strings.TrimSpace(string(sortie))
@@ -207,7 +207,7 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 
 	avant := meminfo()["MemAvailable"]
 	cmd := exec.Command(binaire, args...)
-	cmd.Env = append(os.Environ(), "LD_LIBRARY_PATH="+filepath.Dir(binaire)+":"+os.Getenv("LD_LIBRARY_PATH"))
+	cmd.Env = append(os.Environ(), envMoteur(binaire))
 	cmd.Dir = filepath.Dir(binaire)
 	sortie, _ := cmd.StdoutPipe()
 	cmd.Stderr = cmd.Stdout
@@ -360,4 +360,19 @@ func aDuContenu(d map[string]any) bool {
 		}
 	}
 	return false
+}
+
+// bibliothèques du moteur : son propre dossier, puis celles de CUDA livrées avec le système
+// (Jetson : /usr/local/cuda/lib64), sans rien installer ni modifier dans le système
+func envMoteur(binaire string) string {
+	chemins := []string{filepath.Dir(binaire)}
+	for _, d := range []string{"/usr/local/cuda/lib64", "/usr/local/cuda/targets/aarch64-linux/lib"} {
+		if _, err := os.Stat(d); err == nil {
+			chemins = append(chemins, d)
+		}
+	}
+	if v := os.Getenv("LD_LIBRARY_PATH"); v != "" {
+		chemins = append(chemins, v)
+	}
+	return "LD_LIBRARY_PATH=" + strings.Join(chemins, ":")
 }

@@ -92,7 +92,10 @@ appareil**, puis, dans l'ordre :
    processeur et ses instructions, la RAM, le système (glibc), le GPU (CUDA, Vulkan) et un
    llama.cpp déjà présent. EdgesLab liste les moteurs possibles (processeur, Vulkan, CUDA, Metal,
    ou le llama.cpp de l'appareil), dit pourquoi un moteur est impossible (glibc trop ancienne,
-   CUDA trop ancien...) et recommande le plus rapide. Le choix reste modifiable.
+   CUDA trop ancien...) et recommande le plus rapide. Le choix reste modifiable. Pour les Jetson à
+   CUDA 10.2 (Nano, TX1, TX2 sous JetPack 4), EdgesLab propose une version de llama.cpp compilée
+   exprès pour leur GPU (b5050, par [kreier](https://github.com/kreier/llama.cpp-jetson), licence MIT),
+   installée dans le dossier d'EdgesLab sans rien toucher au système.
 4. **Installation** : clé du PC déposée (bridée), service de l'agent, connexion vérifiée avec la
    seule clé, puis le moteur est envoyé et **essayé sur l'appareil** (`llama-server --version` et
    `--list-devices`). S'il ne démarre pas, EdgesLab explique pourquoi en clair et donne la

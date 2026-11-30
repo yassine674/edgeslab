@@ -131,7 +131,8 @@ class Execution:
             await ctx.evenement({"type": "etape", "etape": "envoi"})
             await self.envoyer(ctx, appareil_id, modele_id)
         r = self.reglages_complets(appareil_id, modele, reglages)
-        args = O.arguments_llama(r, "{MODELES}/" + chemin_sur_appareil(modele))
+        compat = ((self.c.etat(appareil_id) or {}).get("moteur_choisi") or {}).get("compat")
+        args = O.arguments_llama(r, "{MODELES}/" + chemin_sur_appareil(modele), compat=compat)
         if p := chemin_projecteur(modele):
             args += ["--mmproj", "{MODELES}/" + p]
         lien = self.c.liens.get(appareil_id)
@@ -153,7 +154,7 @@ class Execution:
         self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
         try:
             rep = await self.c.appeler(appareil_id, "moteur.demarrer", {
-                "modele": modele_id, "args": args, "variante": choix["variante"]}, delai=600)
+                "modele": modele_id, "args": args, "variante": choix["variante"]}, delai=1000)
         finally:
             self.c.definir_activite(appareil_id)
         # mémoire estimée contre mesurée : la base de la calibration

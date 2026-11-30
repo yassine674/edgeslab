@@ -416,7 +416,7 @@ func DetecterMateriel(c *Config) Materiel {
 		RamTotale: mi["MemTotal"], RamDisponible: mi["MemAvailable"], SwapTotal: mi["SwapTotal"],
 		Systeme: systeme(), Noyau: lireFichier("/proc/sys/kernel/osrelease"), Glibc: glibc(),
 		Processeur: processeur(), Hote: hote, Moteurs: moteursInstalles(c.Dossier),
-		Disque: espaceDisque(c.Dossier),
+		Disque: espaceDisque(dossierExistant(c.Dossier)),
 	}
 	m.Modele = lireFichier("/proc/device-tree/model")
 	if m.Modele == "" {
@@ -433,4 +433,15 @@ func DetecterMateriel(c *Config) Materiel {
 	m.MoteurSysteme = moteurSysteme(c.Dossier)
 	m.Instructions = instructions()
 	return m
+}
+
+// le dossier de l'agent n'existe pas encore à la première détection : on mesure le disque
+// qui le contiendra (le premier dossier parent existant)
+func dossierExistant(p string) string {
+	for d := p; d != "/" && d != "."; d = filepath.Dir(d) {
+		if _, err := os.Stat(d); err == nil {
+			return d
+		}
+	}
+	return "/"
 }

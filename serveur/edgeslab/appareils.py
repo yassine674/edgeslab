@@ -427,7 +427,7 @@ class Concentrateur:
             await ctx.evenement({"type": "etape", "etape": "essai", "detail": "llama-server --version sur l'appareil"})
             r = await commande_json(conn, f"moteur-valider {variante}", delai=90)
         acceleration = option.get("acceleration") or MO.acceleration_lue(r.get("peripheriques"))
-        return {"variante": variante, "acceleration": acceleration, "titre": option.get("titre"),
+        return {"variante": variante, "acceleration": acceleration, "titre": option.get("titre"), "compat": option.get("compat"),
                 "ok": bool(r.get("ok")), "sortie": r.get("sortie"), "peripheriques": r.get("peripheriques"),
                 "diagnostic": None if r.get("ok") else MO.diagnostic(r.get("sortie")), "t": time.time()}
 
