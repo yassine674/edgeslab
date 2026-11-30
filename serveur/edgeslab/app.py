@@ -513,6 +513,17 @@ async def api_test(corps: dict):
     return {"tache": id_}
 
 
+@app.get("/api/rapport.pdf")
+async def api_rapport(appareil: str | None = None):
+    """Rapport PDF des tests (tous les appareils, ou un seul)."""
+    from fastapi.responses import Response
+    from .rapport import produire
+    tests = [t for t in etat.stockage.taches(type_="test", limite=500) if t["etat"] == "termine"]
+    pdf = await asyncio.to_thread(produire, tests, etat.stockage.observations(limite=500), etat.concentrateur.etats(), appareil)
+    nom = f"edgeslab-rapport-{__import__('time').strftime('%Y-%m-%d')}.pdf"
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="{nom}"'})
+
+
 @app.get("/api/tableau")
 async def api_tableau():
     tests = [t for t in etat.stockage.taches(type_="test", limite=300) if t["etat"] == "termine"]

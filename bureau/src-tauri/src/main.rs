@@ -16,7 +16,8 @@ use std::process::Command;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager, WebviewWindow, WindowEvent};
+use tauri::webview::DownloadEvent;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult};
 
 // adresse de l'interface (réservée au PC) ; EDGESLAB_URL pour une autre instance (essais)
@@ -155,6 +156,25 @@ fn demarrer(app: AppHandle) {
 
 struct Projet(PathBuf);
 
+fn dossier_telechargements() -> PathBuf {
+    if let Ok(s) = Command::new("xdg-user-dir").arg("DOWNLOAD").output() {
+        let p = PathBuf::from(String::from_utf8_lossy(&s.stdout).trim());
+        if p.is_dir() {
+            return p;
+        }
+    }
+    let home = dirs_home();
+    [home.join("Téléchargements"), home.join("Downloads")].into_iter().find(|p| p.is_dir()).unwrap_or(home)
+}
+
+fn horodatage() -> String {
+    Command::new("date")
+        .arg("+%Y-%m-%d-%H%M")
+        .output()
+        .map(|s| String::from_utf8_lossy(&s.stdout).trim().to_string())
+        .unwrap_or_default()
+}
+
 fn arreter_et_quitter(app: &AppHandle) {
     if let Some(f) = app.get_webview_window("principale") {
         let _ = f.hide();
@@ -200,6 +220,36 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            // fenêtre créée ici (et non dans tauri.conf.json) pour gérer les téléchargements :
+            // le rapport PDF est rangé dans Téléchargements, puis ouvert
+            WebviewWindowBuilder::new(app, "principale", WebviewUrl::App("index.html".into()))
+                .title("EdgesLab")
+                .inner_size(1380.0, 880.0)
+                .min_inner_size(900.0, 600.0)
+                .center()
+                .on_download(|_, evenement| {
+                    match evenement {
+                        DownloadEvent::Requested { url, destination } => {
+                            let nom = url
+                                .path_segments()
+                                .and_then(|mut s| s.next_back().map(String::from))
+                                .filter(|n| !n.is_empty())
+                                .unwrap_or_else(|| "edgeslab".into());
+                            let nom = if nom == "rapport.pdf" {
+                                format!("edgeslab-rapport-{}.pdf", horodatage())
+                            } else {
+                                nom
+                            };
+                            *destination = dossier_telechargements().join(nom);
+                        }
+                        DownloadEvent::Finished { path: Some(p), success: true, .. } => {
+                            let _ = Command::new("xdg-open").arg(p).spawn();
+                        }
+                        _ => {}
+                    }
+                    true
+                })
+                .build()?;
             let h = app.handle().clone();
             thread::spawn(move || demarrer(h));
             Ok(())

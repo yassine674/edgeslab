@@ -1,4 +1,4 @@
-import { ChartSpline, FlaskConical } from "lucide-react";
+import { ChartSpline, FileDown, FlaskConical } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useEtat } from "../api";
 import { Barre, Squelette } from "../components/commun";
@@ -21,7 +21,14 @@ export function Tableau() {
   const nomA = (id: string) => appareils[id]?.nom ?? id;
   return (
     <>
-      <Barre titre={t("Tableau de bord")} />
+      <Barre
+        titre={t("Tableau de bord")}
+        actions={
+          <a className="btn" href="/api/rapport.pdf" download>
+            <FileDown size={15} /> {langueActuelle() === "fr" ? "Rapport PDF" : "PDF report"}
+          </a>
+        }
+      />
       <div className="page">
         <div className="contenu large">
           <div className="onglets" role="tablist">

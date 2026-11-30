@@ -2,7 +2,7 @@
 
 Fichier de suivi du projet : ce qui est fait, ce qui est promis, ce qu'on ne fait pas, et les
 remarques. À relire au début de chaque session de travail et à mettre à jour à chaque étape.
-Dernière mise à jour : 2026-11-30.
+Dernière mise à jour : 2026-12-01. **Version 1.0.0 : version initiale close côté code.**
 
 ## Version 1 : fait
 
@@ -25,8 +25,9 @@ Dernière mise à jour : 2026-11-30.
 - [x] Style plus sobre, moins collé à Windows 11 : barre latérale sans couleurs, bouton
       principal encre (blanc / noir), réglages regroupés dans une carte, logos neutres.
 - [ ] Vérifier sur la vraie Jetson : fond d'écran lu (gsettings) et partage d'écran dans le cadre.
-- [ ] Mettre à jour DESIGN.md et PRODUCT.md après cette passe de style.
-- [ ] Mettre à jour la présentation (captures du nouveau design, fonds d'écran, partage).
+- [x] DESIGN.md et PRODUCT.md à jour (style sobre, application de bureau, rapport PDF).
+- [x] Présentation à jour (version 19 : interface, fenêtre d'ajout, application de bureau,
+      serveur sans root). À refaire avec des captures d'appareils réels une fois branchés.
 - [ ] Essai réel sur la Jetson Nano : ajout, moteur CUDA 10.2 (b5050), discussion, mesures.
 - [ ] Essai réel sur la Raspberry Pi installée par le tuteur (commande GitHub, puis ajout).
 - [ ] Répétition complète de la démonstration sur le réseau du jour de la présentation.
@@ -36,7 +37,8 @@ Dernière mise à jour : 2026-11-30.
 - [x] Conteneur Docker sans droits : utilisateur non root (uid 1000), `cap_drop: ALL`,
       `no-new-privileges`, système de fichiers en lecture seule sauf `donnees/` (fait le
       2026-11-30, vérifié : aucune capacité, écriture refusée hors de `donnees/`).
-- [ ] Vérifier la liaison SSH depuis le conteneur durci avec un vrai appareil.
+- [x] Liaison SSH depuis le conteneur durci : vérifiée avec un appareil simulé (ajout, moteur,
+      modèle envoyé, discussion, test rapide). Reste à refaire avec un vrai appareil.
 - [x] Ne plus démarrer EdgesLab automatiquement avec le PC (`restart: "no"`), le lancer
       depuis l'application de bureau.
 - [x] Application de bureau (Tauri, `bureau/`) : démarre le serveur à l'ouverture, l'arrête à
@@ -44,9 +46,29 @@ Dernière mise à jour : 2026-11-30.
       même » ou « Attendre la fin ». Paquet .deb construit dans Docker, et joint à chaque
       release GitHub. Essayé dans un écran virtuel (Xvfb) : démarrage, interface, arrêt, dialogue.
 - [ ] Essayer l'application installée sur le bureau GNOME de Yassine (icône, fenêtre, dialogue).
-- [ ] Rapport PDF des tests (prévu « plus tard » dès le début).
+- [x] Rapport PDF des tests (bouton du tableau de bord ; l'application de bureau le range dans
+      Téléchargements et l'ouvre). Vérifié avec de vraies mesures sur un appareil simulé.
 
-## Version 2 (idées validées comme « plus tard »)
+## Version 1 : ce qui reste demande les vrais appareils (avec Yassine)
+
+Les cases encore ouvertes plus haut (Jetson, Raspberry Pi, bureau GNOME, répétition) ne se
+font qu'avec le matériel branché. Elles ne bloquent pas le démarrage de la version 2.
+
+## Version 2 : version professionnelle (à prioriser avec le tuteur)
+
+Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
+1. **Recaler l'estimation sur les mesures** : écart constaté le 2026-12-01 sur un appareil simulé
+   (≈ 872 Mo estimés, 362 Mo mesurés, -58 %), surtout le tampon de calcul ; s'appuyer sur les
+   mesures des vrais appareils.
+2. **Diagnostic précis** (mémoire pleine puis swap, bridage thermique, moteur trop lent...).
+3. **Assistant de choix de modèle** selon le besoin et le matériel.
+4. **Répartir un gros modèle sur plusieurs appareils** (llama.cpp RPC).
+5. **Parole et images** (whisper.cpp, stable-diffusion.cpp).
+6. **Appareils hors du réseau local** (Headscale).
+7. Industrialisation : application de bureau pour Windows et Mac, tests automatiques dans la
+   publication GitHub.
+
+## Version 2 : idées de départ (validées comme « plus tard »)
 
 - Répartir un gros modèle sur plusieurs appareils (llama.cpp RPC).
 - Assistant de choix de modèle selon le besoin et le matériel.

@@ -23,7 +23,7 @@ RUN for c in linux/arm64 linux/amd64 linux/arm darwin/arm64; do \
 # 3. serveur
 FROM python:3.14-slim
 ARG LLAMA=b12852
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 \
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 RUN mkdir -p /opt/llama && curl -fsSL \
       "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA}/llama-${LLAMA}-bin-ubuntu-x64.tar.gz" \

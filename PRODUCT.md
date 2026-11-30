@@ -19,14 +19,15 @@ EdgesLab finds, optimizes, runs and measures local LLMs on edge devices. The PC 
 Optimization grounded in the device itself: the agent detects the hardware (physical cores, GPU and CUDA/Vulkan, glibc, RAM available now), the PC estimates memory with the author's own formulas (llm_modelfit) plus what llama.cpp really reserves, proposes settings per objective (fastest, least memory, least energy, balanced), and then measures to confirm. Heavy work (quantizing new versions, measuring quality by perplexity) runs on the PC, never on the edges.
 
 ## Operating Context
-- PC (Linux laptop, 14 GB RAM) runs Docker; opened in a browser on the PC.
+- PC (Linux laptop, 14 GB RAM) runs Docker; EdgesLab is opened through its desktop app (or a browser on the PC).
 - Edges: Raspberry Pi 3 (905 MB RAM, Debian 13, has a desktop), Jetson Nano (3.9 GB, L4T R32, CUDA 10.2, behind the Pi on Ethernet). Devices are lent by the tutor, who allows changing their configuration; the author's PC is personal: never open anything on it.
 - Connection V1: the PC calls each edge over SSH (port 22 already there); no port opened on the PC. Same LAN, or behind another device (SSH through the gateway). No Tailscale/Headscale in V1.
 - Model source: Hugging Face GGUF; the PC downloads once and sends to devices.
 
 ## Capabilities and Constraints
 - Screens: Home (edge states: working, done, idle, offline; resume last chat), Models (curated "recommended for edges", categories text / image understanding / embeddings, HF search, detailed model page with long description and per-device compatibility per quantized version), Devices (list, device sheet, live health, history, on-demand screen sharing, add device in a stepped dialog (address, SSH fingerprint, hardware detection, inference engine choice tried on the device)), Run (automatic settings proposal per objective, editable with instant recalculation, then chat with live metrics), Tests (quick, general, 7 targeted: long context, memory limit, heat/throttling, GPU layers, startup, energy, quantization; background tasks always reattachable from the device), Dashboard (simple + Advanced).
-- No user accounts (tutor: not needed now). No PDF report in V1.
+- No user accounts (tutor: not needed now). PDF report of the tests (dashboard button).
+- Desktop app (Tauri, `bureau/`): starts the server when opened, stops it when closed; asks what to do if a task is still running. The server container runs without root, read-only, with no capabilities.
 - French and English switch; light and dark switch, like known apps.
 - The PC is not shown as an execution device (local AI on edges only).
 - Undecided / later (V2): load balancing a model across edges (llama.cpp RPC), smart model-search assistant, precise fault diagnosis, speech (whisper.cpp) and image generation (stable-diffusion.cpp), PDF report, remote devices via Headscale.

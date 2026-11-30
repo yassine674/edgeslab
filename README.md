@@ -160,7 +160,7 @@ d'Internet, et seulement pour chercher et télécharger de nouveaux modèles ou 
 (`.github/workflows/agent.yml`) :
 
 ```bash
-git tag v0.2.4 && git push origin v0.2.4
+git tag v1.0.0 && git push origin v1.0.0
 ```
 
 ## Développement
