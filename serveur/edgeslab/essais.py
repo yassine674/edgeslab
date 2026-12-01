@@ -151,7 +151,9 @@ class Essais:
             reg = self.x.reglages_complets(a, modele, reg)
             reg["contexte"] = c
             est = E.estimer(modele["architecture"], modele["taille_octets"], c, reg["type_k"], reg["type_v"],
-                            reg["micro_lot"], reg["flash"], etat["acceleration"])
+                            reg["micro_lot"], reg["flash"], etat["acceleration"],
+                            (modele.get("projecteur") or {}).get("taille_octets", 0), etat.get("compat"),
+                            etat.get("surcout_moteur"))
             if est["total"] > b["utilisable"] * 1.15:
                 essais.append({"contexte": c, "resultat": "evite", "estime_octets": est["total"]})
                 break

@@ -1,0 +1,78 @@
+# l'estimation contre les tampons réellement réservés par llama.cpp (21 chargements mesurés,
+# voir donnees/calibrage_b12852.json) : chaque tampon doit tomber à moins de 5 % près.
+import json
+from pathlib import Path
+
+import pytest
+
+from edgeslab import estimation as E
+
+CALIBRAGE = json.loads((Path(__file__).parent / "donnees" / "calibrage_b12852.json").read_text())
+MIO = 1024 ** 2
+
+
+def _cas():
+    for m in CALIBRAGE["mesures"]:
+        yield pytest.param(m, id=f"{m['modele']}-c{m['ctx']}-ub{m['ub']}-fa{m['fa']}-{m['kv']}")
+
+
+@pytest.mark.parametrize("m", list(_cas()))
+def test_tampons_comme_llama_cpp(m):
+    a = CALIBRAGE["architectures"][m["modele"]]
+    flash = m["fa"] == "on"
+    assert E.cache_kv(a, m["ctx"], m["kv"], m["kv"], m["ub"]) / MIO == pytest.approx(m["KV"], rel=0.01)
+    assert E.tampon_calcul(a, m["ctx"], m["ub"], flash) / MIO == pytest.approx(m["compute"], rel=0.05)
+    assert E.tampon_sortie(a) / MIO == pytest.approx(m["output"], abs=0.01)
+
+
+def test_flash_auto_active_sauf_jetson_b5050():
+    assert E.flash_effective(False) is True
+    assert E.flash_effective(False, compat="b5050") is False
+    assert E.flash_effective(True, compat="b5050") is True
+
+
+def test_surcout_mesure_remplace_la_constante():
+    a = CALIBRAGE["architectures"]["SmolLM2-135M-Instruct Q8_0"]
+    sans = E.estimer(a, 136 * MIO, 2048)
+    avec = E.estimer(a, 136 * MIO, 2048, surcout=30 * MIO)
+    assert sans["moteur"] == E.SURCOUT_MOTEUR["cpu"] and not sans["moteur_mesure"]
+    assert avec["moteur"] == 30 * MIO and avec["moteur_mesure"]
+    assert avec["total"] == sum(avec[k] for k in ("poids", "cache_kv", "calcul", "sortie", "moteur"))
+
+
+def test_ancien_modele_sans_largeur_ffn():
+    a = dict(CALIBRAGE["architectures"]["Qwen2.5-0.5B-Instruct Q4_K_M"], ffn=None)
+    assert E.tampon_calcul(a, 4096) > 0
+
+
+def test_detail_observation_surcout():
+    from edgeslab.execution import detail_observation
+    est = E.estimer(CALIBRAGE["architectures"]["SmolLM2-135M-Instruct Q8_0"], 136 * MIO, 2048)
+    rapporte = {"poids": 136 * MIO, "cache_kv": 45 * MIO, "calcul": 17 * MIO, "sortie": MIO // 5}
+    d = detail_observation(est, rapporte, 225 * MIO, "cpu")
+    assert d["rapporte"] == rapporte and d["acceleration"] == "cpu"
+    assert d["surcout_mesure"] == 225 * MIO - sum(rapporte.values())
+    # pages réservées mais pas encore touchées : mesure < tampons -> pas de surcoût inventé
+    assert "surcout_mesure" not in detail_observation(est, rapporte, 150 * MIO, "cpu")
+    assert "rapporte" not in detail_observation(est, None, 225 * MIO, "cpu")
+
+
+def test_surcout_moteur_mediane(tmp_path):
+    from edgeslab.stockage import Stockage
+    s = Stockage(tmp_path / "e.db")
+    for v in (30, 50, 40, 900):
+        s.ajouter_observation(appareil="a", modele="m", reglages={}, estime_octets=1, mesure_octets=1,
+                              detail={"acceleration": "cpu", "surcout_mesure": v * MIO})
+    s.ajouter_observation(appareil="a", modele="m", reglages={}, estime_octets=1, mesure_octets=1,
+                          detail={"acceleration": "cuda", "surcout_mesure": 400 * MIO})
+    assert s.surcout_moteur("a", "cpu") == 50 * MIO
+    assert s.surcout_moteur("a", "cuda") == 400 * MIO
+    assert s.surcout_moteur("b", "cpu") is None
+
+
+def test_arguments_journal_detaille():
+    from edgeslab.optimisation import arguments_llama
+    p = {"contexte": 2048, "type_k": "f16", "type_v": "f16", "micro_lot": 512, "threads": 4, "couches_gpu": 0, "flash": False}
+    assert arguments_llama(p, "m.gguf")[-2:] == ["-lv", "4"]
+    assert "-lv" not in arguments_llama(p, "m.gguf", compat="b5050")
+    assert "-lv" not in arguments_llama(p, "m.gguf", journal_detaille=False)

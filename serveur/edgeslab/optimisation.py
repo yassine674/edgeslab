@@ -67,7 +67,8 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
             flash = kv != "f16" or accel != "cpu"
             for ctx in contextes:
                 for ub in micro_lots:
-                    est = E.estimer(arch, v["taille_octets"], ctx, kv, kv, ub, flash, accel, v.get("projecteur_octets", 0))
+                    est = E.estimer(arch, v["taille_octets"], ctx, kv, kv, ub, flash, accel, v.get("projecteur_octets", 0),
+                                    appareil.get("compat"), appareil.get("surcout_moteur"))
                     essais.append({"version": v, "format": v["format"], "bits": bpp, "perte_ppl": perte,
                                    "source_perte": source_perte, "type_kv": kv, "contexte": ctx, "micro_lot": ub,
                                    "flash": flash, "estimation": est, "vitesse": vitesse,
@@ -165,9 +166,13 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
             "rendement": rendement, "contexte_souhaite": souhaite}
 
 
-def arguments_llama(p, chemin_modele, port=8080, compat=None):
+def arguments_llama(p, chemin_modele, port=8080, compat=None, journal_detaille=True):
     """Réglages -> ligne de commande de llama-server (affichée telle quelle dans l'interface).
-    compat="b5050" : llama.cpp d'avril 2025 (Jetson à CUDA 10), où -fa est un simple interrupteur."""
+    compat="b5050" : llama.cpp d'avril 2025 (Jetson à CUDA 10), où -fa est un simple interrupteur
+    (et qui écrit déjà la taille de ses tampons dans son journal).
+    journal_detaille : -lv 4, pour que llama.cpp récent écrive la taille de chaque tampon (poids,
+    cache KV, calcul, sortie), comparée ensuite à l'estimation. Pas pour un llama.cpp "systeme"
+    de version inconnue, qui pourrait ne pas connaître l'option."""
     args = ["-m", chemin_modele, "--host", "127.0.0.1", "--port", str(port), "-c", str(p["contexte"]),
             "-ctk", p["type_k"], "-ctv", p["type_v"], "-ub", str(p["micro_lot"]), "-b", str(max(p["micro_lot"], 512)),
             "-t", str(p["threads"]), "-ngl", str(p["couches_gpu"])]
@@ -176,4 +181,6 @@ def arguments_llama(p, chemin_modele, port=8080, compat=None):
     else:
         args += ["-fa", "on" if p["flash"] else "auto"]
     args += ["--metrics", "--no-webui", "-np", "1"]
+    if journal_detaille and compat != "b5050":
+        args += ["-lv", "4"]
     return args

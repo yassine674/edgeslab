@@ -18,6 +18,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -37,7 +38,38 @@ type Moteur struct {
 	Journal    []string
 	Chargement float64
 	Memoire    int64
+	Tampons    map[string]int64
 	Pid        int
+}
+
+// tailles des tampons écrites par llama.cpp au chargement, par exemple :
+//
+//	load_tensors:   CPU_Mapped model buffer size =   271.81 MiB
+//	llama_kv_cache:        CPU KV buffer size =    24.00 MiB
+//	llama_context:      CUDA0 compute buffer size =    28.94 MiB
+var ligneTampon = regexp.MustCompile(`(\S+)\s+(model|KV|compute|output) buffer size =\s+([\d.]+) MiB`)
+
+var nomTampon = map[string]string{"model": "poids", "KV": "cache_kv", "compute": "calcul", "output": "sortie"}
+
+// lireTampons additionne, par nature, les tampons rapportés par llama.cpp (toutes zones
+// confondues : processeur, carte graphique, mémoire épinglée). nil si le journal n'en dit rien.
+func lireTampons(journal []string) map[string]int64 {
+	mio := map[string]float64{}
+	for _, l := range journal {
+		if m := ligneTampon.FindStringSubmatch(l); m != nil {
+			if v, err := strconv.ParseFloat(m[3], 64); err == nil {
+				mio[nomTampon[m[2]]] += v
+			}
+		}
+	}
+	if len(mio) == 0 {
+		return nil
+	}
+	t := map[string]int64{}
+	for k, v := range mio {
+		t[k] = int64(v*1024*1024 + 0.5)
+	}
+	return t
 }
 
 func (m *Moteur) etatMessage() map[string]any {
@@ -48,7 +80,7 @@ func (m *Moteur) etatMessage() map[string]any {
 		j = j[len(j)-30:]
 	}
 	return map[string]any{"type": "moteur", "etat": m.Etat, "modele": m.Modele, "args": m.Args, "variante": m.Variante,
-		"detail": m.Detail, "journal": j, "chargement_s": m.Chargement, "memoire_octets": m.Memoire, "pid": m.Pid}
+		"detail": m.Detail, "journal": j, "chargement_s": m.Chargement, "memoire_octets": m.Memoire, "tampons": m.Tampons, "pid": m.Pid}
 }
 
 func trouverServeur(dossier string) string {
@@ -213,7 +245,7 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 	cmd.Stderr = cmd.Stdout
 	m := a.moteur
 	m.mu.Lock()
-	m.Etat, m.Modele, m.Args, m.Variante, m.Detail, m.Journal, m.Port = "demarrage", fmt.Sprint(p["modele"]), argsOrigine, variante, "chargement du modèle", nil, port
+	m.Etat, m.Modele, m.Args, m.Variante, m.Detail, m.Journal, m.Port, m.Tampons = "demarrage", fmt.Sprint(p["modele"]), argsOrigine, variante, "chargement du modèle", nil, port, nil
 	m.mu.Unlock()
 	debut := time.Now()
 	if err := cmd.Start(); err != nil {
@@ -281,7 +313,8 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 		memoire = r
 	}
 	m.mu.Lock()
-	m.Etat, m.Detail, m.Chargement, m.Memoire = "pret", "", chargement, memoire
+	tampons := lireTampons(m.Journal)
+	m.Etat, m.Detail, m.Chargement, m.Memoire, m.Tampons = "pret", "", chargement, memoire, tampons
 	m.mu.Unlock()
 	a.envoyer(m.etatMessage())
 	go func() {
@@ -294,7 +327,7 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 		m.mu.Unlock()
 		a.envoyer(m.etatMessage())
 	}()
-	return map[string]any{"chargement_s": chargement, "memoire_octets": memoire, "port": port}, nil
+	return map[string]any{"chargement_s": chargement, "memoire_octets": memoire, "tampons": tampons, "port": port}, nil
 }
 
 // relaie une requête de chat à llama-server et renvoie chaque morceau du flux au PC

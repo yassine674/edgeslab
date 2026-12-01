@@ -3,7 +3,11 @@ import { useId } from "react";
 import { t } from "../i18n";
 import { nombre, octets } from "../outils";
 
-export type Estimation = { poids: number; cache_kv: number; calcul: number; moteur: number; total: number };
+export type Estimation = { poids: number; cache_kv: number; calcul: number; sortie?: number; moteur: number; total: number };
+export type Tampons = { poids?: number; cache_kv?: number; calcul?: number; sortie?: number };
+
+// le tampon de sortie (logits d'un token) est petit : il est montré avec le calcul
+const calculTotal = (e: { calcul?: number; sortie?: number }) => (e.calcul ?? 0) + (e.sortie ?? 0);
 
 /* Barre mémoire : ce que le modèle prendra (poids, cache KV, calcul, moteur), posée sur la RAM
    réelle de l'appareil (déjà utilisé par le système, hachuré), avec le trait de la limite
@@ -39,7 +43,7 @@ export function BarreMemoire({
           <>
             <span className="s-poids" style={{ width: pct(e.poids) }} />
             <span className="s-kv" style={{ width: pct(e.cache_kv) }} />
-            <span className="s-calcul" style={{ width: pct(e.calcul) }} />
+            <span className="s-calcul" style={{ width: pct(calculTotal(e)) }} />
             <span className="s-moteur" style={{ width: pct(e.moteur) }} />
           </>
         )}
@@ -59,7 +63,7 @@ export function BarreMemoire({
               </span>
               <span>
                 <i style={{ background: "var(--m-calcul)" }} />
-                {t("Calcul")} <span className="num">{octets(e.calcul)}</span>
+                {t("Calcul")} <span className="num">{octets(calculTotal(e))}</span>
               </span>
               <span>
                 <i style={{ background: "var(--m-moteur)" }} />
@@ -81,6 +85,95 @@ export function BarreMemoire({
             RAM <span className="num">{octets(totale)}</span>
           </span>
         </div>
+      )}
+    </div>
+  );
+}
+
+/* Mémoire au chargement d'un modèle, trois sources sur la même échelle :
+   l'estimation d'EdgesLab (≈), les tampons que llama.cpp dit avoir réservés, et la mémoire
+   mesurée sur l'appareil. Le "reste" de la ligne llama.cpp (mesure moins tampons) est le
+   surcoût réel du moteur : processus, tokenizer, pilote GPU. */
+export function ComparaisonMemoire({ estime, rapporte, mesure }: { estime?: Partial<Estimation> | null; rapporte?: Tampons | null; mesure?: number | null }) {
+  const e = estime ?? null;
+  const totalE = e ? (e.poids ?? 0) + (e.cache_kv ?? 0) + calculTotal(e) + (e.moteur ?? 0) : 0;
+  const totalR = rapporte ? (rapporte.poids ?? 0) + (rapporte.cache_kv ?? 0) + calculTotal(rapporte) : 0;
+  const reste = rapporte && mesure ? Math.max(0, mesure - totalR) : 0;
+  const echelle = Math.max(1, totalE, totalR + reste, mesure ?? 0);
+  const pct = (x?: number) => `${(100 * Math.max(0, x ?? 0)) / echelle}%`;
+  const ecart = (a?: number | null, b?: number | null) =>
+    a && b ? `${b >= a ? "+" : "−"}${nombre(Math.abs((100 * (b - a)) / a), 0)} %` : "";
+  const segments = (x: Partial<Estimation>, moteur?: number, attenue = false) => (
+    <>
+      <span className="s-poids" style={{ width: pct(x.poids) }} />
+      <span className="s-kv" style={{ width: pct(x.cache_kv) }} />
+      <span className="s-calcul" style={{ width: pct(calculTotal(x)) }} />
+      <span className={attenue ? "s-moteur attenue" : "s-moteur"} style={{ width: pct(moteur) }} />
+    </>
+  );
+  const composants: [string, string, number | undefined, number | undefined][] = [
+    [t("Poids"), "var(--m-poids)", e?.poids, rapporte?.poids],
+    [t("Cache KV"), "var(--m-kv)", e?.cache_kv, rapporte?.cache_kv],
+    [t("Calcul"), "var(--m-calcul)", e ? calculTotal(e) : undefined, rapporte ? calculTotal(rapporte) : undefined],
+    [t("Moteur"), "var(--m-moteur)", e?.moteur, reste || undefined],
+  ];
+  return (
+    <div className="comparaison">
+      <div className="comparaison-lignes">
+        {e && (
+          <>
+            <span className="comparaison-nom">{t("Estimé")}</span>
+            <div className="memoire-barre" role="img" aria-label={`${t("Estimé")} ${octets(totalE)}`}>{segments(e, e.moteur)}</div>
+            <span className="comparaison-val num">≈ {octets(totalE)}</span>
+          </>
+        )}
+        {rapporte && (
+          <>
+            <span className="comparaison-nom">llama.cpp</span>
+            <div className="memoire-barre" role="img" aria-label={`llama.cpp ${octets(totalR)}`}>{segments(rapporte, reste, true)}</div>
+            <span className="comparaison-val num">{octets(totalR)}</span>
+          </>
+        )}
+        {mesure ? (
+          <>
+            <span className="comparaison-nom">{t("Mesuré")}</span>
+            <div className="memoire-barre" role="img" aria-label={`${t("Mesuré")} ${octets(mesure)}`}>
+              <span className="s-mesure" style={{ width: pct(mesure) }} />
+            </div>
+            <span className="comparaison-val num">
+              {octets(mesure)}
+              {e && <span className="comparaison-ecart"> {ecart(totalE, mesure)}</span>}
+            </span>
+          </>
+        ) : null}
+      </div>
+      <table className="comparaison-table">
+        <thead>
+          <tr>
+            <th />
+            <th className="d">{t("Estimé")}</th>
+            {rapporte && <th className="d">llama.cpp</th>}
+            {rapporte && <th className="d">{t("Écart")}</th>}
+          </tr>
+        </thead>
+        <tbody>
+          {composants.map(([nom, couleur, est, rap]) => (
+            <tr key={nom}>
+              <td>
+                <i style={{ background: couleur }} />
+                {nom}
+              </td>
+              <td className="num d">{est != null ? `≈ ${octets(est)}` : "–"}</td>
+              {rapporte && <td className="num d">{rap != null ? octets(rap) : "–"}</td>}
+              {rapporte && <td className="num d faible">{ecart(rap, est) || "–"}</td>}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {rapporte && (
+        <p className="petit tres-faible comparaison-note">
+          {t("Moteur, colonne llama.cpp : mémoire mesurée moins les tampons rapportés (processus, tokenizer, pilote GPU).")}
+        </p>
       )}
     </div>
   );

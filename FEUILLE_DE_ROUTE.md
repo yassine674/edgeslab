@@ -57,9 +57,17 @@ font qu'avec le matériel branché. Elles ne bloquent pas le démarrage de la ve
 ## Version 2 : version professionnelle (à prioriser avec le tuteur)
 
 Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
-1. **Recaler l'estimation sur les mesures** : écart constaté le 2026-12-01 sur un appareil simulé
-   (≈ 872 Mo estimés, 362 Mo mesurés, -58 %), surtout le tampon de calcul ; s'appuyer sur les
-   mesures des vrais appareils.
+1. **Recaler l'estimation sur les mesures** : fait le 2026-12-01 pour le processeur.
+   - Écart de départ (appareil simulé) : ≈ 872 Mo estimés, 362 Mo mesurés (-58 %), surtout le
+     tampon de calcul (logits de tout un micro-lot comptés à tort).
+   - Formules refaites sur 21 chargements réels (llama.cpp b12852, 3 modèles, contextes, micro-lots,
+     flash attention, cache f16/q8_0) : cache KV, sortie et calcul à moins de 3 % de ce que
+     llama.cpp réserve (données : `serveur/tests/donnees/calibrage_b12852.json`, test automatique).
+   - L'agent lit les tampons dans le journal de llama-server (`-lv 4`) ; chaque lancement garde
+     estimé / rapporté par llama.cpp / mesuré ; le surcoût du moteur est recalé par appareil
+     (médiane mesurée).
+   - Affichage : page de l'appareil (« Estimation contre mesure ») et rapport PDF.
+   - Reste : vérifier sur la Jetson (CUDA b5050, tampons CUDA0 et CUDA_Host) et sur la Pi.
 2. **Diagnostic précis** (mémoire pleine puis swap, bridage thermique, moteur trop lent...).
 3. **Assistant de choix de modèle** selon le besoin et le matériel.
 4. **Répartir un gros modèle sur plusieurs appareils** (llama.cpp RPC).

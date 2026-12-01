@@ -30,7 +30,18 @@ export type Appareil = {
   fiche: { nom_carte: string; famille: string; bande_passante_go_s: number | null; type_memoire: string | null };
   acceleration: "cpu" | "cuda" | "vulkan" | "metal";
   rendement: number | null;
-  moteur: { etat: string; modele?: string; args?: string[]; detail?: string; chargement_s?: number; memoire_octets?: number; journal?: string[] };
+  surcout_moteur?: number | null;
+  compat?: string | null;
+  moteur: {
+    etat: string;
+    modele?: string;
+    args?: string[];
+    detail?: string;
+    chargement_s?: number;
+    memoire_octets?: number;
+    tampons?: { poids?: number; cache_kv?: number; calcul?: number; sortie?: number } | null;
+    journal?: string[];
+  };
   modeles_locaux: { chemin: string; taille: number }[];
   mesure: Mesure | null;
   liaison: { type: "local" | "passerelle" | "distant"; via?: string; adresse?: string } | null;

@@ -972,6 +972,77 @@ table.donnees tr[aria-selected="true"] td {
   border-radius: 1px;
   transition: left 0.45s var(--ease);
 }
+.memoire-barre .s-moteur.attenue {
+  background: repeating-linear-gradient(-45deg, var(--m-moteur) 0 3px, transparent 3px 6px);
+}
+
+/* estimé / llama.cpp / mesuré, sur la même échelle */
+.comparaison {
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.comparaison-lignes {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 8px 12px;
+}
+.comparaison-nom {
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.comparaison-val {
+  font-size: 13px;
+  text-align: right;
+  min-width: 7ch;
+}
+.comparaison-ecart {
+  color: var(--ink-3);
+  font-size: 12px;
+}
+.comparaison-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+.comparaison-table th {
+  font-weight: 450;
+  color: var(--ink-3);
+  font-size: 12px;
+  padding: 0 0 4px;
+}
+.comparaison-table td {
+  padding: 5px 0;
+  border-top: 1px solid var(--hairline);
+}
+.comparaison-table .d {
+  text-align: right;
+  padding-left: 16px;
+}
+.comparaison-table td i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 8px;
+}
+.defile-x {
+  overflow-x: auto;
+  max-width: 100%;
+}
+.observation-detail {
+  min-width: 0;
+  display: grid;
+  gap: 10px;
+  padding-bottom: 14px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+.comparaison-note {
+  margin: 0;
+}
+
 .memoire-legende {
   display: flex;
   flex-wrap: wrap;

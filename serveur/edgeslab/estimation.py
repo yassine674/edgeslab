@@ -1,13 +1,18 @@
 # mémoire et vitesse d'un modèle avec llama.cpp, AVANT de le lancer.
 #
 # Reprend les formules de llm_modelfit (cache KV) et d'edgefit (taille exacte du fichier,
-# cache KV quantifié), et ajoute ce que llama.cpp réserve en plus :
-#   - le tampon de calcul ("compute buffer") : dominé par les logits d'un lot de tokens
-#     (taille du vocabulaire x taille du micro-lot), ce qui pèse lourd sur les petits modèles
-#     à grand vocabulaire (Qwen : 152 000 tokens -> ~300 Mo avec un micro-lot de 512) ;
-#   - le surcoût fixe du moteur (processus, contexte CUDA sur une Jetson).
+# cache KV quantifié). Les tampons que llama.cpp réserve en plus ont été recalés le 01/12/2026
+# sur 21 chargements réels (llama.cpp b12852, processeur, gemma-3-270m, SmolLM2-135M,
+# Qwen2.5-0.5B ; contextes 2048 et 8192, micro-lots 128 et 512, flash attention ou non,
+# cache f16 ou q8_0) : écart inférieur à 3 % sur chaque tampon.
+#   - le cache KV : cellules arrondies à 256, fenêtre + micro-lot pour les couches glissantes ;
+#   - le tampon de sortie : les logits d'un seul token (vocabulaire x 4 octets, avec -np 1) ;
+#   - le tampon de calcul : les masques d'attention, plus le plus gros des deux moments du
+#     calcul (attention ou réseau feed-forward) ;
+#   - le surcoût du moteur (processus, tokenizer, contexte CUDA sur une Jetson), recalé ensuite
+#     sur chaque appareil par ses propres mesures.
 # Tout ce qui sort de ce module est une ESTIMATION : l'interface l'affiche avec "≈",
-# et la compare ensuite à la mémoire mesurée sur l'appareil.
+# et la compare ensuite à ce que llama.cpp rapporte et à la mémoire mesurée sur l'appareil.
 
 GIO = 1024 ** 3
 MIO = 1024 ** 2
@@ -40,9 +45,17 @@ OCTETS_KV = {"f16": 2.0, "q8_0": 34 / 32, "q4_0": 18 / 32}
 # motif = 1 couche globale toutes les N couches
 MOTIF_GLISSANT = {"gemma3": 6, "gemma2": 2, "cohere2": 4, "gemma3n": 5}
 
-# surcoût fixe du moteur selon l'accélération (estimé : processus llama-server, bibliothèques,
-# contexte du pilote). À recaler par les mesures de chaque appareil.
-SURCOUT_MOTEUR = {"cpu": 60 * MIO, "cuda": 350 * MIO, "vulkan": 120 * MIO, "metal": 80 * MIO}
+# surcoût fixe du moteur selon l'accélération, tant que l'appareil n'a pas de mesure.
+# Processeur : 21 à 68 Mio mesurés (processus llama-server, tokenizer). CUDA, Vulkan, Metal :
+# contexte du pilote, estimé ; remplacé par la médiane mesurée sur l'appareil dès le premier lancement.
+SURCOUT_MOTEUR = {"cpu": 50 * MIO, "cuda": 350 * MIO, "vulkan": 120 * MIO, "metal": 80 * MIO}
+
+# llama.cpp arrondit le nombre de cellules du cache KV à un multiple de 256
+PAS_CELLULES = 256
+
+
+def _arrondi(n, pas=PAS_CELLULES):
+    return -(-int(n) // pas) * pas
 
 
 def couches_glissantes(arch):
@@ -52,37 +65,65 @@ def couches_glissantes(arch):
     return arch["num_layers"] - arch["num_layers"] // motif
 
 
+def cellules_kv(arch, contexte, micro_lot=512):
+    """(cellules des couches globales, cellules des couches glissantes) réservées par llama.cpp.
+    Couches glissantes : la fenêtre + un micro-lot suffisent (une seule conversation, -np 1)."""
+    n_ctx = _arrondi(contexte)
+    if not couches_glissantes(arch):
+        return n_ctx, 0
+    return n_ctx, min(n_ctx, _arrondi(arch["sliding_window"] + micro_lot))
+
+
 def cache_kv(arch, contexte, type_k="f16", type_v="f16", micro_lot=512):
-    """Octets du cache KV : 2 (K et V) x couches x têtes KV x dimension x tokens x octets."""
+    """Octets du cache KV : couches x cellules x têtes KV x (dimension K + dimension V) x octets."""
     n_glissantes = couches_glissantes(arch)
-    fenetre = arch.get("sliding_window") or contexte
-    # llama.cpp garde la fenêtre + un micro-lot pour les couches glissantes
-    tokens_glissants = min(contexte, fenetre + micro_lot)
-    tokens = (arch["num_layers"] - n_glissantes) * contexte + n_glissantes * tokens_glissants
-    par_token = arch["num_kv_heads"] * arch["head_dim"]
-    return tokens * par_token * (OCTETS_KV[type_k] + OCTETS_KV[type_v])
+    n_ctx, glissantes = cellules_kv(arch, contexte, micro_lot)
+    cellules = (arch["num_layers"] - n_glissantes) * n_ctx + n_glissantes * glissantes
+    dim_k = arch["head_dim"]
+    dim_v = arch.get("head_dim_v") or dim_k
+    return int(cellules * arch["num_kv_heads"] * (dim_k * OCTETS_KV[type_k] + dim_v * OCTETS_KV[type_v]))
 
 
-def tampon_calcul(arch, contexte, micro_lot=512, flash=False):
-    """Tampon de calcul de llama.cpp (pire cas réservé au chargement), estimé :
-    logits du micro-lot (vocabulaire x micro-lot x 4 octets) + activations, et sans
-    flash attention la matrice d'attention (contexte x micro-lot x têtes x 4 octets)."""
-    vocab = arch.get("vocab") or 32000
-    dim = arch.get("embedding") or (arch.get("num_heads", 32) * (arch.get("head_dim") or 128))
-    t = micro_lot * vocab * 4 + micro_lot * dim * 4 * 6
+def tampon_sortie(arch):
+    """Logits du token produit : vocabulaire x 4 octets (llama-server lancé avec -np 1)."""
+    return (arch.get("vocab") or 32000) * 4
+
+
+def flash_effective(flash, compat=None):
+    """llama.cpp récent lancé avec -fa auto active la flash attention partout où elle existe
+    (processeur compris). Le llama.cpp de la Jetson (b5050) ne l'active qu'avec -fa."""
+    return bool(flash) or compat != "b5050"
+
+
+def tampon_calcul(arch, contexte, micro_lot=512, flash=True):
+    """Tampon de calcul de llama.cpp (réservé au chargement pour le pire micro-lot) :
+    masques d'attention + le plus gros des deux moments du calcul.
+      attention : sans flash attention, la matrice des scores (cellules x micro-lot x têtes x 4 o),
+                  plus les projections (environ 6 vecteurs de la largeur du modèle par token) ;
+      feed-forward : environ 3,2 x largeur FFN + 4,6 x largeur du modèle, en float32, par token."""
+    tetes = arch.get("num_heads") or 32
+    dim = arch.get("embedding") or tetes * (arch.get("head_dim") or 128)
+    ffn = arch.get("ffn") or int(3.5 * dim)    # anciens modèles du stock : largeur FFN non relevée
+    n_ctx, glissantes = cellules_kv(arch, contexte, micro_lot)
+    masques = micro_lot * (n_ctx + glissantes) * (2 if flash else 4)
+    attention = 6 * max(dim, tetes * (arch.get("head_dim") or 128)) * micro_lot * 4
     if not flash:
-        t += contexte * micro_lot * (arch.get("num_heads") or 32) * 4 // 4  # par morceaux : ~1/4 du pire cas
-    return t
+        attention += n_ctx * micro_lot * tetes * 4
+    feed_forward = int(micro_lot * (3.2 * ffn + 4.6 * dim) * 4)
+    return masques + max(attention, feed_forward)
 
 
 def estimer(arch, poids_octets, contexte, type_k="f16", type_v="f16", micro_lot=512, flash=False,
-            acceleration="cpu", projecteur_octets=0):
+            acceleration="cpu", projecteur_octets=0, compat=None, surcout=None):
+    """surcout : surcoût du moteur mesuré sur l'appareil (Stockage.surcout_moteur), sinon la constante."""
+    fa = flash_effective(flash, compat)
     poids = poids_octets + projecteur_octets
     kv = cache_kv(arch, contexte, type_k, type_v, micro_lot)
-    calcul = tampon_calcul(arch, contexte, micro_lot, flash)
-    moteur = SURCOUT_MOTEUR.get(acceleration, SURCOUT_MOTEUR["cpu"])
-    return {"poids": poids, "cache_kv": kv, "calcul": calcul, "moteur": moteur,
-            "total": poids + kv + calcul + moteur}
+    calcul = tampon_calcul(arch, contexte, micro_lot, fa)
+    sortie = tampon_sortie(arch)
+    moteur = int(surcout) if surcout else SURCOUT_MOTEUR.get(acceleration, SURCOUT_MOTEUR["cpu"])
+    return {"poids": poids, "cache_kv": kv, "calcul": calcul, "sortie": sortie, "moteur": moteur,
+            "moteur_mesure": bool(surcout), "flash": fa, "total": poids + kv + calcul + sortie + moteur}
 
 
 def bits(format_, poids_octets=None, nb_param=None):

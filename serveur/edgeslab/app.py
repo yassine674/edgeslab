@@ -285,7 +285,8 @@ def _profil_appareil(e):
     return {"ram_totale": mat.get("ram_totale") or 0,
             "ram_disponible": mesure.get("ram_disponible") or mat.get("ram_disponible") or 0,
             "acceleration": e["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
-            "bande_passante_go_s": e["fiche"].get("bande_passante_go_s"), "rendement": e.get("rendement")}
+            "bande_passante_go_s": e["fiche"].get("bande_passante_go_s"), "rendement": e.get("rendement"),
+            "surcout_moteur": e.get("surcout_moteur"), "compat": e.get("compat")}
 
 
 def _qualite(depot):

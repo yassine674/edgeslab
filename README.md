@@ -28,11 +28,16 @@ Interface en français et en anglais, thème clair et sombre.
    (CUDA, Vulkan), version de glibc, bureau graphique.
 2. Le PC lit l'architecture du modèle dans l'en-tête du fichier GGUF (premier mégaoctet seulement)
    et compte le nombre exact de paramètres.
-3. Il estime la mémoire avec les formules de `llm_modelfit` : poids exacts du fichier, cache KV,
-   plus ce que llama.cpp réserve (tampon de calcul, surcoût du moteur).
+3. Il estime la mémoire : poids exacts du fichier, cache KV (cellules arrondies à 256, fenêtre
+   glissante pour Gemma), tampon de sortie, tampon de calcul (masques d'attention, puis le plus
+   gros moment entre attention et feed-forward), surcoût du moteur. Formules recalées sur
+   21 chargements réels de llama.cpp : moins de 3 % d'écart par tampon
+   (`serveur/tests/donnees/calibrage_b12852.json`).
 4. Il essaie toutes les combinaisons raisonnables (version, type du cache KV, contexte, micro-lot),
    garde celles qui tiennent, puis choisit selon l'objectif.
-5. Il mesure ensuite sur l'appareil, et compare la mesure à l'estimation.
+5. Il mesure ensuite sur l'appareil : mémoire réellement prise, et tampons que llama.cpp dit
+   avoir réservés. Le surcoût du moteur (processus, tokenizer, pilote GPU) est ensuite recalé
+   pour chaque appareil à partir de ses propres mesures.
 
 Si aucune version publiée ne convient, le PC peut **fabriquer** la version manquante
 (`llama-quantize`). Il **mesure la qualité** de chaque version (`llama-perplexity`) : tout le

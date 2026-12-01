@@ -11,3 +11,14 @@ def test_rapport_pdf_avec_mesures():
     pdf = produire(tests, obs, appareils)
     assert pdf.startswith(b"%PDF") and len(pdf) > 2000
     assert produire([], [], []).startswith(b"%PDF")   # rapport vide : pas d'erreur
+
+
+def test_rapport_detail_par_composant():
+    M = 1 << 20
+    appareils = [{"id": "a1", "nom": "pi5", "materiel": {"ram_totale": 8 << 30}}]
+    obs = [{"appareil": "a1", "modele": "org/SmolLM2-135M-GGUF:Q8_0", "reglages": {"contexte": 2048},
+            "estime_octets": 250 * M, "mesure_octets": 225 * M,
+            "detail": {"estime": {"poids": 136 * M, "cache_kv": 45 * M, "calcul": 17 * M, "sortie": M // 5, "moteur": 50 * M},
+                       "rapporte": {"poids": 136 * M, "cache_kv": 45 * M, "calcul": 17 * M, "sortie": M // 5}}}]
+    pdf = produire([], obs, appareils)
+    assert pdf.startswith(b"%PDF")

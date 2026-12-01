@@ -172,18 +172,44 @@ def produire(tests, observations, appareils, choisi=None):
     else:
         pdf.note("Aucun test terminé.")
 
-    pdf.titre("Mémoire : estimée contre mesurée")
+    pdf.titre("Mémoire : estimée, rapportée par llama.cpp, mesurée")
     if observations:
         lignes = []
         for o in observations[:40]:
             est, mes = o.get("estime_octets"), o.get("mesure_octets")
+            rap = (o.get("detail") or {}).get("rapporte")
             ecart = f"{'+' if mes > est else ''}{100 * (mes - est) / est:.0f} %" if est and mes else "–"
             lignes.append([noms.get(o.get("appareil"), "–"), _modele(o.get("modele")),
-                           str((o.get("reglages") or {}).get("contexte", "–")), f"≈ {_o(est)}", _o(mes), ecart])
-        pdf.tableau(["Appareil", "Modèle", "Contexte", "Estimée", "Mesurée", "Écart"], lignes, (30, 50, 20, 26, 26, 22),
-                    droite=(2, 3, 4, 5))
-        pdf.note("Estimée : poids du fichier, cache KV, tampon de calcul et surcoût du moteur. Mesurée : mémoire "
-                 "réellement prise sur l'appareil au chargement du modèle. Ces écarts servent à recaler l'estimation.")
+                           str((o.get("reglages") or {}).get("contexte", "–")), f"≈ {_o(est)}",
+                           _o(sum(rap.values())) if rap else "–", _o(mes), ecart])
+        pdf.tableau(["Appareil", "Modèle", "Contexte", "Estimée", "llama.cpp", "Mesurée", "Écart"], lignes,
+                    (26, 44, 18, 24, 22, 24, 20), droite=(2, 3, 4, 5, 6))
+        pdf.note("Estimée : poids du fichier, cache KV, tampons de calcul et de sortie, surcoût du moteur. llama.cpp : "
+                 "tampons que llama.cpp indique avoir réservés au chargement. Mesurée : mémoire réellement prise sur "
+                 "l'appareil après le chargement du modèle.")
+        # détail par composant du dernier lancement de chaque appareil qui en a un
+        vus = set()
+        for o in observations:
+            d = o.get("detail") or {}
+            if o.get("appareil") in vus or not d.get("estime"):
+                continue
+            vus.add(o.get("appareil"))
+            e, rap, mes = d["estime"], d.get("rapporte") or {}, o.get("mesure_octets")
+            reste = mes - sum(rap.values()) if rap and mes and mes > sum(rap.values()) else None
+            comp = [("Poids", e.get("poids"), rap.get("poids")), ("Cache KV", e.get("cache_kv"), rap.get("cache_kv")),
+                    ("Calcul et sortie", (e.get("calcul") or 0) + (e.get("sortie") or 0),
+                     (rap.get("calcul") or 0) + (rap.get("sortie") or 0) if rap else None),
+                    ("Moteur", e.get("moteur"), reste)]
+            pdf.set_font(pdf.police, "B", 9.5)
+            pdf.set_text_color(20, 20, 24)
+            pdf.cell(0, 6, pdf.texte(f"{noms.get(o.get('appareil'), '–')} · {_modele(o.get('modele'))} · "
+                                     f"contexte {(o.get('reglages') or {}).get('contexte', '–')}"), new_x="LMARGIN", new_y="NEXT")
+            pdf.tableau(["Composant", "Estimé", "llama.cpp", "Écart"],
+                        [[n, f"≈ {_o(a)}", _o(b) if b else "–",
+                          f"{'+' if a >= b else '-'}{abs(100 * (a - b) / b):.0f} %" if a and b else "–"] for n, a, b in comp],
+                        (60, 40, 40, 30), droite=(1, 2, 3))
+        pdf.note("Moteur, colonne llama.cpp : mémoire mesurée moins les tampons rapportés (processus, tokenizer, "
+                 "pilote GPU). Ces écarts servent à recaler l'estimation de chaque appareil.")
     else:
         pdf.note("Pas encore de mesure de mémoire.")
     return bytes(pdf.output())

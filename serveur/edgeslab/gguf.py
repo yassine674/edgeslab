@@ -133,6 +133,10 @@ def architecture(meta):
         "num_heads": nb_tetes,
         "num_kv_heads": champ("attention.head_count_kv") or nb_tetes,
         "head_dim": champ("attention.key_length") or (dim // nb_tetes if dim and nb_tetes else None),
+        "head_dim_v": champ("attention.value_length"),
+        # largeur du réseau feed-forward (pour un mélange d'experts : celle des experts actifs)
+        "ffn": (champ("expert_feed_forward_length") * (champ("expert_used_count") or 1)
+                if champ("expert_feed_forward_length") else champ("feed_forward_length")),
         "embedding": dim,
         "context_max": champ("context_length"),
         "sliding_window": champ("attention.sliding_window"),

@@ -51,6 +51,21 @@ def resume_mesures(mesures, debut, fin):
     return r
 
 
+
+def detail_observation(estimation, rapporte, mesuree, acceleration):
+    """Ce qu'on garde de chaque lancement pour recaler l'estimation : l'estimation par composant,
+    les tampons rapportés par llama.cpp (s'il les a écrits), et le surcoût du moteur qui en découle
+    (mémoire mesurée moins les tampons ; ignoré s'il est négatif : des pages réservées mais pas
+    encore touchées par le calcul ne comptent pas dans la mesure)."""
+    d = {"estime": {k: estimation[k] for k in ("poids", "cache_kv", "calcul", "sortie", "moteur") if k in estimation},
+         "flash": estimation.get("flash"), "acceleration": acceleration}
+    if rapporte:
+        d["rapporte"] = rapporte
+        reste = int(mesuree) - sum(int(v) for v in rapporte.values())
+        if reste > 0:
+            d["surcout_mesure"] = reste
+    return d
+
 class Execution:
     def __init__(self, stockage, concentrateur, stock, taches):
         self.stockage = stockage
@@ -113,7 +128,8 @@ class Execution:
         appareil = {"ram_totale": mat.get("ram_totale") or mesure.get("ram_totale") or 0,
                     "ram_disponible": mesure.get("ram_disponible") or mat.get("ram_disponible") or 0,
                     "acceleration": etat["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
-                    "bande_passante_go_s": etat["fiche"].get("bande_passante_go_s"), "rendement": etat.get("rendement")}
+                    "bande_passante_go_s": etat["fiche"].get("bande_passante_go_s"), "rendement": etat.get("rendement"),
+                    "surcout_moteur": etat.get("surcout_moteur"), "compat": etat.get("compat")}
         version = {"format": modele["format"], "taille_octets": modele["taille_octets"], "exacte": True,
                    "projecteur_octets": (modele.get("projecteur") or {}).get("taille_octets", 0)}
         p = O.proposer(modele["architecture"], [version], appareil, reglages.get("objectif", "equilibre"),
@@ -131,20 +147,24 @@ class Execution:
             await ctx.evenement({"type": "etape", "etape": "envoi"})
             await self.envoyer(ctx, appareil_id, modele_id)
         r = self.reglages_complets(appareil_id, modele, reglages)
-        compat = ((self.c.etat(appareil_id) or {}).get("moteur_choisi") or {}).get("compat")
-        args = O.arguments_llama(r, "{MODELES}/" + chemin_sur_appareil(modele), compat=compat)
+        choisi = (self.c.etat(appareil_id) or {}).get("moteur_choisi") or {}
+        compat = choisi.get("compat")
+        args = O.arguments_llama(r, "{MODELES}/" + chemin_sur_appareil(modele), compat=compat,
+                                 journal_detaille=choisi.get("variante") != "systeme")
         if p := chemin_projecteur(modele):
             args += ["--mmproj", "{MODELES}/" + p]
         lien = self.c.liens.get(appareil_id)
         etat = self.c.etat(appareil_id)
         est = E.estimer(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], r["type_v"],
-                        r["micro_lot"], r["flash"], etat["acceleration"])
+                        r["micro_lot"], r["flash"], etat["acceleration"],
+                        (modele.get("projecteur") or {}).get("taille_octets", 0), compat, etat.get("surcout_moteur"))
         vitesse = E.vitesse_estimee(modele["taille_octets"], etat["fiche"].get("bande_passante_go_s"),
                                     etat.get("rendement") or O.RENDEMENT_DEFAUT.get(etat["acceleration"], 0.45))
         if lien and lien.moteur.get("etat") == "pret" and lien.moteur.get("modele") == modele_id \
                 and lien.moteur.get("args") == args:
             return {"deja": True, "reglages": r, "chargement_s": lien.moteur.get("chargement_s"),
-                    "memoire_octets": lien.moteur.get("memoire_octets"), "estimation": est, "vitesse_estimee": vitesse}
+                    "memoire_octets": lien.moteur.get("memoire_octets"), "tampons": lien.moteur.get("tampons"),
+                    "estimation": est, "vitesse_estimee": vitesse}
         await ctx.evenement({"type": "etape", "etape": "chargement"})
         # le moteur a été choisi et essayé à l'ajout de l'appareil (voir installation.py)
         choix = etat.get("moteur_choisi") or {}
@@ -159,11 +179,13 @@ class Execution:
             self.c.definir_activite(appareil_id)
         # mémoire estimée contre mesurée : la base de la calibration
         mesuree = rep.get("memoire_octets")
+        rapporte = rep.get("tampons") or None
         if mesuree:
             self.stockage.ajouter_observation(appareil=appareil_id, modele=modele_id, reglages=r,
-                                              estime_octets=int(est["total"]), mesure_octets=int(mesuree))
+                                              estime_octets=int(est["total"]), mesure_octets=int(mesuree),
+                                              detail=detail_observation(est, rapporte, mesuree, etat["acceleration"]))
         return {"reglages": r, "chargement_s": rep.get("chargement_s"), "memoire_octets": mesuree,
-                "estimation": est, "vitesse_estimee": vitesse}
+                "tampons": rapporte, "estimation": est, "vitesse_estimee": vitesse}
 
     async def arreter(self, appareil_id):
         return await self.c.appeler(appareil_id, "moteur.arreter", {}, delai=30)

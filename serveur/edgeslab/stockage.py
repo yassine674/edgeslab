@@ -81,13 +81,14 @@ CREATE TABLE IF NOT EXISTS observations (
     mesure_octets INTEGER,
     vitesse_estimee REAL,
     vitesse_mesuree REAL,
+    detail TEXT,
     cree REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_discussion ON messages(discussion);
 CREATE INDEX IF NOT EXISTS taches_appareil ON taches(appareil, cree);
 """
 
-CHAMPS_JSON = {"connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur"}
+CHAMPS_JSON = {"connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur", "detail"}
 
 
 class Stockage:
@@ -101,6 +102,9 @@ class Stockage:
             for col in ("connexion", "moteur"):
                 if col not in colonnes:
                     c.execute(f"ALTER TABLE appareils ADD COLUMN {col} TEXT")
+            # version 1.1 : détail de chaque observation (estimé, rapporté par llama.cpp, mesuré)
+            if "detail" not in {r[1] for r in c.execute("PRAGMA table_info(observations)")}:
+                c.execute("ALTER TABLE observations ADD COLUMN detail TEXT")
 
     @contextmanager
     def _c(self):
@@ -278,3 +282,20 @@ class Stockage:
         if appareil:
             return self._tous("SELECT * FROM observations WHERE appareil=? ORDER BY cree DESC LIMIT ?", (appareil, limite))
         return self._tous("SELECT * FROM observations ORDER BY cree DESC LIMIT ?", (limite,))
+
+    def surcout_moteur(self, appareil, acceleration=None):
+        """Surcoût du moteur MESURÉ sur cet appareil : mémoire mesurée moins les tampons rapportés
+        par llama.cpp (processus, tokenizer, contexte du pilote GPU). Médiane des 10 derniers
+        lancements, pour la même accélération ; None tant qu'il n'y a pas de mesure."""
+        valeurs = []
+        for o in self.observations(appareil, limite=50):
+            d = o.get("detail") or {}
+            if not d.get("surcout_mesure") or (acceleration and d.get("acceleration") != acceleration):
+                continue
+            valeurs.append(d["surcout_mesure"])
+            if len(valeurs) == 10:
+                break
+        if not valeurs:
+            return None
+        valeurs.sort()
+        return int(valeurs[len(valeurs) // 2])

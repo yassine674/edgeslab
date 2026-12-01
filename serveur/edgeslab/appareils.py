@@ -121,10 +121,13 @@ class Concentrateur:
         choix = a.get("moteur") or {}
         cx = a.get("connexion") or {}
         derniere = lien.mesures[-1] if lien and lien.mesures else None
+        acceleration = choix.get("acceleration") or M.acceleration(materiel)
         return {
             "id": a["id"], "nom": a["nom"], "statut": a["statut"],
             "en_ligne": lien is not None, "vu": a["vu"], "materiel": materiel, "fiche": M.identifier(materiel),
-            "acceleration": choix.get("acceleration") or M.acceleration(materiel), "rendement": a.get("rendement"),
+            "acceleration": acceleration, "rendement": a.get("rendement"),
+            # estimation recalée sur l'appareil : surcoût du moteur mesuré, version de llama.cpp
+            "surcout_moteur": self.stockage.surcout_moteur(id_, acceleration), "compat": choix.get("compat"),
             "moteur_choisi": choix or None,
             "moteur": lien.moteur if lien else {"etat": "hors_ligne"},
             "modeles_locaux": lien.modeles if lien else [],
