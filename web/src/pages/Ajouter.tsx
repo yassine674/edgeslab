@@ -104,6 +104,15 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
       setEtape(3);
     });
 
+  const appairer = (adresse: string, code: string) =>
+    agir(async () => {
+      const d = await api<Detection>("/api/appairage", { corps: { adresse, code } });
+      setDetection(d);
+      setNom(d.nom);
+      setVariante(d.moteurs.find((o) => o.recommande)?.variante ?? null);
+      setEtape(3);
+    });
+
   const installer = () =>
     agir(async () => {
       const { tache } = await api<{ tache: string }>("/api/appareils/finaliser", { corps: { session: detection!.session, variante, nom } });
@@ -170,10 +179,11 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
             <DepuisAppareil />
           ) : etape === 1 ? (
             <>
+              <Appairage occupe={occupe} appairer={appairer} />
               <p className="faible">
                 {fr(
-                  "EdgesLab se connecte à l'appareil par SSH, comme vous le feriez dans un terminal. Rien n'est ouvert sur votre PC.",
-                  "EdgesLab connects to the device over SSH, as you would from a terminal. Nothing is opened on your PC.",
+                  "Ou sans code : EdgesLab se connecte par SSH avec le mot de passe. Rien n'est ouvert sur votre PC.",
+                  "Or without a code: EdgesLab connects over SSH with the password. Nothing is opened on your PC.",
                 )}
               </p>
               <Reseau choisir={(a) => setHote(a)} choisi={hote} />
@@ -510,8 +520,8 @@ function DepuisAppareil() {
     <>
       <p className="faible">
         {fr(
-          "À taper dans un terminal de l'appareil (il lui faut Internet). Le script installe l'agent, vérifie que SSH est actif (et propose de l'activer), puis autorise la clé de ce PC, limitée à EdgesLab. Revenez ensuite à « Ajouter un appareil » : tapez l'adresse qu'il affiche, sans mot de passe.",
-          "Type this in a terminal on the device (it needs Internet). The script installs the agent, checks that SSH is on (and offers to turn it on), then authorizes this PC's key, restricted to EdgesLab. Then go back to \"Add a device\": type the address it shows, with no password.",
+          "À taper dans un terminal de l'appareil (il lui faut Internet). Le script installe l'agent, vérifie que SSH est actif, puis affiche un code d'appairage. Revenez ensuite à « Ajouter un appareil » : choisissez l'appareil et tapez ce code.",
+          "Type this in a terminal on the device (it needs Internet). The script installs the agent, checks that SSH is on, then shows a pairing code. Then go back to \"Add a device\": pick the device and type that code.",
         )}
       </p>
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto", gap: 8, alignItems: "start" }}>
@@ -519,8 +529,78 @@ function DepuisAppareil() {
         <Copier texte={pc.commande} />
       </div>
       <p className="tres-faible petit">
-        {fr("Empreinte de la clé du PC :", "PC key fingerprint:")} <span className="mono">{pc.empreinte}</span>
+        {fr("Déjà installé ? Sur l'appareil :", "Already installed? On the device:")} <span className="mono">~/.local/bin/edgeslab-agent appairer</span>
       </p>
     </>
+  );
+}
+
+// appairage par code : les appareils qui affichent un code sont trouvés tout seuls (ou on tape
+// l'adresse), puis les 5 caractères du code remplacent le mot de passe
+function Appairage({ occupe, appairer }: { occupe: boolean; appairer: (adresse: string, code: string) => void }) {
+  const [trouves, setTrouves] = useState<any[] | null>(null);
+  const [cherche, setCherche] = useState(false);
+  const [adresse, setAdresse] = useState("");
+  const [code, setCode] = useState("");
+  const chercher = async () => {
+    setCherche(true);
+    try {
+      const l = await api<any[]>("/api/appairage/radar");
+      setTrouves(l);
+      if (l.length === 1) setAdresse(l[0].adresse);
+    } catch {
+      setTrouves([]);
+    } finally {
+      setCherche(false);
+    }
+  };
+  useEffect(() => {
+    chercher();
+  }, []);
+  const pret = !!adresse.trim() && code.length === 5 && !occupe;
+  return (
+    <div className="cadre cadre-corps" style={{ display: "grid", gap: 12 }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+        <span className="gras">{fr("Avec un code d'appairage", "With a pairing code")}</span>
+        <button type="button" className="btn fantome petit" onClick={chercher} disabled={cherche}>
+          {cherche && <LoaderCircle size={14} className="tourne" />} {cherche ? fr("Recherche…", "Searching…") : fr("Chercher", "Search")}
+        </button>
+      </div>
+      {trouves?.length === 0 && !cherche && (
+        <p className="petit faible" style={{ margin: 0 }}>
+          {fr("Aucun appareil en attente. Lancez la commande d'installation sur l'appareil (bouton en bas), ou tapez son adresse.", "No device waiting. Run the install command on the device (button below), or type its address.")}
+        </p>
+      )}
+      {trouves?.map((r) => (
+        <label key={r.adresse} className={`option-moteur${adresse === r.adresse ? " choisie" : ""}`}>
+          <input type="radio" name="appairage" checked={adresse === r.adresse} onChange={() => setAdresse(r.adresse)} />
+          <span>
+            <span className="gras">{r.nom}</span> <span className="tres-faible">{r.carte || r.processeur}</span>
+          </span>
+          <span className="mono petit">{r.adresse}</span>
+        </label>
+      ))}
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 10, alignItems: "end" }}>
+        <label className="champ-ligne">
+          <span>{fr("Adresse (si non trouvé)", "Address (if not found)")}</span>
+          <input className="champ" placeholder="192.168.1.42" value={adresse} onChange={(e) => setAdresse(e.target.value)} />
+        </label>
+        <label className="champ-ligne">
+          <span>{fr("Code affiché sur l'appareil", "Code shown on the device")}</span>
+          <input
+            className="champ mono"
+            style={{ letterSpacing: "0.3em", textTransform: "uppercase" }}
+            maxLength={5}
+            autoComplete="off"
+            value={code}
+            onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
+            onKeyDown={(e) => e.key === "Enter" && pret && appairer(adresse.trim(), code)}
+          />
+        </label>
+        <button type="button" className="btn principal" disabled={!pret} onClick={() => appairer(adresse.trim(), code)}>
+          {occupe && <LoaderCircle size={15} className="tourne" />} {fr("Appairer", "Pair")}
+        </button>
+      </div>
+    </div>
   );
 }

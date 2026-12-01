@@ -28,7 +28,7 @@ import (
 	"time"
 )
 
-const Version = "1.3.0"
+const Version = "1.4.0"
 
 type Config struct {
 	ID      string `json:"id"`
@@ -127,6 +127,8 @@ func main() {
 			}
 			fmt.Println(string(donnees))
 			return
+		case "appairer":
+			os.Exit(Appairer(c))
 		case "materiel":
 			m := DetecterMateriel(c)
 			donnees, _ := json.MarshalIndent(m, "", "  ")

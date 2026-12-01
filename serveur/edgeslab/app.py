@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from . import appairage as AP
 from . import assistant as AS
 from . import repartition as RP
 from . import estimation as E
@@ -109,6 +110,29 @@ async def api_reseau():
     return trouves
 
 
+@app.get("/api/appairage/radar")
+async def api_radar():
+    """Appareils en attente d'appairage sur le réseau local (balayage et mDNS)."""
+    try:
+        vus = [a for t in await S.chercher_appareils(1.5) for a in t["adresses"]]
+    except OSError:
+        vus = []
+    return await AP.radar(vus)
+
+
+@app.post("/api/appairage")
+async def api_appairer(corps: dict):
+    """{adresse, code} -> appairage, puis la même détection que l'ajout par mot de passe."""
+    adresse = (corps.get("adresse") or "").strip()
+    if not adresse:
+        raise HTTPException(422, "choisissez un appareil ou entrez son adresse")
+    try:
+        a = await AP.appairer(adresse, corps.get("code"), etat.cle_publique)
+    except AP.ErreurAppairage as e:
+        raise HTTPException(422, str(e)) from e
+    return await etat.installations.connecter(adresse, adresse, int(a.get("port") or 22), a["utilisateur"], a["cle_hote"])
+
+
 @app.get("/api/appareils/{id_}")
 async def api_appareil(id_: str):
     e = etat.concentrateur.etat(id_)
@@ -141,9 +165,9 @@ async def api_oublier(id_: str):
 # --- ajouter un appareil (dans l'ordre : sonder, connecter + détecter, finaliser) ----------------
 @app.get("/api/pc")
 async def api_pc():
-    """Clé publique du PC et commande d'installation depuis l'appareil (GitHub)."""
-    commande = (f"curl -fsSL https://github.com/{DEPOT}/releases/latest/download/install.sh | "
-                f"bash -s -- --cle-pc '{etat.cle_publique}'")
+    """Clé publique du PC et commande d'installation depuis l'appareil (GitHub) : courte, sans clé ;
+    elle finit par afficher le code d'appairage."""
+    commande = f"curl -fsSL https://github.com/{DEPOT}/releases/latest/download/install.sh | bash -s -- --installer"
     return {"cle_publique": etat.cle_publique, "empreinte": S.empreinte(etat.cle_publique), "commande": commande}
 
 

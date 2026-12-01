@@ -19,7 +19,7 @@
 # entier avant d'exécuter la moindre commande.
 set -euo pipefail
 
-VERSION_SCRIPT="1.3.0"
+VERSION_SCRIPT="1.4.0"
 DEPOT="${EDGESLAB_DEPOT:-yassine674/edgeslab}"
 BIN_DIR="$HOME/.local/bin"
 AGENT="$BIN_DIR/edgeslab-agent"
@@ -414,7 +414,7 @@ ligne_cle_pc() {
 
 autoriser_cle_pc() {
   if [ -z "$CLE_PC" ]; then
-    info "Pas de clé du PC fournie" "ajoutez l'appareil dans EdgesLab avec son mot de passe, ou relancez avec --cle-pc"
+    info "Clé du PC" "un code d'appairage va s'afficher (à taper dans EdgesLab)"
     return 0
   fi
   [[ "$CLE_PC" =~ ^(ssh-ed25519|ecdsa-sha2-nistp256|ssh-rsa)\ [A-Za-z0-9+/=]+(\ [A-Za-z0-9@._-]+)?$ ]] \
@@ -467,6 +467,14 @@ action_installer() {
   verifier_ssh || attention "À régler avant d'ajouter l'appareil" "SSH doit être actif"
   autoriser_cle_pc
   afficher_pour_edgeslab
+  [ -n "$CLE_PC" ] || action_appairer
+}
+
+# code d'appairage à taper dans EdgesLab (valable 10 minutes) : remplace le mot de passe
+action_appairer() {
+  titre "Appairage avec le PC"
+  installe || echouer "L'agent n'est pas installé" "choisissez d'abord « Installer »"
+  "$AGENT" appairer || attention "Appairage non terminé" "relancez : $AGENT appairer"
 }
 
 action_mettre_a_jour() {
@@ -538,6 +546,7 @@ Actions
   --installer          installer l'agent (et autoriser la clé du PC)
   --mettre-a-jour      télécharger la dernière version de l'agent
   --etat               afficher l'état
+  --appairer           afficher un code d'appairage à taper dans EdgesLab
   --adresse            afficher l'adresse, l'utilisateur et l'empreinte à donner à EdgesLab
   --redemarrer         redémarrer l'agent
   --desinstaller       retirer l'agent et la clé du PC
@@ -555,6 +564,7 @@ main() {
       --mettre-a-jour) ACTION=mettre_a_jour ;;
       --etat) ACTION=etat ;;
       --adresse) ACTION=adresse ;;
+      --appairer) ACTION=appairer ;;
       --redemarrer) ACTION=redemarrer ;;
       --desinstaller) ACTION=desinstaller ;;
       --cle-pc) [ $# -ge 2 ] || echouer "--cle-pc demande la clé du PC"; CLE_PC="$2"; shift ;;

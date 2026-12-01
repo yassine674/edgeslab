@@ -187,7 +187,20 @@ PC (EdgesLab)  ──SSH, port 22──▶  appareil : sshd ──▶ agent ─�
 Il faut que SSH soit actif sur l'appareil (c'est le cas par défaut sur une Jetson ; sur une
 Raspberry Pi, il s'active à l'installation du système ou avec `sudo systemctl enable --now ssh`).
 
-**Depuis EdgesLab** (façon habituelle, sans Internet sur l'appareil) : **Appareils, Ajouter un
+**Avec un code d'appairage** (le plus simple, l'appareil a besoin d'Internet) :
+
+1. Sur l'appareil : `curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh | bash -s -- --installer`
+   (agent déjà installé : `~/.local/bin/edgeslab-agent appairer`). Il affiche un code de 5
+   caractères, valable 10 minutes, un seul essai.
+2. Dans EdgesLab : **Appareils, Ajouter un appareil** : l'appareil trouvé sur le réseau local est
+   proposé (sinon tapez son adresse), saisissez le code, **Appairer**, puis choisissez le moteur.
+
+Le code ne circule jamais : les deux côtés le prouvent par SPAKE2, puis échangent, chiffrés, la clé
+d'hôte SSH de l'appareil et la clé publique du PC. Pendant ces 10 minutes seulement, l'appareil
+écoute sur le port 47120 ; rien n'est ouvert sur le PC. La suite passe par SSH. La recherche couvre
+le réseau /24 du PC (et les adresses annoncées en mDNS).
+
+**Depuis EdgesLab avec le mot de passe** (sans Internet sur l'appareil) : **Appareils, Ajouter un
 appareil**, puis, dans l'ordre :
 
 1. **Où est l'appareil** : choisi dans la liste des machines qui s'annoncent sur le réseau (mDNS),
@@ -239,7 +252,7 @@ d'Internet, et seulement pour chercher et télécharger de nouveaux modèles ou 
 (`.github/workflows/agent.yml`) :
 
 ```bash
-git tag v1.3.0 && git push origin v1.3.0
+git tag v1.4.0 && git push origin v1.4.0
 ```
 
 ## Développement

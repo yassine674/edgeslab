@@ -2,7 +2,7 @@
 
 Fichier de suivi du projet : ce qui est fait, ce qui est promis, ce qu'on ne fait pas, et les
 remarques. À relire au début de chaque session de travail et à mettre à jour à chaque étape.
-Dernière mise à jour : 2026-12-01. **Version 1.3.0 : V2, étapes 1 à 4 et 6 (estimation recalée, diagnostic, choix de modèle, modèle réparti, parole et images), interface réorganisée.**
+Dernière mise à jour : 2026-12-01. **Version 1.4.0 : ajout d'un appareil par code d'appairage (V2, étape 7, première partie).**
 
 ## Version 1 : fait
 
@@ -122,7 +122,14 @@ Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
      donnait une erreur 500 au lieu de la raison de l'agent.
    - Reste : essai des images (attend les binaires x86_64 de GitHub), mesures sur la vraie Pi et la vraie
      Jetson (processeur seul : la Jetson n'utilise pas son GPU pour ces deux outils).
-7. **Appareils hors du réseau local** (Headscale).
+7. **Ajout par code d'appairage** : fait le 2026-12-01 (essai sur appareil simulé, bout en bout).
+   - `edgeslab-agent appairer` (lancé par install.sh) : code de 5 caractères, 10 min, un essai,
+     SPAKE2 ; EdgesLab trouve l'appareil (balayage /24 + mDNS) ou on tape l'adresse.
+   - Décidé avec Yassine, à faire ensuite : reconnexion automatique si l'IP change ; appareils à
+     distance par iroh (dumbpipe) en secours, SSH dedans (remplace Headscale, Yassine n'a pas accès
+     à la box). Plan : carriere/plans/2026-12-01-radar-appairage-iroh.md.
+   - Reste : essai sur la vraie Pi / Jetson (port 47120 ouvert pendant l'appairage).
+   - Appareils hors du réseau local : voir ci-dessus (iroh).
 8. Industrialisation : application de bureau pour Windows et Mac, tests automatiques dans la
    publication GitHub.
 
