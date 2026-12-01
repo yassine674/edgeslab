@@ -2,7 +2,7 @@
 
 Fichier de suivi du projet : ce qui est fait, ce qui est promis, ce qu'on ne fait pas, et les
 remarques. À relire au début de chaque session de travail et à mettre à jour à chaque étape.
-Dernière mise à jour : 2026-12-01. **Version 1.0.0 : version initiale close côté code.**
+Dernière mise à jour : 2026-12-01. **Version 1.1.0 : V2, étapes 1 (estimation recalée) et 2 (diagnostic).**
 
 ## Version 1 : fait
 
@@ -68,7 +68,20 @@ Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
      (médiane mesurée).
    - Affichage : page de l'appareil (« Estimation contre mesure ») et rapport PDF.
    - Reste : vérifier sur la Jetson (CUDA b5050, tampons CUDA0 et CUDA_Host) et sur la Pi.
-2. **Diagnostic précis** (mémoire pleine puis swap, bridage thermique, moteur trop lent...).
+2. **Diagnostic précis** : fait le 2026-12-01.
+   - L'agent envoie l'activité du swap, les lectures du modèle depuis le disque (défauts de page
+     majeurs), le temps processeur du moteur, la fréquence max, les cœurs actifs, le gouverneur, la
+     pression mémoire (PSI) ; il lit les couches mises sur le GPU et la cause d'un arrêt du moteur
+     (tué faute de mémoire).
+   - Le PC en tire des constats (titre, mesure, conseil, commande à copier) : sous chaque réponse,
+     en tête des résultats de test, « Santé de l'appareil » en direct, et dans le rapport PDF.
+   - Corrigé au passage : le test « Limite mémoire », le score et la carte Swap jugeaient le swap
+     sur sa taille (un vieux swap immobile comptait) ; ils regardent maintenant son activité.
+   - Essayé sur l'appareil simulé : aucun constat sur un essai normal ; RAM limitée sous la taille
+     du modèle : 35,5 -> 1,6 tokens/s, swap et relecture du modèle trouvés ; plus bas : moteur
+     arrêté faute de mémoire, dit en clair.
+   - Reste : vérifier sur la vraie Pi (alertes `vcgencmd`, bridage à 80 °C) et la vraie Jetson
+     (mode 5 W : 2 cœurs sur 4, `tegrastats`, couches CUDA).
 3. **Assistant de choix de modèle** selon le besoin et le matériel.
 4. **Répartir un gros modèle sur plusieurs appareils** (llama.cpp RPC).
 5. **Parole et images** (whisper.cpp, stable-diffusion.cpp).
@@ -80,7 +93,6 @@ Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
 
 - Répartir un gros modèle sur plusieurs appareils (llama.cpp RPC).
 - Assistant de choix de modèle selon le besoin et le matériel.
-- Diagnostic précis (mémoire pleine puis swap, bridage thermique...).
 - Parole (whisper.cpp) et images (stable-diffusion.cpp).
 - Appareils hors du réseau local (Headscale, sans compte Tailscale personnel).
 

@@ -3,9 +3,11 @@
 #
 # Une réponse est une tâche en arrière-plan : elle continue si l'onglet est fermé, et un clic sur
 # l'appareil retrouve le flux de tokens en cours.
+import asyncio
 import time
 from pathlib import Path
 
+from . import diagnostic as D
 from . import estimation as E
 from . import optimisation as O
 from .appareils import ErreurAppareil
@@ -26,7 +28,7 @@ def chemin_projecteur(modele):
 
 def resume_mesures(mesures, debut, fin):
     """Mesures de l'appareil pendant une génération -> pics et moyennes."""
-    fenetre = [m for m in mesures if debut - 0.5 <= m.get("t", 0) <= fin + 0.5]
+    fenetre = D.fenetre(mesures, debut, fin)
     if not fenetre:
         return {}
 
@@ -49,7 +51,6 @@ def resume_mesures(mesures, debut, fin):
     if any(m.get("bridage") for m in fenetre):
         r["bridage"] = True
     return r
-
 
 
 def detail_observation(estimation, rapporte, mesuree, acceleration):
@@ -191,32 +192,55 @@ class Execution:
         return await self.c.appeler(appareil_id, "moteur.arreter", {}, delai=30)
 
     # --- génération ---------------------------------------------------------------------------
+    def contexte_diagnostic(self, appareil_id):
+        """Ce que le diagnostic doit savoir du moteur chargé : accélération, couches sur le GPU,
+        vitesse d'écriture attendue (bande passante de la carte, rendement recalé)."""
+        lien, etat = self.c.liens.get(appareil_id), self.c.etat(appareil_id) or {}
+        moteur = (lien.moteur if lien else None) or {}
+        modele = self.stockage.modele(moteur["modele"]) if moteur.get("modele") else None
+        accel = etat.get("acceleration", "cpu")
+        vitesse = E.vitesse_estimee(modele["taille_octets"], (etat.get("fiche") or {}).get("bande_passante_go_s"),
+                                    etat.get("rendement") or O.RENDEMENT_DEFAUT.get(accel, 0.45)) if modele else None
+        return {"acceleration": accel, "couches_gpu": moteur.get("couches_gpu"), "vitesse_estimee": vitesse}
+
     async def generer(self, appareil_id, corps, sur_morceau=None):
-        """Envoie une requête de chat à llama-server sur l'appareil ; renvoie texte + mesures."""
+        """Envoie une requête de chat à llama-server sur l'appareil ; renvoie texte + mesures
+        (avec le diagnostic de ce qui a pu freiner la réponse)."""
         lien = self.c.liens.get(appareil_id)
         t0 = time.time()
         texte, raisonnement, timings, fin = [], [], {}, {}
         premier = None
-        async for msg in self.c.appeler_flux(appareil_id, "generer", {"corps": {**corps, "stream": True}},
-                                             delai_silence=300):
-            if msg.get("type") == "flux":
-                d = msg.get("donnees") or {}
-                if d.get("timings"):
-                    timings = d["timings"]
-                for choix in d.get("choices") or []:
-                    delta = choix.get("delta") or {}
-                    morceau = delta.get("content") or ""
-                    pense = delta.get("reasoning_content") or ""
-                    if (morceau or pense) and premier is None:
-                        premier = time.time()
-                    if morceau:
-                        texte.append(morceau)
-                    if pense:
-                        raisonnement.append(pense)
-                    if sur_morceau and (morceau or pense):
-                        await sur_morceau(morceau, pense)
-            elif msg.get("type") == "fin":
-                fin = msg
+        try:
+            async for msg in self._flux(appareil_id, corps):
+                if msg.get("type") == "flux":
+                    d = msg.get("donnees") or {}
+                    if d.get("timings"):
+                        timings = d["timings"]
+                    for choix in d.get("choices") or []:
+                        delta = choix.get("delta") or {}
+                        morceau = delta.get("content") or ""
+                        pense = delta.get("reasoning_content") or ""
+                        if (morceau or pense) and premier is None:
+                            premier = time.time()
+                        if morceau:
+                            texte.append(morceau)
+                        if pense:
+                            raisonnement.append(pense)
+                        if sur_morceau and (morceau or pense):
+                            await sur_morceau(morceau, pense)
+                elif msg.get("type") == "fin":
+                    fin = msg
+        except ErreurAppareil:
+            # llama-server arrêté pendant la réponse : si le système l'a tué faute de mémoire, on
+            # le dit (l'état du moteur arrive juste après l'erreur de la requête)
+            for _ in range(10):
+                if lien and lien.moteur.get("arret"):
+                    break
+                await asyncio.sleep(0.2)
+            if lien and lien.moteur.get("arret") == "memoire":
+                raise ErreurAppareil("le système a arrêté le moteur pendant la réponse, faute de mémoire : réduisez "
+                                     "le contexte ou prenez une version plus légère du modèle", "memoire") from None
+            raise
         t1 = time.time()
         mesures = {
             "tokens_prompt": timings.get("prompt_n"), "tokens_generes": timings.get("predicted_n"),
@@ -227,9 +251,14 @@ class Execution:
         }
         if lien:
             mesures.update(resume_mesures(lien.mesures, t0, t1))
+            mesures["diagnostic"] = D.diagnostiquer(D.fenetre(lien.mesures, t0, t1), mesures,
+                                                    self.contexte_diagnostic(appareil_id))
         if mesures.get("puissance_moyenne_w") and mesures.get("ecriture_tokens_s"):
             mesures["joules_par_token"] = mesures["puissance_moyenne_w"] / mesures["ecriture_tokens_s"]
         return {"texte": "".join(texte), "raisonnement": "".join(raisonnement), "mesures": mesures}
+
+    def _flux(self, appareil_id, corps):
+        return self.c.appeler_flux(appareil_id, "generer", {"corps": {**corps, "stream": True}}, delai_silence=300)
 
     def lancer_reponse(self, discussion_id, contenu, image=None):
         d = self.stockage.discussion(discussion_id)

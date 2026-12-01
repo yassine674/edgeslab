@@ -19,6 +19,7 @@ from collections import deque
 from pathlib import Path
 from urllib.parse import quote
 
+from . import diagnostic as D
 from . import materiel as M
 from . import ssh as S
 
@@ -43,6 +44,8 @@ class Lien:
         self.adresse = adresse
         self.connecte_depuis = time.time()
         self.mesures = deque(maxlen=HISTORIQUE_S)
+        self.sante = ()     # codes des constats de santé déjà publiés
+        self.recues = 0     # mesures reçues (la santé est relue toutes les 5)
         self.moteur = bonjour.get("moteur") or {"etat": "arret"}
         self.modeles = bonjour.get("modeles") or []
         self.attentes = {}   # req -> Future (réponse unique)
@@ -137,6 +140,8 @@ class Concentrateur:
             "probleme": None if lien else (self.problemes.get(id_) if cx else {
                 "code": "ancien", "message": "ajouté avec l'ancienne version d'EdgesLab : retirez-le puis ajoutez-le à nouveau"}),
             "activite": self.activites.get(id_),
+            # ce qui freine l'appareil en ce moment (30 dernières secondes de mesures, moteur)
+            "sante": D.sante(list(lien.mesures)[-30:], lien.moteur, acceleration) if lien else [],
         }
 
     def etats(self):
@@ -323,6 +328,14 @@ class Concentrateur:
             msg["t"] = msg.get("t") or time.time()
             lien.mesures.append(msg)
             self.evenements.publier("mesures", {"appareil": lien.id, "mesure": msg}, bruyant=True)
+            # la santé (swap, bridage...) se lit sur les mesures : on republie l'appareil quand elle change
+            lien.recues += 1
+            if lien.recues % 5 == 0:
+                etat = self.etat(lien.id)
+                codes = tuple(c["code"] for c in (etat or {}).get("sante") or [])
+                if etat and codes != lien.sante:
+                    lien.sante = codes
+                    self.evenements.publier("appareil", etat)
         elif t == "moteur":
             lien.moteur = {k: v for k, v in msg.items() if k != "type"}
             self.evenements.publier("appareil", self.etat(lien.id))

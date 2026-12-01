@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, suivreTache, toast, useEtat, type Tache } from "../api";
 import { Barre, MarqueAppareil } from "../components/commun";
 import { Groupe, Rangee } from "../components/Fluent";
+import { Constats, compteConstats } from "../components/Constats";
 import { Barres, Courbe } from "../components/graphiques";
 import { langueActuelle, nomTest, questionTest, t, useLangue } from "../i18n";
 import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, useRoute } from "../outils";
@@ -237,6 +238,8 @@ function DetailTest({ id }: { id: string }) {
           {x.etat === "en_cours" && etape && <p className="faible petit" style={{ marginTop: 12 }}>{etape}</p>}
           {x.etat === "erreur" && <div className="erreur-bloc" style={{ marginTop: 16 }}>{x.message}</div>}
 
+          {r.diagnostic && <DiagnosticTest liste={r.diagnostic} />}
+
           {(r.memoire_octets || r.estime_octets) && <EstimeMesure r={r} couleur={a ? identite(a.id) : "var(--accent)"} />}
 
           {(r.ecriture_tokens_s != null || r.score != null) && (
@@ -307,6 +310,28 @@ function DetailTest({ id }: { id: string }) {
         </div>
       </div>
     </>
+  );
+}
+
+// ce qui a freiné l'appareil pendant le test (un constat par cause, le plus grave gardé)
+function DiagnosticTest({ liste }: { liste: any[] }) {
+  const compte = compteConstats(liste);
+  return (
+    <div className="section">
+      <div className="section-tete">
+        <h2>{t("Diagnostic")}</h2>
+        {compte ? <span className={`etiquette ${compte.classe}`}>{compte.texte}</span> : <span className="etiquette ok">{t("Rien à signaler")}</span>}
+      </div>
+      {compte ? (
+        <div className="cadre cadre-corps">
+          <Constats liste={liste} />
+        </div>
+      ) : (
+        <p className="faible petit" style={{ margin: 0 }}>
+          {t("Ni swap, ni bridage, ni coupure d'alimentation pendant ce test : l'appareil a tourné à plein régime.")}
+        </p>
+      )}
+    </div>
   );
 }
 

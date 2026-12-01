@@ -4,6 +4,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, suivreTache, toast, useEtat, useSeries } from "../api";
 import { Barre } from "../components/commun";
+import { ConstatsReponse } from "../components/Constats";
 import { MiniEcran } from "../components/Fluent";
 import { BarreRam, Trace } from "../components/graphiques";
 import { langueActuelle, t, useLangue } from "../i18n";
@@ -228,6 +229,7 @@ function Message({ m }: { m: any }) {
           {x.joules_par_token && <span>{nombre(x.joules_par_token, 2)} J/token</span>}
         </div>
       )}
+      <ConstatsReponse liste={x.diagnostic} />
     </div>
   );
 }

@@ -1,7 +1,8 @@
 package main
 
 // mesures en direct, une par seconde : mémoire, swap, processeur, température, GPU,
-// puissance, bridage. Sur une Jetson, tegrastats donne GPU, températures et puissance ;
+// puissance, bridage, et les compteurs qui servent au diagnostic (activité du swap, pages du
+// modèle relues depuis le disque, cœurs éteints, fréquence, pression mémoire). Sur une Jetson, tegrastats donne GPU, températures et puissance ;
 // sur une Raspberry Pi, vcgencmd donne les alertes d'alimentation et de bridage.
 
 import (
@@ -35,6 +36,18 @@ type Mesure struct {
 	MoteurRSS     int64    `json:"moteur_rss,omitempty"`
 	DisqueLibre   int64    `json:"disque_libre"`
 	AgentRSS      int64    `json:"agent_rss"`
+	// pour le diagnostic (le PC calcule les débits entre deux mesures) : compteurs cumulés
+	// depuis le démarrage de l'appareil (swap) ou du moteur (défauts de page, temps processeur)
+	SwapLu        int64    `json:"swap_lu,omitempty"`
+	SwapEcrit     int64    `json:"swap_ecrit,omitempty"`
+	OOM           int64    `json:"oom_kill,omitempty"`
+	MoteurDefauts int64    `json:"moteur_defauts,omitempty"`
+	MoteurCPU     float64  `json:"moteur_cpu_s,omitempty"`
+	FreqMaxMHz    int      `json:"freq_max_mhz,omitempty"`
+	CoeursActifs  int      `json:"coeurs_actifs,omitempty"`
+	CoeursTotal   int      `json:"coeurs_total,omitempty"`
+	Gouverneur    string   `json:"gouverneur,omitempty"`
+	PressionMem   *float64 `json:"pression_memoire,omitempty"`
 }
 
 type Capteurs struct {
@@ -161,6 +174,90 @@ func (c *Capteurs) raspberry() []string {
 	return c.bridage
 }
 
+// vmstat : compteurs du noyau (pswpin, pswpout en pages, oom_kill)
+func vmstat() map[string]int64 {
+	v := map[string]int64{}
+	for _, l := range strings.Split(lireFichier("/proc/vmstat"), "\n") {
+		if f := strings.Fields(l); len(f) == 2 {
+			v[f[0]], _ = strconv.ParseInt(f[1], 10, 64)
+		}
+	}
+	return v
+}
+
+// statProcessus lit /proc/<pid>/stat : défauts de page majeurs (pages relues depuis le disque)
+// et temps processeur (utilisateur + système, en secondes ; 100 tops par seconde sous Linux)
+func statProcessus(texte string) (int64, float64) {
+	i := strings.LastIndex(texte, ")")
+	if i < 0 {
+		return 0, 0
+	}
+	f := strings.Fields(texte[i+1:])
+	if len(f) < 13 {
+		return 0, 0
+	}
+	majeurs, _ := strconv.ParseInt(f[9], 10, 64)
+	u, _ := strconv.ParseFloat(f[11], 64)
+	s, _ := strconv.ParseFloat(f[12], 64)
+	return majeurs, (u + s) / 100
+}
+
+// compterCoeurs : nombre de processeurs d'une liste du noyau, par exemple « 0-3,5 » -> 5
+func compterCoeurs(liste string) int {
+	n := 0
+	for _, morceau := range strings.Split(strings.TrimSpace(liste), ",") {
+		if morceau == "" {
+			continue
+		}
+		a, b, intervalle := strings.Cut(morceau, "-")
+		debut, err1 := strconv.Atoi(a)
+		if !intervalle {
+			if err1 == nil {
+				n++
+			}
+			continue
+		}
+		fin, err2 := strconv.Atoi(b)
+		if err1 == nil && err2 == nil && fin >= debut {
+			n += fin - debut + 1
+		}
+	}
+	return n
+}
+
+// pressionMemoire : part du temps où des tâches attendent de la mémoire (PSI, « some avg10 »),
+// absente sur les noyaux anciens (Jetson Nano : 4.9)
+func pressionMemoire(texte string) *float64 {
+	for _, l := range strings.Split(texte, "\n") {
+		if !strings.HasPrefix(l, "some ") {
+			continue
+		}
+		for _, f := range strings.Fields(l) {
+			if v, ok := strings.CutPrefix(f, "avg10="); ok {
+				if x, err := strconv.ParseFloat(v, 64); err == nil {
+					return &x
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// frequences : fréquence actuelle la plus haute et fréquence maximale des cœurs (MHz)
+func frequences() (int, int) {
+	var cur, max int
+	dossiers, _ := filepath.Glob("/sys/devices/system/cpu/cpu[0-9]*/cpufreq")
+	for _, d := range dossiers {
+		if v, err := strconv.Atoi(lireFichier(filepath.Join(d, "scaling_cur_freq"))); err == nil && v/1000 > cur {
+			cur = v / 1000
+		}
+		if v, err := strconv.Atoi(lireFichier(filepath.Join(d, "cpuinfo_max_freq"))); err == nil && v/1000 > max {
+			max = v / 1000
+		}
+	}
+	return cur, max
+}
+
 func rss(pid int) int64 {
 	for _, l := range strings.Split(lireFichier("/proc/"+strconv.Itoa(pid)+"/status"), "\n") {
 		if strings.HasPrefix(l, "VmRSS:") {
@@ -180,10 +277,18 @@ func (c *Capteurs) Lire(dossier string, pidMoteur int) Mesure {
 		RamTotale: mi["MemTotal"], RamDisponible: mi["MemAvailable"], RamUtilisee: mi["MemTotal"] - mi["MemAvailable"],
 		SwapUtilise: mi["SwapTotal"] - mi["SwapFree"], CPU: c.cpu(), Temp: temperature(),
 		DisqueLibre: espaceDisque(dossier).Libre, AgentRSS: rss(os.Getpid())}
-	if f := lireFichier("/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq"); f != "" {
-		khz, _ := strconv.Atoi(f)
-		m.FreqMHz = khz / 1000
+	m.FreqMHz, m.FreqMaxMHz = frequences()
+	m.CoeursActifs = compterCoeurs(lireFichier("/sys/devices/system/cpu/online"))
+	m.CoeursTotal = compterCoeurs(lireFichier("/sys/devices/system/cpu/present"))
+	// « powersave » n'est un frein qu'avec les pilotes classiques (sur un PC, intel_pstate l'utilise
+	// par défaut sans brider)
+	if !strings.Contains(lireFichier("/sys/devices/system/cpu/cpu0/cpufreq/scaling_driver"), "pstate") {
+		m.Gouverneur = lireFichier("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor")
 	}
+	m.PressionMem = pressionMemoire(lireFichier("/proc/pressure/memory"))
+	vm := vmstat()
+	page := int64(os.Getpagesize())
+	m.SwapLu, m.SwapEcrit, m.OOM = vm["pswpin"]*page, vm["pswpout"]*page, vm["oom_kill"]
 	c.mu.Lock()
 	t := c.tegra
 	c.mu.Unlock()
@@ -221,6 +326,7 @@ func (c *Capteurs) Lire(dossier string, pidMoteur int) Mesure {
 	}
 	if pidMoteur > 0 {
 		m.MoteurRSS = rss(pidMoteur)
+		m.MoteurDefauts, m.MoteurCPU = statProcessus(lireFichier("/proc/" + strconv.Itoa(pidMoteur) + "/stat"))
 	}
 	return m
 }

@@ -22,3 +22,16 @@ def test_rapport_detail_par_composant():
                        "rapporte": {"poids": 136 * M, "cache_kv": 45 * M, "calcul": 17 * M, "sortie": M // 5}}}]
     pdf = produire([], obs, appareils)
     assert pdf.startswith(b"%PDF")
+
+
+def test_rapport_diagnostic():
+    from edgeslab import diagnostic as D
+    appareils = [{"id": "a1", "nom": "pi5", "materiel": {"ram_totale": 8 << 30},
+                  "sante": [D.constat("coeurs_eteints", "attention", "Des cœurs du processeur sont éteints", "2 cœurs actifs sur 4.",
+                                      "Mode maximal :", "sudo nvpmodel -m 0 && sudo jetson_clocks")]}]
+    swap = D.constat("swap", "probleme", "Mémoire pleine : le système utilise le swap", "5 Mo/s échangés.", "Réduisez le contexte.")
+    tests = [{"id": "t1", "appareil": "a1", "sous_type": "rapide", "modele": "org/Qwen2.5-0.5B-GGUF:Q4_K_M", "fini": 1.8e9,
+              "resultat": {"score": 40, "ecriture_tokens_s": 2.0, "ttft_s": 3.0, "diagnostic": [swap]}},
+             {"id": "t2", "appareil": "a1", "sous_type": "rapide", "fini": 1.8e9, "resultat": {"diagnostic": []}}]
+    assert produire(tests, [], appareils).startswith(b"%PDF")
+    assert produire(tests[1:], [], [{**appareils[0], "sante": []}]).startswith(b"%PDF")

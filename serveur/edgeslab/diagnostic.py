@@ -1,0 +1,211 @@
+# diagnostic : ce qui freine un appareil, dit en clair, avec la mesure qui le prouve et un conseil.
+#
+# Les règles lisent les mesures envoyées chaque seconde par l'agent. Les compteurs cumulés
+# (swap lu / écrit, pages du modèle relues, temps processeur du moteur) donnent un débit sur la
+# fenêtre étudiée : la durée d'une réponse, ou les 30 dernières secondes pour la santé en direct.
+#
+# Un constat : {code, niveau ("probleme" | "attention"), titre, detail, conseil, commande, preuves}
+# (commande : à lancer sur l'appareil, quand le conseil en demande une).
+import statistics
+
+MIO = 1024 ** 2
+
+SEUIL_SWAP_O_S = 256 * 1024       # échanges avec le swap (un appareil sain n'en a pas)
+SEUIL_SWAP_HAUSSE = 32 * MIO      # swap utilisé qui grossit pendant la fenêtre
+SEUIL_RELECTURE_S = 50            # défauts de page majeurs du moteur par seconde
+SEUIL_PRESSION_PCT = 10           # PSI mémoire « some avg10 »
+SEUIL_TEMP_C = 80                 # début du bridage de la Raspberry Pi
+SEUIL_FREQ_BRIDEE = 0.8           # fréquence sous 80 % du maximum
+SEUIL_AUTRES_CPU_PCT = 25         # processeur pris par d'autres programmes que le moteur
+SEUIL_LENT = 0.5                  # écriture sous la moitié de la vitesse estimée
+ORDRE = {"probleme": 0, "attention": 1}
+
+ALERTES_PI = {"bride": "un bridage en cours", "limite_temperature": "la limite de température atteinte",
+              "frequence_plafonnee": "une fréquence plafonnée"}
+CONSEIL_MEMOIRE = ("Réduisez le contexte, prenez une version plus légère du modèle (Q4 au lieu de Q8) ou passez "
+                   "le cache KV en q8_0 ; fermez aussi les autres programmes de l'appareil.")
+
+
+def _mo(n):
+    return f"{n / MIO:.0f} Mo" if n < 1024 * MIO else f"{n / 1024 ** 3:.1f} Go".replace(".", ",")
+
+
+def _n(v, d=0):
+    return f"{v:.{d}f}".replace(".", ",")
+
+
+def _entier(v):
+    return f"{v:,.0f}".replace(",", " ")
+
+
+def constat(code, niveau, titre, detail, conseil, commande=None, **preuves):
+    return {"code": code, "niveau": niveau, "titre": titre, "detail": detail, "conseil": conseil,
+            "commande": commande, "preuves": {k: v for k, v in preuves.items() if v is not None}}
+
+
+def fenetre(mesures, debut, fin):
+    return [m for m in mesures if debut - 0.5 <= m.get("t", 0) <= fin + 0.5]
+
+
+def debit(fen, cle):
+    """Hausse par seconde d'un compteur cumulé entre la première et la dernière mesure ;
+    None si moins de deux mesures ou si le compteur est reparti de zéro (moteur relancé)."""
+    v = [(m["t"], m[cle]) for m in fen if m.get(cle) is not None and m.get("t") is not None]
+    if len(v) < 2 or v[-1][0] - v[0][0] < 0.5:
+        return None
+    hausse = v[-1][1] - v[0][1]
+    return hausse / (v[-1][0] - v[0][0]) if hausse >= 0 else None
+
+
+def _valeurs(fen, cle):
+    return [m[cle] for m in fen if m.get(cle) is not None]
+
+
+def _memoire(fen):
+    c = []
+    echange = sum(x for x in (debit(fen, "swap_lu"), debit(fen, "swap_ecrit")) if x)
+    swap = _valeurs(fen, "swap_utilise")
+    hausse = (swap[-1] - swap[0]) if len(swap) >= 2 else 0
+    if echange > SEUIL_SWAP_O_S or hausse > SEUIL_SWAP_HAUSSE:
+        detail = (f"{_mo(echange)}/s échangés avec le swap" if echange > SEUIL_SWAP_O_S
+                  else f"Le swap a grossi de {_mo(hausse)}")
+        c.append(constat("swap", "probleme", "Mémoire pleine : le système utilise le swap",
+                         f"{detail} (swap utilisé : {_mo(max(swap) if swap else 0)}). Le swap est des centaines "
+                         "de fois plus lent que la RAM.", CONSEIL_MEMOIRE,
+                         echange_o_s=round(echange), swap_max_octets=max(swap) if swap else None))
+    relues = debit(fen, "moteur_defauts")
+    if relues is not None and relues > SEUIL_RELECTURE_S:
+        c.append(constat("relecture_modele", "probleme", "Le modèle ne tient plus en mémoire",
+                         "Le système a dû retirer une partie du modèle de la RAM : il la relit sans cesse depuis la "
+                         f"carte SD ou le disque ({_entier(relues)} lectures par seconde).", CONSEIL_MEMOIRE,
+                         pages_s=round(relues)))
+    pression = _valeurs(fen, "pression_memoire")
+    if pression and max(pression) > SEUIL_PRESSION_PCT and not c:
+        c.append(constat("pression_memoire", "attention", "Mémoire sous pression",
+                         f"Des programmes ont attendu de la mémoire {_n(max(pression))} % du temps.",
+                         CONSEIL_MEMOIRE, pression_pct=max(pression)))
+    return c
+
+
+def _chaleur(fen):
+    c = []
+    alertes = {a for m in fen for a in (m.get("alertes") or [])}
+    temps = _valeurs(fen, "temp_c")
+    tmax = max(temps) if temps else None
+    if "sous_tension" in alertes:
+        c.append(constat("alimentation", "probleme", "Alimentation trop faible",
+                         "La carte signale une sous-tension : elle baisse sa fréquence pour ne pas s'éteindre.",
+                         "Utilisez l'alimentation officielle de la carte (Raspberry Pi 5 : 5 V, 5 A) et un câble court."))
+    vues = [ALERTES_PI[a] for a in ALERTES_PI if a in alertes]
+    if vues:
+        c.append(constat("bridage", "probleme", "Bridage : le processeur ralentit",
+                         f"La carte signale {', '.join(vues)}" + (f" ; température maximale {_n(tmax)} °C." if tmax else "."),
+                         "Ajoutez un dissipateur ou un ventilateur, et posez la carte à l'air libre.",
+                         temp_max_c=tmax, alertes=sorted(alertes)))
+        return c
+    freqs = _valeurs(fen, "freq_mhz")
+    fmax = max(_valeurs(fen, "freq_max_mhz") or [0])
+    fmed = statistics.median(freqs) if freqs else None
+    if tmax is not None and tmax >= SEUIL_TEMP_C:
+        if fmed and fmax and fmed <= SEUIL_FREQ_BRIDEE * fmax:
+            c.append(constat("bridage", "attention", "Bridage thermique probable",
+                             f"{_n(tmax)} °C et processeur à {_n(fmed)} MHz sur {_n(fmax)} MHz possibles "
+                             f"({_n(100 * fmed / fmax)} %).",
+                             "Ajoutez un dissipateur ou un ventilateur, ou espacez les requêtes.",
+                             temp_max_c=tmax, freq_mhz=fmed, freq_max_mhz=fmax))
+        else:
+            c.append(constat("temperature", "attention", "Appareil très chaud",
+                             f"{_n(tmax)} °C : au-delà, la carte commence à ralentir pour refroidir.",
+                             "Ajoutez un dissipateur ou un ventilateur.", temp_max_c=tmax))
+    return c
+
+
+def _reglages_carte(fen):
+    c = []
+    derniere = fen[-1]
+    actifs, total = derniere.get("coeurs_actifs"), derniere.get("coeurs_total")
+    if actifs and total and actifs < total:
+        c.append(constat("coeurs_eteints", "attention", "Des cœurs du processeur sont éteints",
+                         f"{actifs} cœurs actifs sur {total} : l'appareil est dans un mode basse consommation.",
+                         "Sur une Jetson, passez en mode maximal (tous les cœurs, fréquences hautes) :",
+                         "sudo nvpmodel -m 0 && sudo jetson_clocks", coeurs_actifs=actifs, coeurs_total=total))
+    if derniere.get("gouverneur") == "powersave":
+        c.append(constat("gouverneur", "attention", "Processeur en mode économie",
+                         "Le gouverneur de fréquence est « powersave » : le processeur reste à sa fréquence la plus basse.",
+                         "Sur l'appareil, passez le processeur en mode performance :",
+                         "echo performance | sudo tee /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor"))
+    return c
+
+
+def _gpu(contexte):
+    couches = (contexte or {}).get("couches_gpu")
+    if (contexte or {}).get("acceleration", "cpu") == "cpu" or not couches or len(couches) != 2:
+        return []
+    faites, total = couches
+    if total and faites < total:
+        return [constat("gpu_partiel", "attention", "Le modèle n'est pas entièrement sur la carte graphique",
+                        f"{faites} couches sur {total} sur le GPU : les autres tournent sur le processeur, plus lent.",
+                        "Si la mémoire le permet, mettez toutes les couches sur le GPU (réglage « couches GPU »), "
+                        "ou prenez une version plus légère du modèle.", couches_gpu=faites, couches=total)]
+    return []
+
+
+def _arret(moteur):
+    if (moteur or {}).get("arret") == "memoire":
+        return [constat("moteur_tue", "probleme", "Le moteur a été arrêté faute de mémoire",
+                        "Le système a arrêté llama-server parce que la mémoire était pleine.", CONSEIL_MEMOIRE)]
+    return []
+
+
+def trier(constats):
+    return sorted(constats, key=lambda c: ORDRE.get(c["niveau"], 9))
+
+
+def diagnostiquer(fen, mesures=None, contexte=None):
+    """Constats sur une réponse : fen = mesures de l'appareil pendant la génération, mesures =
+    résultats de la génération (vitesse), contexte = {acceleration, couches_gpu, vitesse_estimee}."""
+    mesures, contexte = mesures or {}, contexte or {}
+    c = _gpu(contexte)
+    if fen:
+        memoire = _memoire(fen)
+        c += memoire + _chaleur(fen) + _reglages_carte(fen)
+        cpu = _valeurs(fen, "cpu_pct")
+        moteur = debit(fen, "moteur_cpu_s")
+        coeurs = fen[-1].get("coeurs_actifs")
+        # sous pression mémoire, le moteur attend le disque et le noyau travaille à libérer de la
+        # RAM : le processeur pris « ailleurs » vient de là, pas d'un autre programme
+        if cpu and moteur is not None and coeurs and not memoire:
+            total, du_moteur = statistics.mean(cpu), min(100.0, 100 * moteur / coeurs)
+            if total - du_moteur > SEUIL_AUTRES_CPU_PCT:
+                c.append(constat("processeur_occupe", "attention", "Un autre programme occupe le processeur",
+                                 f"Processeur utilisé à {_n(total)} %, dont {_n(du_moteur)} % par le moteur.",
+                                 "Fermez les programmes lourds de l'appareil pendant les tests.",
+                                 cpu_pct=round(total), moteur_pct=round(du_moteur)))
+    vitesse, attendue = mesures.get("ecriture_tokens_s"), contexte.get("vitesse_estimee")
+    if not c and vitesse and attendue and (mesures.get("tokens_generes") or 0) >= 16 and vitesse < SEUIL_LENT * attendue:
+        c.append(constat("lent", "attention", "Plus lent que prévu",
+                         f"{_n(vitesse, 1)} tokens/s écrits, pour ≈ {_n(attendue, 1)} attendus d'après la bande "
+                         "passante mémoire de la carte.",
+                         "Lancez les tests « Chauffe » et « Carte graphique » pour trouver la cause, ou essayez "
+                         "moins de threads.", ecriture_tokens_s=vitesse, vitesse_estimee=attendue))
+    return trier(c)
+
+
+def sante(recentes, moteur=None, acceleration="cpu"):
+    """Santé en direct d'un appareil (30 dernières secondes de mesures, état du moteur)."""
+    c = _arret(moteur)
+    if moteur and moteur.get("etat") == "pret":
+        c += _gpu({"acceleration": acceleration, "couches_gpu": moteur.get("couches_gpu")})
+    if recentes:
+        c += _memoire(recentes) + _chaleur(recentes) + _reglages_carte(recentes)
+    return trier(c)
+
+
+def fusionner(listes):
+    """Constats de plusieurs réponses (un test) : un seul par code, le plus grave."""
+    garde = {}
+    for liste in listes:
+        for x in liste or []:
+            if x["code"] not in garde or ORDRE[x["niveau"]] < ORDRE[garde[x["code"]]["niveau"]]:
+                garde[x["code"]] = x
+    return trier(garde.values())

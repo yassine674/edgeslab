@@ -22,6 +22,28 @@ Choisir, optimiser, faire tourner et mesurer des LLM **locaux** sur des **edge d
 
 Interface en français et en anglais, thème clair et sombre.
 
+## Diagnostic : ce qui freine un appareil
+
+Après chaque réponse, chaque test, et en direct sur la page de l'appareil (« Santé de
+l'appareil »), EdgesLab dit en clair ce qui le ralentit, avec la mesure qui le prouve et un
+conseil (`serveur/edgeslab/diagnostic.py`) :
+
+| Constat | Mesure utilisée |
+|---|---|
+| Mémoire pleine, le système utilise le swap | octets lus et écrits dans le swap par seconde (`/proc/vmstat`), pas la taille du swap : un vieux swap immobile ne freine rien |
+| Le modèle ne tient plus en mémoire | lectures du modèle depuis la carte SD ou le disque (défauts de page majeurs de llama-server) |
+| Mémoire sous pression | part du temps passé à attendre de la mémoire (PSI, noyaux récents) |
+| Moteur arrêté faute de mémoire | llama-server tué par le système (SIGKILL non demandé, compteur `oom_kill`) |
+| Bridage, alimentation trop faible | alertes de la Raspberry Pi (`vcgencmd get_throttled`), sinon chaleur au-delà de 80 °C avec une fréquence sous 80 % du maximum |
+| Cœurs éteints, mode économie | cœurs actifs contre cœurs présents (mode basse consommation d'une Jetson), gouverneur `powersave` |
+| Modèle pas entièrement sur la carte graphique | couches mises sur le GPU, lues dans le journal de llama.cpp |
+| Un autre programme occupe le processeur | processeur total moins celui du moteur |
+| Plus lent que prévu | écriture sous la moitié de la vitesse attendue, sans autre cause trouvée |
+
+Essayé sur un appareil simulé (conteneur) : aucun constat sur un essai normal ; avec la RAM
+limitée sous la taille du modèle, l'écriture tombe de 35,5 à 1,6 tokens/s et le diagnostic
+trouve le swap et la relecture du modèle ; plus bas encore, le moteur est arrêté et l'erreur le dit.
+
 ## Comment l'optimisation est calculée
 
 1. L'agent détecte le matériel : cœurs **physiques**, RAM disponible maintenant, carte graphique
@@ -165,7 +187,7 @@ d'Internet, et seulement pour chercher et télécharger de nouveaux modèles ou 
 (`.github/workflows/agent.yml`) :
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag v1.1.0 && git push origin v1.1.0
 ```
 
 ## Développement
@@ -198,7 +220,5 @@ Aucune mesure n'a encore été faite sur la Raspberry Pi ni sur la Jetson.
 
 - Répartition d'un gros modèle sur plusieurs edges (mode RPC de llama.cpp).
 - Assistant de choix de modèle.
-- Diagnostic précis des problèmes.
 - Parole (whisper.cpp) et génération d'images (stable-diffusion.cpp).
-- Rapport PDF.
 - Appareils hors du réseau local (Headscale).

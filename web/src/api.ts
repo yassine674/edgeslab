@@ -1,5 +1,6 @@
 // accès au serveur du PC + état partagé en direct (événements SSE).
 import { useSyncExternalStore } from "react";
+import type { Constat } from "./components/Constats";
 
 export type Mesure = {
   t: number;
@@ -31,6 +32,7 @@ export type Appareil = {
   acceleration: "cpu" | "cuda" | "vulkan" | "metal";
   rendement: number | null;
   surcout_moteur?: number | null;
+  sante?: Constat[];
   compat?: string | null;
   moteur: {
     etat: string;
@@ -40,6 +42,8 @@ export type Appareil = {
     chargement_s?: number;
     memoire_octets?: number;
     tampons?: { poids?: number; cache_kv?: number; calcul?: number; sortie?: number } | null;
+    couches_gpu?: [number, number] | null;
+    arret?: string;
     journal?: string[];
   };
   modeles_locaux: { chemin: string; taille: number }[];

@@ -39,6 +39,8 @@ type Moteur struct {
 	Chargement float64
 	Memoire    int64
 	Tampons    map[string]int64
+	CouchesGPU []int  // couches mises sur le GPU, couches du modèle (journal de llama.cpp)
+	Arret      string // cause d'un arrêt non demandé : memoire | tue | plantage | code
 	Pid        int
 }
 
@@ -50,6 +52,42 @@ type Moteur struct {
 var ligneTampon = regexp.MustCompile(`(\S+)\s+(model|KV|compute|output) buffer size =\s+([\d.]+) MiB`)
 
 var nomTampon = map[string]string{"model": "poids", "KV": "cache_kv", "compute": "calcul", "output": "sortie"}
+
+// « load_tensors: offloaded 22/29 layers to GPU » (aussi dans les anciennes versions, b5050)
+var ligneCouches = regexp.MustCompile(`offloaded (\d+)/(\d+) layers to GPU`)
+
+func lireCouches(journal []string) []int {
+	for _, l := range journal {
+		if m := ligneCouches.FindStringSubmatch(l); m != nil {
+			a, _ := strconv.Atoi(m[1])
+			b, _ := strconv.Atoi(m[2])
+			return []int{a, b}
+		}
+	}
+	return nil
+}
+
+// causeArret : pourquoi llama-server s'est arrêté sans qu'on le demande. Un SIGKILL que l'agent
+// n'a pas envoyé vient presque toujours du noyau à court de mémoire (OOM killer) ; le compteur
+// oom_kill le confirme quand le noyau l'a (absent sur la Jetson Nano, noyau 4.9).
+func causeArret(err error, oomAvant, oomApres int64, oomConnu bool) (string, string) {
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		if st, ok := ee.Sys().(syscall.WaitStatus); ok {
+			if st.Signaled() {
+				if st.Signal() == syscall.SIGKILL {
+					if !oomConnu || oomApres > oomAvant {
+						return "memoire", "llama-server a été arrêté par le système, faute de mémoire"
+					}
+					return "tue", "llama-server a été tué (signal KILL)"
+				}
+				return "plantage", fmt.Sprintf("llama-server a planté (%v)", st.Signal())
+			}
+			return "code", fmt.Sprintf("llama-server s'est arrêté (code %d)", st.ExitStatus())
+		}
+	}
+	return "code", fmt.Sprintf("llama-server s'est arrêté (%v)", err)
+}
 
 // lireTampons additionne, par nature, les tampons rapportés par llama.cpp (toutes zones
 // confondues : processeur, carte graphique, mémoire épinglée). nil si le journal n'en dit rien.
@@ -80,7 +118,8 @@ func (m *Moteur) etatMessage() map[string]any {
 		j = j[len(j)-30:]
 	}
 	return map[string]any{"type": "moteur", "etat": m.Etat, "modele": m.Modele, "args": m.Args, "variante": m.Variante,
-		"detail": m.Detail, "journal": j, "chargement_s": m.Chargement, "memoire_octets": m.Memoire, "tampons": m.Tampons, "pid": m.Pid}
+		"detail": m.Detail, "journal": j, "chargement_s": m.Chargement, "memoire_octets": m.Memoire, "tampons": m.Tampons,
+		"couches_gpu": m.CouchesGPU, "arret": m.Arret, "pid": m.Pid}
 }
 
 func trouverServeur(dossier string) string {
@@ -238,6 +277,11 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 	}
 
 	avant := meminfo()["MemAvailable"]
+	oomAvant, oomConnu := vmstat()["oom_kill"]
+	arret := func(err error) (string, string) {
+		apres := vmstat()["oom_kill"]
+		return causeArret(err, oomAvant, apres, oomConnu)
+	}
 	cmd := exec.Command(binaire, args...)
 	cmd.Env = append(os.Environ(), envMoteur(binaire))
 	cmd.Dir = filepath.Dir(binaire)
@@ -246,6 +290,7 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 	m := a.moteur
 	m.mu.Lock()
 	m.Etat, m.Modele, m.Args, m.Variante, m.Detail, m.Journal, m.Port, m.Tampons = "demarrage", fmt.Sprint(p["modele"]), argsOrigine, variante, "chargement du modèle", nil, port, nil
+	m.CouchesGPU, m.Arret = nil, ""
 	m.mu.Unlock()
 	debut := time.Now()
 	if err := cmd.Start(); err != nil {
@@ -280,14 +325,18 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 	for {
 		select {
 		case err := <-termine:
+			cause, texte := arret(err)
 			m.mu.Lock()
 			j := m.Journal
 			if len(j) > 8 {
 				j = j[len(j)-8:]
 			}
-			m.Etat, m.Detail, m.cmd, m.Pid = "erreur", fmt.Sprintf("llama-server s'est arrêté (%v)", err), nil, 0
+			m.Etat, m.Detail, m.Arret, m.cmd, m.Pid = "erreur", texte, cause, nil, 0
 			m.mu.Unlock()
 			a.envoyer(m.etatMessage())
+			if cause == "memoire" {
+				return nil, fmt.Errorf("le moteur n'a pas pu charger le modèle : %s ; réduisez le contexte ou prenez une version plus légère du modèle", texte)
+			}
 			return nil, fmt.Errorf("le moteur n'a pas pu charger le modèle : %s", strings.Join(j, " | "))
 		case <-limite:
 			a.arreterMoteur()
@@ -313,21 +362,23 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 		memoire = r
 	}
 	m.mu.Lock()
-	tampons := lireTampons(m.Journal)
-	m.Etat, m.Detail, m.Chargement, m.Memoire, m.Tampons = "pret", "", chargement, memoire, tampons
+	tampons, couches := lireTampons(m.Journal), lireCouches(m.Journal)
+	m.Etat, m.Detail, m.Chargement, m.Memoire, m.Tampons, m.CouchesGPU = "pret", "", chargement, memoire, tampons, couches
 	m.mu.Unlock()
 	a.envoyer(m.etatMessage())
 	go func() {
 		// si llama-server s'arrête plus tard (manque de mémoire...), le PC doit le savoir
 		err := <-termine
+		cause, texte := arret(err)
 		m.mu.Lock()
 		if m.cmd == cmd {
-			m.Etat, m.Detail, m.cmd, m.Pid = "erreur", fmt.Sprintf("llama-server s'est arrêté (%v)", err), nil, 0
+			m.Etat, m.Detail, m.Arret, m.cmd, m.Pid = "erreur", texte, cause, nil, 0
 		}
 		m.mu.Unlock()
 		a.envoyer(m.etatMessage())
 	}()
-	return map[string]any{"chargement_s": chargement, "memoire_octets": memoire, "tampons": tampons, "port": port}, nil
+	return map[string]any{"chargement_s": chargement, "memoire_octets": memoire, "tampons": tampons, "couches_gpu": couches,
+		"port": port}, nil
 }
 
 // relaie une requête de chat à llama-server et renvoie chaque morceau du flux au PC

@@ -106,6 +106,36 @@ class Pdf(FPDF):
         self.ln(3)
 
 
+NIVEAUX = {"probleme": "Problème", "attention": "À surveiller"}
+
+
+def diagnostic(pdf, tests, appareils, noms):
+    """Ce qui a freiné les appareils pendant les tests (swap, bridage, alimentation...), puis leur
+    santé au moment du rapport. Les tests faits avant le diagnostic (sans la clé) sont ignorés."""
+    suivis = [t for t in tests if "diagnostic" in (t.get("resultat") or {})]
+    sante = [(a, c) for a in appareils for c in a.get("sante") or []]
+    if not suivis and not sante:
+        return
+    pdf.titre("Diagnostic : ce qui a freiné les appareils")
+    lignes, conseils = [], {}
+    for t in sorted(suivis, key=lambda t: t.get("fini") or t.get("cree") or 0, reverse=True)[:30]:
+        for c in t["resultat"]["diagnostic"]:
+            lignes.append([_date(t.get("fini") or t.get("cree")), noms.get(t.get("appareil"), "–"),
+                           NOMS_TESTS.get(t.get("sous_type"), t.get("sous_type") or "–"),
+                           NIVEAUX.get(c.get("niveau"), "–"), f"{c['titre']}. {c['detail']}"])
+            conseils.setdefault(c["code"], c)
+    for a, c in sante:
+        lignes.append(["maintenant", a["nom"], "Santé", NIVEAUX.get(c.get("niveau"), "–"), f"{c['titre']}. {c['detail']}"])
+        conseils.setdefault(c["code"], c)
+    if lignes:
+        pdf.tableau(["Date", "Appareil", "Test", "Niveau", "Constat et mesure"], lignes, (26, 20, 22, 22, 88))
+        for c in conseils.values():
+            pdf.note(f"{c['titre']} : {c['conseil']}" + (f" {c['commande']}" if c.get("commande") else ""))
+    else:
+        pdf.note("Aucun frein relevé pendant les tests : ni swap, ni pages du modèle relues depuis le stockage, ni "
+                 "bridage, ni sous-tension, ni cœurs éteints.")
+
+
 def produire(tests, observations, appareils, choisi=None):
     """tests : tâches de test terminées ; appareils : états (Concentrateur.etats()). -> octets PDF."""
     noms = {a["id"]: a["nom"] for a in appareils}
@@ -171,6 +201,8 @@ def produire(tests, observations, appareils, choisi=None):
                     (26, 22, 22, 34, 20, 18, 18, 18), droite=(4, 5, 6, 7))
     else:
         pdf.note("Aucun test terminé.")
+
+    diagnostic(pdf, tests, appareils, noms)
 
     pdf.titre("Mémoire : estimée, rapportée par llama.cpp, mesurée")
     if observations:

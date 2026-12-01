@@ -2010,7 +2010,12 @@ kbd {
     gap: 12px;
   }
   .rangee .rangee-droite {
-    grid-column: 2 / -1;
+    grid-column: 2;
+  }
+  /* la flèche reste en haut à droite, même quand la partie droite passe à la ligne */
+  .rangee .rangee-fleche {
+    grid-column: 3;
+    grid-row: 1;
   }
 }
 @media (hover: none) {
@@ -2503,4 +2508,80 @@ textarea.champ {
 .marque-appareil {
   color: var(--ink-2);
   background: var(--raised-2);
+}
+
+/* diagnostic : ce qui freine l'appareil (components/Constats.tsx) */
+.constats {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+}
+.constat {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--hairline);
+  min-width: 0;
+}
+.constat:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.constat:last-child {
+  padding-bottom: 0;
+}
+.constat > .point {
+  margin-top: 6px;
+}
+.constat-texte {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.constat-titre {
+  font-weight: 600;
+}
+.constat-detail {
+  color: var(--ink-2);
+}
+.constat-conseil {
+  color: var(--ink-3);
+  font-size: 13px;
+}
+.constat-commande {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-top: 4px;
+}
+.constats-reponse > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  list-style: none;
+  min-width: 0;
+  font-size: 13px;
+}
+.constats-reponse > summary::-webkit-details-marker {
+  display: none;
+}
+.constats-resume {
+  color: var(--ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.constats-reponse[open] > summary {
+  margin-bottom: 12px;
+}
+.constats-reponse > .constats {
+  padding: 14px 16px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--card);
 }

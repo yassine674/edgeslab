@@ -1,5 +1,6 @@
 import {
   Activity,
+  HeartPulse,
   Boxes,
   ChevronRight,
   CircuitBoard,
@@ -28,6 +29,7 @@ import {
   type Appareil,
 } from "../api";
 import { Barre, Fait } from "../components/commun";
+import { Constats, compteConstats } from "../components/Constats";
 import {
   Depliable,
   Groupe,
@@ -177,6 +179,46 @@ function MesureCarte({
         {valeur}
       </span>
     </div>
+  );
+}
+
+// santé en direct : ce qui freine l'appareil en ce moment (30 dernières secondes de mesures)
+function Sante({ a }: { a: Appareil }) {
+  const liste = a.sante ?? [];
+  const compte = compteConstats(liste);
+  return (
+    <Depliable
+      key={compte ? "a-signaler" : "rien"}
+      icone={<HeartPulse size={20} strokeWidth={1.6} />}
+      titre={t("Santé de l'appareil")}
+      description={
+        compte
+          ? liste[0].titre
+          : fr(
+              "Ni swap, ni bridage, ni sous-tension, tous les cœurs actifs",
+              "No swap, no throttling, no undervoltage, all cores online",
+            )
+      }
+      droite={
+        compte ? (
+          <span className={`etiquette ${compte.classe}`}>{compte.texte}</span>
+        ) : (
+          <span className="etiquette ok">{t("Rien à signaler")}</span>
+        )
+      }
+      ouvert={!!compte}
+    >
+      {compte ? (
+        <Constats liste={liste} />
+      ) : (
+        <p className="faible petit" style={{ margin: 0 }}>
+          {fr(
+            "EdgesLab surveille la mémoire (swap, pages du modèle relues depuis la carte SD), la chaleur, l'alimentation, les cœurs et la fréquence du processeur, et le moteur.",
+            "EdgesLab watches memory (swap, model pages re-read from the SD card), heat, power supply, CPU cores and frequency, and the engine.",
+          )}
+        </p>
+      )}
+    </Depliable>
   );
 }
 
@@ -392,6 +434,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
       )}
 
       <Groupe titre={fr("En direct", "Live")}>
+        {a.en_ligne && <Sante a={a} />}
         <Depliable
           icone={<Activity size={20} strokeWidth={1.6} />}
           titre={t("Mesures en direct")}
@@ -461,7 +504,8 @@ function FicheAppareil({ a }: { a: Appareil }) {
                   valeur={octets(m.swap_utilise)}
                   serie={serie.map((x) => x.swap_utilise)}
                   couleur={
-                    m.swap_utilise > 64 * 1024 ** 2
+                    // rouge seulement si le swap travaille (diagnostic), pas pour un vieux swap immobile
+                    a.sante?.some((c) => c.code === "swap")
                       ? "var(--danger)"
                       : "var(--ink-3)"
                   }

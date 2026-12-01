@@ -10,6 +10,7 @@ import statistics
 import time
 from pathlib import Path
 
+from . import diagnostic as D
 from . import estimation as E
 from .appareils import ErreurAppareil
 
@@ -47,9 +48,18 @@ def mediane(valeurs):
     return statistics.median(v) if v else None
 
 
+MEMOIRE_PLEINE = ("swap", "relecture_modele", "moteur_tue")
+
+
+def memoire_pleine(point):
+    """Le diagnostic de la réponse a vu la mémoire déborder (swap actif, modèle relu depuis le disque).
+    On regarde l'activité, pas la taille du swap : un vieux swap immobile ne freine rien."""
+    return any(c.get("code") in MEMOIRE_PLEINE for c in point.get("diagnostic") or [])
+
+
 def score(m):
     """Score sur 100 : vitesse d'écriture (60 %, échelle log 2 -> 20 tokens/s) et réactivité
-    (40 %, premier mot 10 s -> 0,5 s) ; plafonné à 60 si l'appareil utilise le swap. (edgefit/banc.py)"""
+    (40 %, premier mot 10 s -> 0,5 s) ; plafonné à 60 si la mémoire a débordé. (edgefit/banc.py)"""
     import math
     tps, ttft = m.get("ecriture_tokens_s"), m.get("ttft_s")
     if not tps or not ttft:
@@ -58,7 +68,7 @@ def score(m):
     v = borne(math.log(tps / 2) / math.log(10))
     r = borne(math.log(10 / ttft) / math.log(20))
     s = round(100 * (0.6 * v + 0.4 * r))
-    if m.get("swap_max_octets", 0) > 64 * 1024 ** 2:
+    if m.get("memoire_pleine"):
         s = min(s, 60)
     return s
 
@@ -68,6 +78,7 @@ class Essais:
         self.stockage = stockage
         self.c = concentrateur
         self.x = execution
+        self.constats = {}   # tâche -> diagnostics de chaque réponse du test en cours
 
     def lancer(self, type_, appareil_id, modele_id, reglages, options=None):
         if type_ not in TESTS:
@@ -77,9 +88,14 @@ class Essais:
 
         async def travail(ctx):
             self.c.definir_activite(appareil_id, "test", type_, ctx.id)
+            self.constats[ctx.id] = []
             try:
-                return await fonction(ctx, appareil_id, modele_id, reglages, options)
+                res = await fonction(ctx, appareil_id, modele_id, reglages, options)
+                # ce qui a freiné l'appareil pendant le test : un constat par cause, le plus grave
+                res["diagnostic"] = D.fusionner(self.constats[ctx.id])
+                return res
             finally:
+                self.constats.pop(ctx.id, None)
                 self.c.definir_activite(appareil_id)
 
         return self.x.taches.lancer("test", travail, sous_type=type_, appareil=appareil_id, modele=modele_id,
@@ -90,6 +106,7 @@ class Essais:
 
     async def _mesure(self, ctx, a, n_prompt, n_gen, decalage=0, etiquette=None):
         res = await self.x.generer(a, corps(n_prompt, n_gen, decalage))
+        self.constats.setdefault(ctx.id, []).append(res["mesures"].get("diagnostic"))
         point = {**res["mesures"], "etiquette": etiquette}
         await ctx.evenement({"type": "point", "point": point})
         return point
@@ -164,7 +181,7 @@ class Essais:
             except ErreurAppareil as e:
                 essais.append({"contexte": c, "resultat": "echec", "message": str(e), "estime_octets": est["total"]})
                 break
-            swap = p.get("swap_max_octets", 0) > 64 * 1024 ** 2
+            swap = memoire_pleine(p)
             essais.append({"contexte": c, "resultat": "swap" if swap else "ok", "memoire_octets": dem.get("memoire_octets"),
                            "estime_octets": est["total"], "ecriture_tokens_s": p.get("ecriture_tokens_s")})
             if swap:
@@ -280,6 +297,7 @@ class Essais:
                 r["estime_octets"] = demarrage["estimation"]["total"]
             if demarrage.get("vitesse_estimee"):
                 r["vitesse_estimee"] = demarrage["vitesse_estimee"]
+        r["memoire_pleine"] = any(memoire_pleine(p) for p in points)
         r["score"] = score(r)
         r["bridage"] = any(p.get("bridage") for p in points)
         return r

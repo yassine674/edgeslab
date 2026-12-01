@@ -52,7 +52,8 @@ jobs:
         run: |
           npm install --no-audit --no-fund
           npx tauri icon icone.svg
-          npx tauri build --bundles deb
+          # un téléchargement de Tauri (greffon GStreamer) échoue parfois chez GitHub : un second essai
+          npx tauri build --bundles deb || (sleep 30 && npx tauri build --bundles deb)
       - uses: actions/upload-artifact@v4
         with:
           name: bureau

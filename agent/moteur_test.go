@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"os/exec"
+	"testing"
+)
 
 func TestLireTampons(t *testing.T) {
 	journal := []string{
@@ -22,5 +25,36 @@ func TestLireTampons(t *testing.T) {
 	}
 	if lireTampons([]string{"rien"}) != nil {
 		t.Fatal("un journal sans tampon doit donner nil")
+	}
+}
+
+func TestLireCouches(t *testing.T) {
+	j := []string{"llm_load_tensors: offloading 22 repeating layers to GPU", "load_tensors: offloaded 22/29 layers to GPU"}
+	if c := lireCouches(j); len(c) != 2 || c[0] != 22 || c[1] != 29 {
+		t.Fatalf("couches : %v", c)
+	}
+	if lireCouches([]string{"rien"}) != nil {
+		t.Fatal("sans ligne : nil")
+	}
+}
+
+func TestCauseArret(t *testing.T) {
+	err := exec.Command("sh", "-c", "kill -KILL $$").Run()
+	if c, _ := causeArret(err, 3, 4, true); c != "memoire" {
+		t.Fatalf("KILL + oom_kill monté : %s", c)
+	}
+	if c, _ := causeArret(err, 0, 0, false); c != "memoire" {
+		t.Fatalf("KILL sans compteur oom (noyau ancien) : %s", c)
+	}
+	if c, _ := causeArret(err, 4, 4, true); c != "tue" {
+		t.Fatalf("KILL sans oom : %s", c)
+	}
+	err = exec.Command("sh", "-c", "kill -SEGV $$").Run()
+	if c, _ := causeArret(err, 0, 0, true); c != "plantage" {
+		t.Fatalf("SEGV : %s", c)
+	}
+	err = exec.Command("sh", "-c", "exit 3").Run()
+	if c, txt := causeArret(err, 0, 0, true); c != "code" || txt != "llama-server s'est arrêté (code 3)" {
+		t.Fatalf("code 3 : %s %s", c, txt)
 	}
 }
