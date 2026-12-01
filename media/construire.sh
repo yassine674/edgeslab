@@ -30,7 +30,7 @@ for arch in $ARCHS; do
   b="$SRC/build-$arch"
   eval cmake -S "$SRC/whisper.cpp" -B "$b/whisper" $COMMUN $CROISE -DWHISPER_BUILD_TESTS=OFF -DWHISPER_BUILD_SERVER=OFF
   cmake --build "$b/whisper" -j"$(nproc)" --target whisper-cli
-  eval cmake -S "$SRC/sd.cpp" -B "$b/sd" $COMMUN $CROISE -DSD_BUILD_SHARED_LIBS=OFF
+  eval cmake -S "$SRC/sd.cpp" -B "$b/sd" $COMMUN $CROISE -DSD_BUILD_SHARED_LIBS=OFF -DSD_WEBP=OFF -DSD_WEBM=OFF
   cmake --build "$b/sd" -j"$(nproc)" --target sd-cli
   mkdir -p "$b/paquet"
   cp "$b/whisper/bin/whisper-cli" "$b/sd/bin/sd-cli" "$b/paquet/"

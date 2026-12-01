@@ -112,7 +112,7 @@ Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
      l'appareil à la première utilisation.
    - Modèles : Whisper tiny / base / small (q5_1), SD-Turbo q8_0 (1,9 Go, licence Stability AI Community).
    - Mesures : durée, rapport au temps réel (parole), secondes par étape (images), mémoire maximale.
-   - Compilés une fois sur GitHub (workflow `outils.yml`, tag `outils-1`), téléchargés par le Dockerfile :
+   - Compilés une fois sur GitHub (workflow `outils.yml`, tag `outils-2` ; `outils-1` a échoué : libwebp et gcc 10, WebP désactivé), téléchargés par le Dockerfile :
      sur le PC portable, stable-diffusion.cpp seul demande environ 2 h de compilation pour l'ARM.
    - Binaires ARM vérifiés : AArch64, glibc 2.29 au plus, aucune bibliothèque à installer.
    - Essayé sur l'appareil simulé (x86_64) : ajout de l'appareil par le parcours réel, outils envoyés

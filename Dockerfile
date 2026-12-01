@@ -28,7 +28,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/*
 # outils de parole (whisper.cpp) et d'images (stable-diffusion.cpp) pour les edges : compilés une fois
 # par .github/workflows/outils.yml (aucun binaire ARM Linux n'est publié par ces projets)
-ARG OUTILS=outils-1
+ARG OUTILS=outils-2
 ARG DEPOT=yassine674/edgeslab
 RUN mkdir -p /opt/outils-media && for a in arm64 amd64; do curl -fsSL -o /opt/outils-media/outils-linux-$a.tar.gz \
       "https://github.com/${DEPOT}/releases/download/${OUTILS}/outils-linux-$a.tar.gz"; done
