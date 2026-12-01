@@ -190,6 +190,8 @@ const EN: Record<string, string> = {
   "Moteur, colonne llama.cpp : mémoire mesurée moins les tampons rapportés (processus, tokenizer, pilote GPU).": "Engine, llama.cpp column: measured memory minus reported buffers (process, tokenizer, GPU driver).",
   "Surcoût du moteur mesuré sur cet appareil": "Engine overhead measured on this device",
   Diagnostic: "Diagnosis",
+  "Quel modèle choisir ?": "Which model should I pick?",
+  "Dites ce que vous voulez faire : EdgesLab classe les modèles pour chacun de vos appareils.": "Say what you want to do: EdgesLab ranks the models for each of your devices.",
   "Rien à signaler": "All clear",
   "Santé de l'appareil": "Device health",
   "Ni swap, ni bridage, ni coupure d'alimentation pendant ce test : l'appareil a tourné à plein régime.": "No swap, no throttling, no power drop during this test: the device ran at full speed.",

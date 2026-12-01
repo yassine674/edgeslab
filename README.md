@@ -22,6 +22,22 @@ Choisir, optimiser, faire tourner et mesurer des LLM **locaux** sur des **edge d
 
 Interface en français et en anglais, thème clair et sombre.
 
+## Choisir un modèle
+
+Page Modèles, « Quel modèle choisir ? » : on dit ce qu'on veut faire (discuter, rédiger et
+résumer, écrire du code, raisonner, comprendre des images, chercher dans des documents), si on a
+besoin du français, sa priorité (rapidité, qualité, économie) et la longueur des textes. EdgesLab
+classe les modèles de la sélection pour chaque appareil (`serveur/edgeslab/assistant.py`) :
+
+- usages et langues relevés dans les fiches officielles des modèles (`selection.json` : `usages`,
+  `francais`, `source_langues`) ; les modèles qui ne parlent qu'anglais sont écartés si le français
+  est demandé ;
+- version, contexte et mémoire calculés comme sur la page Exécuter ; les versions de moins de
+  3,5 bits par poids ne passent que si rien d'autre ne tient, et c'est signalé ;
+- vitesse mesurée si un test rapide ou général a déjà tourné sur l'appareil avec cette version,
+  sinon estimée (≈) d'après la bande passante mémoire de la carte ;
+- note : qualité (taille du modèle, compression) et vitesse pesées selon la priorité.
+
 ## Diagnostic : ce qui freine un appareil
 
 Après chaque réponse, chaque test, et en direct sur la page de l'appareil (« Santé de

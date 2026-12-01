@@ -1,0 +1,897 @@
+Build llama.cpp locally
+
+The main product of this project is the  library. Its C-style interface can be found in include/llama.h.
+
+The project also includes many example programs and tools using the  library. The examples range from simple, minimal code snippets to sophisticated sub-projects such as an OpenAI-compatible HTTP server.
+
+**To get the Code:**
+
+The following sections describe how to build with different backends and options.
+
+* CPU Build
+* BLAS Build
+* Metal Build
+* SYCL
+* CUDA
+* MUSA
+* HIP
+* Vulkan
+* CANN
+* ZenDNN
+* Arm® KleidiAI™
+* OpenCL
+* Android
+* OpenVINO
+* Hexagon
+* Notes about GPU-accelerated backends
+
+CPU Build
+
+Build llama.cpp using :
+
+**Notes**:
+
+- For faster compilation, add the  argument to run multiple jobs in parallel, or use a generator that does this automatically such as Ninja. For example,  will run 8 jobs in parallel.
+- For faster repeated compilation, install ccache
+- For debug builds, there are two cases:
+
+    1. Single-config generators (e.g. default = ; note that they just ignore the  flag):
+
+       
+
+    2. Multi-config generators ( param set to Visual Studio, XCode...):
+
+       
+
+    For more details and a list of supported generators, see the CMake documentation.
+- For static builds, add :
+  
+
+- Building for Windows (x86, x64 and arm64) with MSVC or clang as compilers:
+    - Install Visual Studio 2022, e.g. via the Community Edition. In the installer, select at least the following options (this also automatically installs the required additional tools like CMake,...):
+    - Tab Workload: Desktop-development with C++
+    - Tab Components (select quickly via search): C++-_CMake_ Tools for Windows, _Git_ for Windows, C++-_Clang_ Compiler for Windows, MS-Build Support for LLVM-Toolset (clang)
+    - Please remember to always use a Developer Command Prompt / PowerShell for VS2022 for git, build, test
+    - For Windows on ARM (arm64, WoA), build with:
+      
+      - Use  if you are building on an ARM64 machine.
+      -  downloads the official LLVM OpenMP runtime and requires Clang, 7-Zip and network access during configuration. CMake selects the runtime from the target architecture, so this also works when cross-compiling for WoA from x64. The extracted header, import library, DLL and OpenMP license are placed under . The build copies  and  to the runtime output directory and installs them together. Omit the option to use CMake's normal OpenMP detection, or pass  to disable OpenMP.
+    - For building with ninja generator and clang compiler as default:
+      - Set path:
+        
+      - Run:
+        
+- If you want HTTPS/TLS features, you may install OpenSSL development libraries. If not installed, the project will build and run without SSL support.
+  - **Debian / Ubuntu:** 
+  - **Fedora / RHEL / Rocky / Alma:** 
+  - **Arch / Manjaro:** 
+
+BLAS Build
+
+Building the program with BLAS support may lead to some performance improvements in prompt processing using batch sizes higher than 32 (the default is 512). Using BLAS doesn't affect the generation performance. There are currently several different BLAS implementations available for build and use:
+
+Accelerate Framework
+
+This is only available on Mac PCs and it's enabled by default. You can just build using the normal instructions.
+
+OpenBLAS
+
+This provides BLAS acceleration using only the CPU. Make sure to have OpenBLAS installed on your machine.
+
+- Using  on Linux:
+
+    
+
+BLIS
+
+Check BLIS.md for more information.
+
+AMD AOCL-BLAS
+
+For AMD CPU inference, the ZenDNN backend is recommended. AOCL-BLAS is also available as a vendor option for the generic  backend.
+
+Source  from your AOCL install (MT tree by default), then build (CMake 3.27+ recommended for the  /  vendors):
+
+Full steps, threading notes, and a fallback for older CMake: AOCL.md.
+
+Intel oneMKL
+
+Building through oneAPI compilers will make avx_vnni instruction set available for intel processors that do not support avx512 and avx512_vnni.
+> Note: This build config **does not support Intel GPU and NPU**.
+>  - For Intel GPU support, refer to OpenVINO, SYCL and Vulkan backends.
+>  - For Intel NPU support, refer to OpenVINO backend.
+
+- Using manual oneAPI installation:
+  By default,  is set to , so if you already sourced intel environment script and assign  in cmake, the mkl version of Blas will automatically been selected. Otherwise please install oneAPI and follow the below steps:
+    
+
+- Using oneAPI docker image:
+  If you do not want to source the environment vars and install oneAPI manually, you can also build the code using intel docker container: oneAPI-basekit. Then, you can use the commands given above.
+
+Check Optimizing and Running LLaMA2 on Intel® CPU for more information.
+
+Other BLAS libraries
+
+Any other BLAS library can be used by setting the  option. See the CMake documentation for a list of supported vendors.
+
+Metal Build
+
+On MacOS, Metal is enabled by default. Using Metal makes the computation run on the GPU.
+To disable the Metal build at compile time use the  cmake option.
+
+When built with Metal support, you can explicitly disable GPU inference with the  command-line argument.
+
+SYCL
+
+SYCL is a higher-level programming model to improve programming productivity on various hardware accelerators.
+
+llama.cpp based on SYCL is used to **support Intel GPU** (Data Center Max series, Flex series, Arc series, Built-in GPU and iGPU).
+
+For detailed info, please refer to llama.cpp for SYCL.
+
+CUDA
+
+This provides GPU acceleration using an NVIDIA GPU. Make sure to have the CUDA toolkit installed.
+
+Download directly from NVIDIA
+You may find the official downloads here: NVIDIA developer site.
+
+Compile and run inside a Fedora Toolbox Container
+We also have a guide for setting up CUDA toolkit in a Fedora toolbox container.
+
+**Recommended for:**
+- ***Necessary*** for users of Atomic Desktops for Fedora; such as: Silverblue and Kinoite.
+  - (there are no supported CUDA packages for these systems)
+- ***Necessary*** for users that have a host that is not a: Supported Nvidia CUDA Release Platform.
+  - (for example, you may have Fedora 42 Beta as your host operating system)
+- ***Convenient*** For those running Fedora Workstation or Fedora KDE Plasma Desktop, and want to keep their host system clean.
+- *Optionally* toolbox packages are available: Arch Linux, Red Hat Enterprise Linux >= 8.5, or Ubuntu
+
+Compilation
+
+Make sure to read the notes about the CPU build for general instructions for e.g. speeding up the compilation.
+
+To use a specific CCCL version instead of the one bundled with the installed CUDA Toolkit, add . CUB DeviceTopK requires CCCL 3.4.3 or newer; older versions use the sort fallback.
+
+Note that this also builds the CPU backend by default. On Windows on ARM, MSVC's
+support for the ARM NEON intrinsics used by the CPU backend may be incomplete, so
+a CUDA build produced entirely with MSVC might have a slower CPU backend. If CPU
+performance matters, try following the split build used in our release workflow
+(.github/workflows/release.yml): the CPU backend
+is built with clang () and the CUDA backend with MSVC
+(), and the artifacts are merged afterwards.
+
+Non-Native Builds
+
+By default llama.cpp will be built for the hardware that is connected to the system at that time.
+For a build covering all CUDA GPUs, disable :
+
+The resulting binary should run on all CUDA GPUs with optimal performance, though some just-in-time compilation may be required.
+
+Override Compute Capability Specifications
+
+If  cannot detect your gpu, you may get compile warnings such as:
+ 
+
+One option is to do a non-native build as described above.
+However, this will result in a large binary that takes a long time to compile.
+Alternatively it is also possible to explicitly specify CUDA architectures.
+This may also make sense for a non-native build, for that one should look at the logic in  as a starting point.
+
+To override the default CUDA architectures:
+
+1. Take note of the  of your NVIDIA devices: "CUDA: Your GPU Compute > Capability".
+
+2. Manually list each varying  in the  list.
+
+Overriding the CUDA Version
+
+If you have multiple CUDA installations on your system and want to compile llama.cpp for a specific one, e.g. for CUDA 11.7 installed under :
+
+Fixing Compatibility Issues with Old CUDA and New glibc
+
+If you try to use an old CUDA version (e.g. v11.7) with a new glibc version you can get errors like this:
+
+It seems the least bad solution is to patch the CUDA installation to declare the correct signatures.
+Replace the following lines in :
+
+Runtime CUDA environmental variables
+
+You may set the cuda environmental variables at runtime.
+
+CUDA_SCALE_LAUNCH_QUEUES
+
+The environment variable  controls the size of CUDA's command buffer, which determines how many GPU operations can be queued before the CPU must wait for the GPU to catch up. A larger buffer reduces CPU-side stalls and allows more work to be queued on a GPU.
+
+Consider setting , which increases the CUDA command buffer to 4 times its default size. This optimization is particularly beneficial for **Multi-GPU setups with pipeline parallelism**, where it significantly improves prompt processing throughput by allowing more operations to be enqueued across GPUs.
+
+GGML_CUDA_CUBLAS_COMPUTE_TYPE
+
+Override default, speed-optimized compute types for cuBLAS matrix multiplications.
+Legal values: , , , , , .
+
+GGML_CUDA_MMQ_PREC
+
+Override the activation precision that the model requests for NVFP4 and MXFP4 matrix multiplications.
+Currently supported values: , , .
+
+NVFP4 and MXFP4 layers marked as W4A16 request 8-bit activations, so on Blackwell those layers run through the W4A8 path instead of the native W4A4 path. Set  to keep the native W4A4 path for faster prompt processing at the cost of accuracy, or  to use the W4A8 path for every layer,  uses per-tensor prec metadata (this is the same behavior as when the environment variable is not set).
+
+Unified Memory
+
+The environment variable  can be used to enable unified memory in Linux. This allows swapping to system RAM instead of crashing when the GPU VRAM is exhausted. In Windows this setting is available in the NVIDIA control panel as .
+
+Peer Access
+
+The environment variable  can be set to enable peer-to-peer access between multiple GPUs, allowing them to transfer data directly rather than to go through system memory.
+Requires driver support (usually restricted to workstation/datacenter GPUs).
+May cause crashes or corrupted outputs for some motherboards and BIOS settings (e.g. IOMMU).
+
+Performance Tuning
+
+The following compilation options are also available to tweak performance:
+
+MUSA
+
+This provides GPU acceleration using a Moore Threads GPU. Make sure to have the MUSA SDK installed.
+
+Download directly from Moore Threads
+
+You may find the official downloads here: Moore Threads developer site.
+
+Compilation
+
+Override Compute Capability Specifications
+
+By default, compute capabilities  (MTT S4000) and  (MTT S5000) are enabled, compute capability  (MTT S70, MTT S80, MTT S3000) is deprecated and has to be enabled explicitly. To customize this behavior, you can specify the  option in the CMake command:
+
+This configuration enables only compute capability  (MTT S5000) during compilation, which can help reduce compilation time.
+
+Compilation options
+
+Most of the compilation options available for CUDA should also be available for MUSA, though they haven't been thoroughly tested yet.
+
+- For static builds, add  and :
+  
+
+Runtime MUSA environmental variables
+
+You may set the musa environmental variables at runtime.
+
+Unified Memory
+
+The environment variable  can be used to enable unified memory in Linux. This allows swapping to system RAM instead of crashing when the GPU VRAM is exhausted.
+
+HIP
+
+This provides GPU acceleration on HIP-supported AMD GPUs.
+Make sure to have ROCm installed.
+You can download it from your Linux distro's package manager or from here: ROCm Quick Start (Linux).
+
+- Using  for Linux (assuming a gfx1030-compatible AMD GPU):
+  
+
+  Note:  is optional, omitting it will build the code for all GPUs in the current system.
+
+  Note that if you get the following error:
+  
+  Try searching for a directory under  that contains the file
+  . Then, add the following to the start of the
+  command: , so something
+  like:
+  
+
+- Using  for Windows (using x64 Native Tools Command Prompt for VS, and assuming a gfx1100-compatible AMD GPU):
+  
+  If necessary, adapt  to the GPU arch you want to compile for. The above example uses  that corresponds to Radeon RX 7900XTX/XT/GRE. You can find a list of targets here
+  Find your gpu version string by matching the most significant version information from  with the list of processors, e.g.  maps to .
+
+The environment variable  can be used to specify which GPU(s) will be used.
+If your GPU is not officially supported you can use the environment variable [] set to a similar GPU, for example 10.3.0 on RDNA2 (e.g. gfx1030, gfx1031, or gfx1035) or 11.0.0 on RDNA3. Note that [] is not supported on Windows
+
+Unified Memory
+
+On Linux it is possible to use unified memory architecture (UMA) to share main memory between the CPU and integrated GPU by setting environment variable . However, this hurts performance for non-integrated GPUs (but enables working with integrated GPUs).
+
+Vulkan
+
+For Windows Users:
+**w64devkit**
+
+Download and extract .
+
+Download and install the  with the default settings.
+
+Launch  and run the following commands to copy Vulkan dependencies:
+
+Switch into the  directory and build using CMake.
+
+**Git Bash MINGW64**
+
+Download and install  with the default settings
+
+Download and install  and make sure you select 
+
+Download and install  with the default settings
+
+Download and install the  with the default settings.
+
+Go into your  directory and right click, select  and then run the following commands
+
+Now you can load the model in conversation mode using 
+
+**MSYS2**
+
+Install MSYS2 and then run the following commands in a UCRT terminal to install dependencies.
+
+Switch into the  directory and build using CMake.
+
+For Docker users:
+
+You don't need to install the Vulkan SDK. It will be installed inside the container.
+
+For Linux users:
+
+Using the LunarG Vulkan SDK
+
+First, follow the official LunarG instructions for the installation and setup of the Vulkan SDK in the Getting Started with the Linux Tarball Vulkan SDK guide.
+
+> [!IMPORTANT]
+> After completing the first step, ensure that you have used the  command on the  file inside of the Vulkan SDK in your current terminal session. Otherwise, the build won't work. Additionally, if you close out of your terminal, you must perform this step again if you intend to perform a build. However, there are ways to make this persistent. Refer to the Vulkan SDK guide linked in the first step for more information about any of this.
+
+Using system packages
+
+On Debian / Ubuntu, you can install the required dependencies using:
+
+SPIRV-Headers () are required for the Vulkan backend and are **not** always pulled in by the Vulkan loader dev package alone. Other distros use names such as  (Ubuntu / Debian / Arch), or  (Fedora / openSUSE). On Windows, the LunarG Vulkan SDK’s  directory already contains these headers.
+
+Common steps
+
+Second, after verifying that you have followed all of the SDK installation/setup steps, use this command to make sure before proceeding:
+
+Then, assuming you have  into your llama.cpp folder and there are no errors with running , you can proceed to build llama.cpp using the CMake commands below:
+
+Finally, after finishing your build, you should be able to do something like this:
+
+For Mac users:
+
+Generally, follow LunarG's Getting Started with the MacOS Vulkan SDK guide for installation and setup of the Vulkan SDK. There are two options of Vulkan drivers on macOS, both of which implement translation layers to map Vulkan to Metal. They can be hot-swapped by setting the  environment variable to point to the respective ICD JSON file.
+
+Check the box for "KosmicKrisp" during the LunarG Vulkan SDK installation.
+
+Set environment variable for the LunarG Vulkan SDK after installation (and optionally add to your shell profile for persistence):
+
+Using MoltenVK
+
+MoltenVK is the default Vulkan driver installed with the LunarG Vulkan SDK on macOS, so you can use the above environment variable settings as is.
+
+Using KosmicKrisp
+
+Override the environment variable for KosmicKrisp:
+
+Build
+
+This is the only step different from above instructions.
+
+CANN
+This provides NPU acceleration using the AI cores of your Ascend NPU. And CANN is a hierarchical APIs to help you to quickly build AI applications and service based on Ascend NPU.
+
+For more information about Ascend NPU in Ascend Community.
+
+Make sure to have the CANN toolkit installed. You can download it from here: CANN Toolkit
+
+Go to  directory and build using CMake.
+
+You can test with:
+
+If the following info is output on screen, you are using  with the CANN backend:
+
+For detailed info, such as model/device supports, CANN install, please refer to llama.cpp for CANN.
+
+ZenDNN
+
+ZenDNN provides optimized deep learning primitives for AMD EPYC™ CPUs. It accelerates matrix multiplication operations for inference workloads.
+
+Compilation
+
+- Using  on Linux (automatic build):
+
+    
+
+    The first build will automatically download and build ZenDNN, which may take 5-10 minutes. Subsequent builds will be much faster.
+
+- Using  with custom ZenDNN installation:
+
+    
+
+Testing
+
+You can test with:
+
+For detailed information about hardware support, setup instructions, and performance optimization, refer to llama.cpp for ZenDNN.
+
+Arm® KleidiAI™
+KleidiAI provides optimized Arm CPU microkernels used by the ggml CPU backend. Enabling it at build time makes those kernels available; it does not force every operation to use KleidiAI. At runtime, llama.cpp selects the best compatible CPU kernel from the detected CPU features, tensor type, operation shape, and active backend priority.
+
+Supported targets:
+
+ is valid only for AArch64/arm64 builds. Do not enable it for x86, 32-bit Arm, or Android ABIs other than .
+
+Native AArch64/arm64 build
+
+From the llama.cpp source directory:
+
+Android arm64-v8a NDK build
+
+Set  to the Android NDK root, then run the following from the llama.cpp source directory. This command configures a portable Android  build with KleidiAI enabled and avoids Android dependencies that are not part of the NDK stable native API set.
+
+Important Android options:
+
+-  enables KleidiAI for Android .
+-  is required for cross-compilation because the build host CPU is not the Android target CPU.
+-  avoids adding an OpenMP runtime dependency to this NDK command-line build.
+-  avoids the llamafile backend, which is not supported on Android.
+-  avoids depending on OpenSSL, which is not part of the Android NDK stable native API set.
+
+The Android Studio project under  enables KleidiAI automatically for . For Android command-line CMake builds on , pass  explicitly.
+
+Global -march flags such as  flag are not required for a portable Android  build. Global  flags raise the baseline instruction set for generic code. No manual architecture-specific source selection is required; llama.cpp selects compatible KleidiAI kernels at runtime. The KleidiAI libraries internal CMake handles the -march flags for each particular kernel.
+
+Verifying the build
+
+Run an installed or in-tree binary:
+
+If KleidiAI is enabled, the output contains a line similar to:
+
+This confirms that the model has tensors allocated through the KleidiAI CPU buffer. It does not prove that every operation, or any specific SME-family operation, used a KleidiAI microkernel. Runtime CPU features, tensor type, operation shape, and backend priority still control dispatch.
+
+Depending on the build target, another backend may have higher priority than the CPU backend. To force CPU execution for a run, disable higher priority backends at build time, for example , or use a runtime device option such as  where supported.
+
+Runtime dispatch
+
+KleidiAI microkernels use Arm CPU features such as dotprod, i8mm, SVE, and SME/SME2. Build-time configuration makes the kernels available. Runtime dispatch selects a compatible kernel for the detected CPU and operation. Older or lower-feature CPUs fall back automatically to compatible kernels.
+
+KleidiAI accelerates selected  paths for F32 and common quantized formats. Exact coverage depends on the bundled KleidiAI version and the llama.cpp runtime selector, so unsupported tensor types, unsupported operation shapes, or higher priority backends may bypass KleidiAI even when the CPU supports the required Arm feature. This is also why a model may not use SME-family kernels on SME-capable hardware.
+
+The current llama.cpp KleidiAI SVE selector only enables SVE kernels when the runtime SVE vector length is known to be QK8_0 bytes, currently 32 bytes. Linux and Android query this at runtime. Apple reports SVE capability separately from userspace non-streaming SVE availability, so llama.cpp treats the SVE vector length as unknown there. Windows exposes SVE feature presence but not the runtime SVE vector length used by this selector, so that value is also treated as unknown. Windows arm64 also treats SMCU count as unknown until a detection mechanism is verified.
+
+The set of available SME-family kernels depends on the bundled KleidiAI version and the detected CPU capabilities. Production configuration does not require any KleidiAI runtime environment variables.
+
+Diagnostics and debug overrides
+
+KleidiAI runtime environment variables are diagnostics/debug overrides, not production configuration. Leave them unset for normal use.
+
+ controls SME-family kernel selection and overrides the maximum number of threads assigned to selected quantized SME-family kernels:
+
+- Not set: use automatic runtime detection.
+- : disable SME-family kernels.
+- : enable compatible SME-family kernels and allow up to  threads for quantized SME-family kernels.
+
+On Windows arm64, use  as the temporary diagnostics/debug override for SME thread-cap calibration until automatic SMCU count detection is verified.
+
+If the CPU does not support the required SME-family capability for a bundled kernel, that kernel is disabled regardless of the environment variable.
+
+OpenCL
+
+This provides GPU acceleration through OpenCL on recent Adreno GPU.
+More information about OpenCL backend can be found in OPENCL.md for more information.
+
+Android
+
+Assume NDK is available in . First, install OpenCL headers and ICD loader library if not available,
+
+Then build llama.cpp with OpenCL enabled,
+
+Windows Arm64
+
+First, install OpenCL headers and ICD loader library if not available,
+
+Then build llama.cpp with OpenCL enabled,
+
+Android
+
+To read documentation for how to build on Android, click here
+
+WebGPU
+
+The WebGPU backend relies on Dawn. Follow the instructions here to install Dawn locally so that llama.cpp can find it using CMake. The current implementation is up-to-date with Dawn commit .
+
+In the llama.cpp directory, build with CMake:
+
+Browser Support
+
+WebGPU allows cross-platform access to the GPU from supported browsers. We utilize Emscripten to compile ggml's WebGPU backend to WebAssembly. Emscripten does not officially support WebGPU bindings yet, but Dawn currently maintains its own WebGPU bindings called emdawnwebgpu.
+
+Follow the instructions here to download or build the emdawnwebgpu package (Note that it might be safer to build the emdawnwebgpu package locally, so that it stays in sync with the version of Dawn you have installed above). When building using CMake, the path to the emdawnwebgpu port file needs to be set with the flag .
+
+WASI
+
+Requires wasi-sdk 34+ with  set. Only the libraries build ( does not support WASI yet), so link your program against them:
+
+wasi:webgpu
+
+The WebGPU backend can target wasi:webgpu via wasi-webgpu-headers (with its submodule) and Dawn's  release. Point  at a directory containing this  next to both:
+
+Then build as above, but with  / ,  at configure, and  added at link. See  for a more complete example.
+
+IBM Z & LinuxONE
+
+To read documentation for how to build on IBM Z & LinuxONE, click here
+
+OpenVINO
+
+OpenVINO is an open-source toolkit for optimizing and deploying high-performance AI inference, specifically designed for Intel hardware (CPUs, GPUs, and NPUs).
+
+Use this backend when you want to:
+
+- Accelerate execution across Intel CPU, GPU and NPU with one runtime, selected at run time with . OpenVINO is the only backend with support for Intel NPU.
+- Let the runtime repack weights: GGUF quantized weights are repacked, or re-quantized where needed, to match OpenVINO's optimized low-bit kernels.
+
+For build instructions and usage examples, refer to OPENVINO.md.
+
+Hexagon
+
+Check README.md for target specific build and run info.
+
+---
+Notes about GPU-accelerated backends
+
+The GPU may still be used to accelerate some parts of the computation even when using the  option. You can fully disable GPU acceleration by using .
+
+In most cases, it is possible to build and use multiple backends at the same time. For example, you can build llama.cpp with both CUDA and Vulkan support by using the  options with CMake. At runtime, you can specify which backend devices to use with the  option. To see a list of available devices, use the  option.
+
+Backends can be built as dynamic libraries that can be loaded dynamically at runtime. This allows you to use the same llama.cpp binary on different machines with different GPUs. To enable this feature, use the  option when building.
+
+Function Calling
+
+chat.h (https://github.com/ggml-org/llama.cpp/pull/9639) adds support for OpenAI-style function calling and is used in:
+-  when started w/  flag
+
+Universal support w/ Native & Generic handlers
+
+Function calling is supported for all models (see https://github.com/ggml-org/llama.cpp/pull/9639):
+
+- Native tool call formats supported:
+  - Llama 3.1 / 3.3 (including builtin tools support - tool names for ,  / , ), Llama 3.2
+  - Functionary v3.1 / v3.2
+  - Hermes 2/3, Qwen 2.5
+  - Qwen 2.5 Coder
+  - Mistral Nemo
+  - Firefunction v2
+  - Command R7B
+  - DeepSeek R1 (WIP / seems reluctant to call any tools?)
+  - GPT-OSS (Harmony), LLM-jp-4.1 (Harmony dialect)
+
+- Generic tool call is supported when the template isn't recognized by native format handlers (you'll see  in the logs).
+  - Use  to override the template when appropriate (see examples below)
+  - Generic support may consume more tokens and be less efficient than a model's native format.
+
+- Multiple/parallel tool calling is supported on some models but disabled by default, enable it by passing  in the completion endpoint payload.
+
+Show some common templates and which format handler they use
+
+This table can be generated with:
+
+Usage - need tool-aware Jinja template
+
+First, start a server with any model, but make sure it has a tools-enabled template: you can verify this by inspecting the  or  properties in ).
+
+Here are some models known to work (w/ chat template override when needed):
+
+To get the official template from original HuggingFace repos, you can use scripts/get_chat_template.py (see examples invocations in models/templates/README.md)
+
+> [!TIP]
+> If there is no official  Jinja template, you may want to set  to use a default that works with many models (YMMV!), or write your own (e.g. we provide a custom llama-cpp-deepseek-r1.jinja for DeepSeek R1 distills)
+
+> [!CAUTION]
+> Beware of extreme KV quantizations (e.g. ), they can substantially degrade the model's tool calling performance.
+
+Test in CLI (or with any library / software that can use OpenAI-compatible API backends):
+
+Show output
+
+Multimodal
+
+llama.cpp supports multimodal input via . Currently, there are 2 tools support this feature:
+- llama-cli
+- llama-server via OpenAI-compatible  API
+- llama-mtmd-cli, for testing and development
+
+Currently, we support **image**, **audio** and **video** input.
+
+To enable it, you can use one of the 2 methods below:
+
+- Use  option with a supported model (see a list of pre-quantized model below)
+    - To load a model using  while disabling multimodal, use 
+    - To load a model using  while using a custom mmproj file, use 
+- Use  option with  to specify text and multimodal projector respectively
+
+By default, multimodal projector will be offloaded to GPU. To disable this, add 
+
+For example:
+
+> [!IMPORTANT]
+>
+> OCR models are trained with specific prompt and input structure, please refer to these discussions for more info:
+> - PaddleOCR-VL: https://github.com/ggml-org/llama.cpp/pull/18825
+> - GLM-OCR: https://github.com/ggml-org/llama.cpp/pull/19677
+> - Deepseek-OCR: https://github.com/ggml-org/llama.cpp/pull/17400
+> - Dots.OCR: https://github.com/ggml-org/llama.cpp/pull/17575
+> - HunyuanOCR: https://github.com/ggml-org/llama.cpp/pull/21395
+
+Pre-quantized models
+
+These are ready-to-use models, most of them come with  quantization by default. They can be found at the Hugging Face page of the ggml-org: https://huggingface.co/collections/ggml-org/multimodal-ggufs-68244e01ff1f39e5bebeeedc
+
+Replaces the  with the name of binary you want to use. For example,  or 
+
+NOTE: some models may require large context window, for example: 
+
+**Vision models**:
+
+**Audio models**:
+
+**Mixed modalities**:
+
+Finding more models:
+
+GGUF models on Huggingface with vision capabilities can be found here: https://huggingface.co/models?pipeline_tag=image-text-to-text&sort=trending&search=gguf
+
+Speculative Decoding
+
+llama.cpp supports speculative decoding, a technique that can significantly accelerate token generation by predicting multiple tokens ahead of the main model.
+
+Speculative decoding#Speculative_decoding) leverages the fact that computing n tokens in a batch (as in prompt processing) is more efficient than computing n sequentially (as in response generation). By generating draft tokens quickly and then verifying them with the target model in a single batch, this approach can achieve substantial speedups when the draft predictions are frequently correct.
+
+Implementations
+
+The  application supports several implementations of speculative decoding. An implementation with draft model can be mixed with an implementation without draft model.
+
+Draft Model ()
+
+A much smaller model (called the _draft model_) generates drafts.
+A draft model is the most used approach in speculative decoding.
+
+EAGLE-3 ()
+
+EAGLE-3 uses a small draft model that reads the target model's hidden states to predict the next tokens, so it
+reaches higher acceptance than a standalone draft model of the same size. The draft is a one-layer transformer
+trained for a specific target model; it shares the target model's tokenizer and, optionally, uses a reduced draft
+vocabulary with its own , which is mapped back using a  table.
+
+Convert the EAGLE-3 checkpoint with  so it inherits the target's tokenizer and the layer
+indices to read. Both the SpecForge  and the vLLM/AngelSlim 
+checkpoint formats are supported (for example 
+for ):
+
+Supported EAGLE-3 draft models include:
+
+- yuhuili/EAGLE3-LLaMA3.1-Instruct-8B
+- yuhuili/EAGLE3-LLaMA3.3-Instruct-70B
+- RedHatAI/gemma-4-31B-it-speculator.eagle3
+- RedHatAI/gemma-4-26B-A4B-it-speculator.eagle3
+- Tengyunw/qwen3_8b_eagle3
+- Tengyunw/qwen3_30b_moe_eagle3
+- AngelSlim/Qwen3-1.7B_eagle3
+- AngelSlim/Qwen3-4B_eagle3
+- AngelSlim/Qwen3-8B_eagle3
+- AngelSlim/Qwen3-14B_eagle3
+- AngelSlim/Qwen3-32B_eagle3
+- AngelSlim/Qwen3-a3B_eagle3
+- RedHatAI/gpt-oss-20b-speculator.eagle3
+- lmsys/EAGLE3-gpt-oss-120b-bf16
+- nvidia/gpt-oss-120b-Eagle3-long-context
+
+For the full and up-to-date list of supported models, see #18039.
+
+DFlash ()
+
+DFlash produces an entire block of draft tokens in a single forward pass (block diffusion) and
+injects the target model's hidden states into the draft model's attention, instead of drafting one
+token at a time. This keeps the draft model small while making drafting GPU-friendly. Unlike EAGLE-3
+(a single-layer autoregressive draft), the DFlash draft uses several transformer layers but emits a
+whole block per draft step.
+
+The draft is a small block-diffusion model trained for a specific target (for example
+ for ). Convert it with  so it inherits the
+target's tokenizer and token embeddings:
+
+ is clamped to the draft model's trained block size.
+
+DFlash2, DSpark and LiliCorr drafts are DFlash backbones with a head on the block, and the head is read from the draft model.
+ runs each of them with the driver of its head.
+The other spec types must match the head of the draft model:  needs the Markov head,  the candidate selector and  the candidate scorer. On a mismatch, speculative decoding is not initialized.
+Without , the type is detected from the draft model.
+
+See:
+
+- #22105
+
+DFlash2 ()
+
+DFlash2 adds a local convolution to the DFlash layers and a _candidate selector_ on the block.
+
+DFlash2 drafts convert like DFlash drafts, with :
+
+ truncates the draft at the first step whose selector probability falls below .
+
+With , the draft samples the path at the request's temperature
+and the target verifies it by rejection sampling.
+
+See:
+
+- #27816, #30663
+
+DSpark ()
+
+DSpark extends DFlash with a semi-autoregressive _Markov head_: the draft still emits a whole
+block per forward pass, but each block position's logits are biased by a low-rank term keyed on
+the previous token, chained in-graph across the block. This keeps drafting at one decode per
+block while recovering some of the left-to-right signal that pure block diffusion loses.
+
+The draft is a small DeepSpec checkpoint trained for a specific target (for example
+
+for ). Convert it with  so it inherits the target's tokenizer
+and token embeddings:
+
+ is clamped to the draft model's trained block size.
+
+ truncates each drafted block at the first position whose predicted
+acceptance (from the draft's confidence head) falls below  (default 0 = disabled).
+Values above 0 require a draft with a confidence head.
+
+Currently only drafts with a Qwen3 backbone are supported; support for other backbones
+(e.g. Gemma4) is planned.
+
+DSpark drafts exported in the speculators format
+(for example )
+convert the same way.
+
+See:
+
+- #25173
+
+LiliCorr ()
+
+LiliCorr puts a _candidate scorer_ on the DFlash block: a small transformer over the top-k candidates
+of each block position, conditioned on the target's hidden state at the last position, scores the paths through the block like the DFlash2 selector.
+
+LiliCorr drafts () convert with :
+
+ truncates the draft at the first step whose scorer probability falls below .
+
+See:
+
+- #30506
+
+n-gram Cache ()
+
+An n-gram is a sequence of n tokens. The n-gram cache implementation maintains statistics about short n-gram sequences.
+A draft is computed using probabilities derived from these statistics. External statistics can also be loaded from files for improved accuracy.
+
+See:
+
+- #5479, #6828, #6848
+
+n-gram Map (, )
+
+These implementations search the token history for patterns and use matching sequences as draft candidates.
+They require no additional model but rely on patterns that have already appeared in the generated text.
+An example to use this approach can be the rewriting of source code by a LLM.
+
+n-gram Map ()
+
+This implementation looks for the last n-gram in history that matches the current n-gram and creates a draft using the m tokens following the matched n-gram. It is the simplest self-speculative approach with minimal overhead.
+
+n-gram Map Key ()
+
+This implementation looks for the current n-gram of size n (called the _key_) in the token history. If the key n-gram is followed by the same m tokens (called the _mgram_) multiple times, it creates a draft using these m tokens. This approach requires a minimum number of occurrences (argument , default is 1) before generating drafts.
+
+The number of accepted tokens is stored for each used n-gram.
+
+**Example:**
+
+n-gram Map Key-4-Values ()
+
+This experimental implementation looks for the current n-gram of size n (called the _key_) in the token history. For each key, up to four _values_ (n-grams of size m, called _mgrams_) are tracked. An internal statistic counts the occurrences of each mgram after the key n-gram. If one mgram is significantly more frequent than the others, it is used as the draft.
+
+The number of accepted tokens is stored for each used n-gram.
+
+**Example:** Server options to be used if there are a lot of longer repetitions.
+
+n-gram Mod ()
+
+Add basic ngram hasher for speculative decoding:
+
+- For each ngram, compute a hash using LCG
+- For each computed hash, store the next token
+- During speculation, iteratively compute the rolling hash of the last n tokens and pick the next token from the storage
+
+Some characteristics:
+
+- Lightweight (~16 MB)
+- Constant memory and complexity
+- Can generate variable draft lengths (i.e. m is not fixed)
+
+Currently, a single hash pool is shared across all server slots, so different requests can benefit from each other.
+
+**Sample usage:**
+
+Applications:
+
+- Iterating over a block of text/code (e.g. in llama.vim)
+- Reasoning models (when they have to repeat their thinking in the final answer)
+- Summarization
+
+Example Video:
+
+- See #19164
+
+Differences between ngram-simple, ngram-map and ngram-mod
+
+- ngram-simple looks for a previous matching n-gram and inserts the following m-gram.
+- ngram-map-k looks for a previous matching n-gram and inserts the following m-gram but uses an internal hash-map of n-grams in the current context window.
+- ngram-mod uses a hash pool which is shared across all server slots. The hash pool is a map from n-gram hash to the next token (not the next m-gram as in ngram-map).
+
+Command-Line Options
+
+If a draft model is combined with a draftless decoding the draftless decoding has higher precedence.
+
+Backend Sampling
+
+Use  to run supported target-model samplers on the model backend. Draft-model sampling uses the backend by default and can be controlled with  and .
+
+Unsupported samplers and device layouts fall back to CPU sampling. Tensor split mode does not support backend sampling. A fixed seed produces repeatable random draws, but stochastic CPU and backend sampling can still select different tokens because floating-point operations can differ between implementations and devices. Use greedy sampling when exact output matching is required.
+
+Synthetic Acceptance
+
+ and  can replace normal speculative verification with synthetic decisions for benchmarking. The generated output is not valid model output because accepted draft tokens do not have to match the target model.
+
+Use exactly one of these options:
+
+-  sets unconditional per-position acceptance probabilities. Entry  is the probability that the first  draft tokens are all accepted. The number of entries must match the effective maximum draft length. Values must be finite, within , and monotonically non-increasing.
+-  sets the target mean acceptance length, including the target token. For  maximum draft tokens,  must be within . The server finds a constant conditional probability  such that , then uses unconditional rates .
+
+General Speculative Parameters
+
+Draft Model Parameters
+
+Draft Model CPU Scheduling Parameters
+
+Draft Model KV Cache and Tensor Override Parameters
+
+n-gram Mod Parameters
+
+n-gram Simple Parameters
+
+n-gram Map Key Parameters
+
+n-gram Map Key-4-Values Parameters
+
+Specifies a comma-separated list of speculative decoding types to use.
+
+**Example:** Server-instance used to refactor source code.
+
+**Example:** Multiple speculative implementations.
+
+Sets the size N of the lookup n-gram for n-gram map based speculative decoding.
+The n-gram size N determines how many tokens in a row to look back when searching for matching patterns.
+
+Each n-gram implementation has its own parameter:
+
+-  for 
+-  for 
+-  for 
+-  for 
+
+Sets the size M of the draft m-gram for n-gram map based speculative decoding.
+The m-gram size determines how many tokens to draft when a match is found.
+Larger values can provide more speedup but may reduce acceptance rate.
+
+Each n-gram implementation has its own parameter:
+
+-  for 
+-  for 
+-  for 
+
+This option defines how often a key has to appear in the token history to be used as a draft (defa

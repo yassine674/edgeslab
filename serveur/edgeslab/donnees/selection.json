@@ -1,0 +1,1483 @@
+[
+ {
+  "depot": "ggml-org/gemma-3-270m-it-GGUF",
+  "categorie": "texte",
+  "nom": "Gemma 3 270M",
+  "description": {
+   "fr": "Le plus petit Gemma 3 : tient sur n'importe quelle carte, réponses simples.",
+   "en": "The smallest Gemma 3: fits on any board, simple answers."
+  },
+  "nb_param": 268098176,
+  "contexte_max": 32768,
+  "licence": null,
+  "telechargements": 9802,
+  "vision": false,
+  "versions": [
+   {
+    "format": "Q8_0",
+    "taille_octets": 291545600
+   }
+  ],
+  "architecture": {
+   "architecture": "gemma3",
+   "nom": "Gemma 3 270m It",
+   "nb_param": 268098176,
+   "num_layers": 18,
+   "num_heads": 4,
+   "num_kv_heads": 1,
+   "head_dim": 256,
+   "embedding": 640,
+   "context_max": 32768,
+   "sliding_window": 512,
+   "vocab": 262144,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q8_0"
+  },
+  "usages": [
+   "discussion",
+   "redaction"
+  ],
+  "francais": "non_garanti",
+  "source_langues": "Fiche Google : la famille Gemma 3 couvre plus de 140 langues, sans détail pour cette taille."
+ },
+ {
+  "depot": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+  "categorie": "texte",
+  "nom": "Qwen2.5 0.5B",
+  "description": {
+   "fr": "Très petit modèle multilingue, bon point de départ pour une Raspberry Pi.",
+   "en": "Very small multilingual model, a good starting point for a Raspberry Pi."
+  },
+  "nb_param": 630167424,
+  "contexte_max": 32768,
+  "licence": "apache-2.0",
+  "telechargements": 559146,
+  "vision": false,
+  "versions": [
+   {
+    "format": "Q2_K",
+    "taille_octets": 415182688
+   },
+   {
+    "format": "Q4_0",
+    "taille_octets": 428730208
+   },
+   {
+    "format": "Q3_K_M",
+    "taille_octets": 432041824
+   },
+   {
+    "format": "Q5_0",
+    "taille_octets": 490475360
+   },
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 491400032
+   },
+   {
+    "format": "Q5_K_M",
+    "taille_octets": 522186592
+   },
+   {
+    "format": "Q6_K",
+    "taille_octets": 650379104
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 675710816
+   },
+   {
+    "format": "F16",
+    "taille_octets": 1266425696
+   }
+  ],
+  "architecture": {
+   "architecture": "qwen2",
+   "nom": "qwen2.5-0.5b-instruct",
+   "nb_param": 630167424,
+   "num_layers": 24,
+   "num_heads": 14,
+   "num_kv_heads": 2,
+   "head_dim": 64,
+   "embedding": 896,
+   "context_max": 32768,
+   "sliding_window": null,
+   "vocab": 151936,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q2_K"
+  },
+  "usages": [
+   "discussion",
+   "redaction",
+   "code"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Qwen : plus de 29 langues, dont le français."
+ },
+ {
+  "depot": "unsloth/Qwen3-0.6B-GGUF",
+  "categorie": "texte",
+  "nom": "Qwen3 0.6B",
+  "description": {
+   "fr": "Qwen3 en version minuscule, avec un mode raisonnement.",
+   "en": "Tiny Qwen3 with a reasoning mode."
+  },
+  "nb_param": 596049920,
+  "contexte_max": 40960,
+  "licence": "apache-2.0",
+  "telechargements": 279225,
+  "vision": false,
+  "versions": [
+   {
+    "format": "UD-IQ1_S",
+    "taille_octets": 214643392
+   },
+   {
+    "format": "UD-IQ1_M",
+    "taille_octets": 220754624
+   },
+   {
+    "format": "UD-IQ2_XXS",
+    "taille_octets": 234074816
+   },
+   {
+    "format": "UD-IQ2_M",
+    "taille_octets": 268702400
+   },
+   {
+    "format": "UD-IQ3_XXS",
+    "taille_octets": 282088128
+   },
+   {
+    "format": "Q2_K",
+    "taille_octets": 296238784
+   },
+   {
+    "format": "Q2_K_L",
+    "taille_octets": 296238784
+   },
+   {
+    "format": "UD-Q2_K_XL",
+    "taille_octets": 301727424
+   },
+   {
+    "format": "Q3_K_S",
+    "taille_octets": 323075776
+   },
+   {
+    "format": "Q3_K_M",
+    "taille_octets": 347127488
+   },
+   {
+    "format": "UD-Q3_K_XL",
+    "taille_octets": 356622016
+   },
+   {
+    "format": "IQ4_XS",
+    "taille_octets": 367804096
+   },
+   {
+    "format": "IQ4_NL",
+    "taille_octets": 381566656
+   },
+   {
+    "format": "Q4_0",
+    "taille_octets": 382156480
+   },
+   {
+    "format": "Q4_K_S",
+    "taille_octets": 383270592
+   },
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 396705472
+   },
+   {
+    "format": "UD-Q4_K_XL",
+    "taille_octets": 405372608
+   },
+   {
+    "format": "Q4_1",
+    "taille_octets": 409091776
+   },
+   {
+    "format": "Q5_K_S",
+    "taille_octets": 436616896
+   },
+   {
+    "format": "Q5_K_M",
+    "taille_octets": 444415680
+   },
+   {
+    "format": "UD-Q5_K_XL",
+    "taille_octets": 446381760
+   },
+   {
+    "format": "Q6_K",
+    "taille_octets": 495107776
+   },
+   {
+    "format": "UD-Q6_K_XL",
+    "taille_octets": 576467648
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 639447744
+   },
+   {
+    "format": "UD-Q8_K_XL",
+    "taille_octets": 844288704
+   },
+   {
+    "format": "BF16",
+    "taille_octets": 1198182848
+   }
+  ],
+  "architecture": {
+   "architecture": "qwen3",
+   "nom": "Qwen3-0.6B",
+   "nb_param": 596049920,
+   "num_layers": 28,
+   "num_heads": 16,
+   "num_kv_heads": 8,
+   "head_dim": 128,
+   "embedding": 1024,
+   "context_max": 40960,
+   "sliding_window": null,
+   "vocab": 151936,
+   "experts": null,
+   "experts_actifs": null,
+   "format": null
+  },
+  "usages": [
+   "discussion",
+   "redaction",
+   "code",
+   "raisonnement"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Qwen : plus de 100 langues."
+ },
+ {
+  "depot": "ggml-org/gemma-3-1b-it-GGUF",
+  "categorie": "texte",
+  "nom": "Gemma 3 1B",
+  "description": {
+   "fr": "Gemma 3 en 1 milliard de paramètres : bon équilibre taille et qualité.",
+   "en": "Gemma 3 at 1 billion parameters: a good size/quality balance."
+  },
+  "nb_param": 999885952,
+  "contexte_max": 32768,
+  "licence": "gemma",
+  "telechargements": 619177,
+  "vision": false,
+  "versions": [
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 806058240
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 1069306368
+   },
+   {
+    "format": "F16",
+    "taille_octets": 2006573568
+   }
+  ],
+  "architecture": {
+   "architecture": "gemma3",
+   "nom": "Gemma 3 1b It",
+   "nb_param": 999885952,
+   "num_layers": 26,
+   "num_heads": 4,
+   "num_kv_heads": 1,
+   "head_dim": 256,
+   "embedding": 1152,
+   "context_max": 32768,
+   "sliding_window": 512,
+   "vocab": 262144,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q4_K_M"
+  },
+  "usages": [
+   "discussion",
+   "redaction"
+  ],
+  "francais": "non_garanti",
+  "source_langues": "Fiche Google : la famille Gemma 3 couvre plus de 140 langues, sans détail pour cette taille."
+ },
+ {
+  "depot": "bartowski/Llama-3.2-1B-Instruct-GGUF",
+  "categorie": "texte",
+  "nom": "Llama 3.2 1B",
+  "description": {
+   "fr": "Le petit Llama de Meta, pensé pour les appareils embarqués.",
+   "en": "Meta's small Llama, designed for on-device use."
+  },
+  "nb_param": 1235814432,
+  "contexte_max": 131072,
+  "licence": "llama3.2",
+  "telechargements": 300349,
+  "vision": false,
+  "versions": [
+   {
+    "format": "IQ3_M",
+    "taille_octets": 657289344
+   },
+   {
+    "format": "Q3_K_L",
+    "taille_octets": 732524672
+   },
+   {
+    "format": "IQ4_XS",
+    "taille_octets": 743141504
+   },
+   {
+    "format": "Q4_0",
+    "taille_octets": 773025920
+   },
+   {
+    "format": "Q4_K_S",
+    "taille_octets": 775647360
+   },
+   {
+    "format": "Q3_K_XL",
+    "taille_octets": 796139648
+   },
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 807694464
+   },
+   {
+    "format": "Q4_K_L",
+    "taille_octets": 871309440
+   },
+   {
+    "format": "Q5_K_S",
+    "taille_octets": 892563584
+   },
+   {
+    "format": "Q5_K_M",
+    "taille_octets": 911503488
+   },
+   {
+    "format": "Q5_K_L",
+    "taille_octets": 975118464
+   },
+   {
+    "format": "Q6_K",
+    "taille_octets": 1021800576
+   },
+   {
+    "format": "Q6_K_L",
+    "taille_octets": 1085415552
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 1321083008
+   },
+   {
+    "format": "F16",
+    "taille_octets": 2479595360
+   }
+  ],
+  "architecture": {
+   "architecture": "llama",
+   "nom": "Llama 3.2 1B Instruct",
+   "nb_param": 1235814432,
+   "num_layers": 16,
+   "num_heads": 32,
+   "num_kv_heads": 8,
+   "head_dim": 64,
+   "embedding": 2048,
+   "context_max": 131072,
+   "sliding_window": null,
+   "vocab": 128256,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "IQ3_M"
+  },
+  "usages": [
+   "discussion",
+   "redaction"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Meta : français pris en charge officiellement (8 langues)."
+ },
+ {
+  "depot": "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+  "categorie": "texte",
+  "nom": "Qwen2.5 1.5B",
+  "description": {
+   "fr": "Plus capable que le 0.5B, reste léger : adapté à une Jetson ou une Pi 4/5.",
+   "en": "More capable than 0.5B and still light: suits a Jetson or a Pi 4/5."
+  },
+  "nb_param": 1777088000,
+  "contexte_max": 32768,
+  "licence": "apache-2.0",
+  "telechargements": 800931,
+  "vision": false,
+  "versions": [
+   {
+    "format": "Q2_K",
+    "taille_octets": 752880160
+   },
+   {
+    "format": "Q3_K_M",
+    "taille_octets": 924455968
+   },
+   {
+    "format": "Q4_0",
+    "taille_octets": 1066227232
+   },
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 1117320736
+   },
+   {
+    "format": "Q5_0",
+    "taille_octets": 1259173408
+   },
+   {
+    "format": "Q5_K_M",
+    "taille_octets": 1285494304
+   },
+   {
+    "format": "Q6_K",
+    "taille_octets": 1464178720
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 1894532128
+   },
+   {
+    "format": "F16",
+    "taille_octets": 3560416288
+   }
+  ],
+  "architecture": {
+   "architecture": "qwen2",
+   "nom": "qwen2.5-1.5b-instruct",
+   "nb_param": 1777088000,
+   "num_layers": 28,
+   "num_heads": 12,
+   "num_kv_heads": 2,
+   "head_dim": 128,
+   "embedding": 1536,
+   "context_max": 32768,
+   "sliding_window": null,
+   "vocab": 151936,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q2_K"
+  },
+  "usages": [
+   "discussion",
+   "redaction",
+   "code"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Qwen : plus de 29 langues, dont le français."
+ },
+ {
+  "depot": "unsloth/Qwen3-1.7B-GGUF",
+  "categorie": "texte",
+  "nom": "Qwen3 1.7B",
+  "description": {
+   "fr": "Qwen3 de taille moyenne pour l'edge, avec raisonnement.",
+   "en": "Mid-size Qwen3 for the edge, with reasoning."
+  },
+  "nb_param": 1720574976,
+  "contexte_max": 40960,
+  "licence": "apache-2.0",
+  "telechargements": 397995,
+  "vision": false,
+  "versions": [
+   {
+    "format": "UD-IQ1_S",
+    "taille_octets": 537829952
+   },
+   {
+    "format": "UD-IQ1_M",
+    "taille_octets": 561947200
+   },
+   {
+    "format": "UD-IQ2_XXS",
+    "taille_octets": 605790784
+   },
+   {
+    "format": "UD-IQ2_M",
+    "taille_octets": 708715072
+   },
+   {
+    "format": "UD-IQ3_XXS",
+    "taille_octets": 765174336
+   },
+   {
+    "format": "Q2_K",
+    "taille_octets": 777796160
+   },
+   {
+    "format": "Q2_K_L",
+    "taille_octets": 777796160
+   },
+   {
+    "format": "UD-Q2_K_XL",
+    "taille_octets": 797866560
+   },
+   {
+    "format": "Q3_K_S",
+    "taille_octets": 867252800
+   },
+   {
+    "format": "Q3_K_M",
+    "taille_octets": 939539008
+   },
+   {
+    "format": "UD-Q3_K_XL",
+    "taille_octets": 968899136
+   },
+   {
+    "format": "IQ4_XS",
+    "taille_octets": 1010383424
+   },
+   {
+    "format": "IQ4_NL",
+    "taille_octets": 1054423616
+   },
+   {
+    "format": "Q4_0",
+    "taille_octets": 1056782912
+   },
+   {
+    "format": "Q4_K_S",
+    "taille_octets": 1060190784
+   },
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 1107409472
+   },
+   {
+    "format": "UD-Q4_K_XL",
+    "taille_octets": 1132952128
+   },
+   {
+    "format": "Q4_1",
+    "taille_octets": 1142504000
+   },
+   {
+    "format": "Q5_K_S",
+    "taille_octets": 1230584384
+   },
+   {
+    "format": "Q5_K_M",
+    "taille_octets": 1257880128
+   },
+   {
+    "format": "UD-Q5_K_XL",
+    "taille_octets": 1262991936
+   },
+   {
+    "format": "Q6_K",
+    "taille_octets": 1417755200
+   },
+   {
+    "format": "UD-Q6_K_XL",
+    "taille_octets": 1610949184
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 1834426944
+   },
+   {
+    "format": "UD-Q8_K_XL",
+    "taille_octets": 2332582464
+   },
+   {
+    "format": "BF16",
+    "taille_octets": 3447349568
+   }
+  ],
+  "architecture": {
+   "architecture": "qwen3",
+   "nom": "Qwen3-1.7B",
+   "nb_param": 1720574976,
+   "num_layers": 28,
+   "num_heads": 16,
+   "num_kv_heads": 8,
+   "head_dim": 128,
+   "embedding": 2048,
+   "context_max": 40960,
+   "sliding_window": null,
+   "vocab": 151936,
+   "experts": null,
+   "experts_actifs": null,
+   "format": null
+  },
+  "usages": [
+   "discussion",
+   "redaction",
+   "code",
+   "raisonnement"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Qwen : plus de 100 langues."
+ },
+ {
+  "depot": "bartowski/SmolLM2-1.7B-Instruct-GGUF",
+  "categorie": "texte",
+  "nom": "SmolLM2 1.7B",
+  "description": {
+   "fr": "Modèle compact de Hugging Face, entraîné pour les petits appareils.",
+   "en": "Compact Hugging Face model trained for small devices."
+  },
+  "nb_param": 1711376384,
+  "contexte_max": 8192,
+  "licence": "apache-2.0",
+  "telechargements": 17647,
+  "vision": false,
+  "versions": [
+   {
+    "format": "Q2_K",
+    "taille_octets": 674583520
+   },
+   {
+    "format": "Q2_K_L",
+    "taille_octets": 698962912
+   },
+   {
+    "format": "IQ3_XS",
+    "taille_octets": 739070944
+   },
+   {
+    "format": "Q3_K_S",
+    "taille_octets": 776819680
+   },
+   {
+    "format": "IQ3_M",
+    "taille_octets": 810243040
+   },
+   {
+    "format": "Q3_K_M",
+    "taille_octets": 860181472
+   },
+   {
+    "format": "Q3_K_L",
+    "taille_octets": 932533216
+   },
+   {
+    "format": "IQ4_XS",
+    "taille_octets": 940397536
+   },
+   {
+    "format": "Q3_K_XL",
+    "taille_octets": 956912608
+   },
+   {
+    "format": "Q4_0",
+    "taille_octets": 993874912
+   },
+   {
+    "format": "Q4_K_S",
+    "taille_octets": 999117792
+   },
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 1055609824
+   },
+   {
+    "format": "Q4_K_L",
+    "taille_octets": 1079989216
+   },
+   {
+    "format": "Q5_K_S",
+    "taille_octets": 1192055776
+   },
+   {
+    "format": "Q5_K_M",
+    "taille_octets": 1225479136
+   },
+   {
+    "format": "Q5_K_L",
+    "taille_octets": 1249858528
+   },
+   {
+    "format": "Q6_K",
+    "taille_octets": 1405965280
+   },
+   {
+    "format": "Q6_K_L",
+    "taille_octets": 1430344672
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 1820414944
+   },
+   {
+    "format": "F16",
+    "taille_octets": 3424735936
+   }
+  ],
+  "architecture": {
+   "architecture": "llama",
+   "nom": "Smollm2 1.7B 8k Mix7 Ep2 v2",
+   "nb_param": 1711376384,
+   "num_layers": 24,
+   "num_heads": 32,
+   "num_kv_heads": 32,
+   "head_dim": 64,
+   "embedding": 2048,
+   "context_max": 8192,
+   "sliding_window": null,
+   "vocab": 49152,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q2_K"
+  },
+  "usages": [
+   "discussion",
+   "redaction"
+  ],
+  "francais": "anglais",
+  "source_langues": "Fiche Hugging Face : comprend et écrit surtout l'anglais."
+ },
+ {
+  "depot": "bartowski/Llama-3.2-3B-Instruct-GGUF",
+  "categorie": "texte",
+  "nom": "Llama 3.2 3B",
+  "description": {
+   "fr": "Le Llama 3B : nettement meilleur, demande environ 2 Go en Q4.",
+   "en": "The 3B Llama: clearly better, needs about 2 GB at Q4."
+  },
+  "nb_param": 3212749888,
+  "contexte_max": 131072,
+  "licence": "llama3.2",
+  "telechargements": 201029,
+  "vision": false,
+  "versions": [
+   {
+    "format": "IQ3_M",
+    "taille_octets": 1599668768
+   },
+   {
+    "format": "Q3_K_L",
+    "taille_octets": 1815347744
+   },
+   {
+    "format": "IQ4_XS",
+    "taille_octets": 1829110304
+   },
+   {
+    "format": "Q3_K_XL",
+    "taille_octets": 1910770208
+   },
+   {
+    "format": "Q4_0",
+    "taille_octets": 1921909280
+   },
+   {
+    "format": "Q4_K_S",
+    "taille_octets": 1928200736
+   },
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 2019377696
+   },
+   {
+    "format": "Q4_K_L",
+    "taille_octets": 2114800160
+   },
+   {
+    "format": "Q5_K_S",
+    "taille_octets": 2269512224
+   },
+   {
+    "format": "Q5_K_M",
+    "taille_octets": 2322154016
+   },
+   {
+    "format": "Q5_K_L",
+    "taille_octets": 2417576480
+   },
+   {
+    "format": "Q6_K",
+    "taille_octets": 2643853856
+   },
+   {
+    "format": "Q6_K_L",
+    "taille_octets": 2739276320
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 3421899296
+   },
+   {
+    "format": "F16",
+    "taille_octets": 6433687840
+   }
+  ],
+  "architecture": {
+   "architecture": "llama",
+   "nom": "Llama 3.2 3B Instruct",
+   "nb_param": 3212749888,
+   "num_layers": 28,
+   "num_heads": 24,
+   "num_kv_heads": 8,
+   "head_dim": 128,
+   "embedding": 3072,
+   "context_max": 131072,
+   "sliding_window": null,
+   "vocab": 128256,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "IQ3_M"
+  },
+  "usages": [
+   "discussion",
+   "redaction"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Meta : français pris en charge officiellement (8 langues)."
+ },
+ {
+  "depot": "Qwen/Qwen2.5-3B-Instruct-GGUF",
+  "categorie": "texte",
+  "nom": "Qwen2.5 3B",
+  "description": {
+   "fr": "Très bon modèle généraliste de 3 milliards de paramètres.",
+   "en": "A strong 3-billion-parameter general model."
+  },
+  "nb_param": 3397103616,
+  "contexte_max": 32768,
+  "licence": "other",
+  "telechargements": 388936,
+  "vision": false,
+  "versions": [
+   {
+    "format": "Q2_K",
+    "taille_octets": 1376856480
+   },
+   {
+    "format": "Q3_K_M",
+    "taille_octets": 1724178848
+   },
+   {
+    "format": "Q4_0",
+    "taille_octets": 1997879712
+   },
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 2104932768
+   },
+   {
+    "format": "Q5_0",
+    "taille_octets": 2383591840
+   },
+   {
+    "format": "Q5_K_M",
+    "taille_octets": 2438740384
+   },
+   {
+    "format": "Q6_K",
+    "taille_octets": 2793410976
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 3616088480
+   },
+   {
+    "format": "F16",
+    "taille_octets": 6800646784
+   }
+  ],
+  "architecture": {
+   "architecture": "qwen2",
+   "nom": "qwen2.5-3b-instruct",
+   "nb_param": 3397103616,
+   "num_layers": 36,
+   "num_heads": 16,
+   "num_kv_heads": 2,
+   "head_dim": 128,
+   "embedding": 2048,
+   "context_max": 32768,
+   "sliding_window": null,
+   "vocab": 151936,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q2_K"
+  },
+  "usages": [
+   "discussion",
+   "redaction",
+   "code"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Qwen : plus de 29 langues, dont le français."
+ },
+ {
+  "depot": "unsloth/Qwen3-4B-GGUF",
+  "categorie": "texte",
+  "nom": "Qwen3 4B",
+  "description": {
+   "fr": "Le plus capable de la sélection ; pour une Jetson ou une carte de 8 Go.",
+   "en": "The most capable in the selection; for a Jetson or an 8 GB board."
+  },
+  "nb_param": 4022468096,
+  "contexte_max": 40960,
+  "licence": "apache-2.0",
+  "telechargements": 599465,
+  "vision": false,
+  "versions": [
+   {
+    "format": "UD-IQ1_S",
+    "taille_octets": 1083150112
+   },
+   {
+    "format": "UD-IQ1_M",
+    "taille_octets": 1143484192
+   },
+   {
+    "format": "UD-IQ2_XXS",
+    "taille_octets": 1255345952
+   },
+   {
+    "format": "UD-IQ2_M",
+    "taille_octets": 1532931872
+   },
+   {
+    "format": "Q2_K",
+    "taille_octets": 1669500192
+   },
+   {
+    "format": "Q2_K_L",
+    "taille_octets": 1669500192
+   },
+   {
+    "format": "UD-IQ3_XXS",
+    "taille_octets": 1674376992
+   },
+   {
+    "format": "UD-Q2_K_XL",
+    "taille_octets": 1695724832
+   },
+   {
+    "format": "Q3_K_S",
+    "taille_octets": 1886997792
+   },
+   {
+    "format": "Q3_K_M",
+    "taille_octets": 2075618592
+   },
+   {
+    "format": "UD-Q3_K_XL",
+    "taille_octets": 2131692832
+   },
+   {
+    "format": "IQ4_XS",
+    "taille_octets": 2270752032
+   },
+   {
+    "format": "Q4_0",
+    "taille_octets": 2375773472
+   },
+   {
+    "format": "IQ4_NL",
+    "taille_octets": 2381344032
+   },
+   {
+    "format": "Q4_K_S",
+    "taille_octets": 2383310112
+   },
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 2497281312
+   },
+   {
+    "format": "UD-Q4_K_XL",
+    "taille_octets": 2546341152
+   },
+   {
+    "format": "Q4_1",
+    "taille_octets": 2596629792
+   },
+   {
+    "format": "Q5_K_S",
+    "taille_octets": 2823712032
+   },
+   {
+    "format": "Q5_K_M",
+    "taille_octets": 2889514272
+   },
+   {
+    "format": "UD-Q5_K_XL",
+    "taille_octets": 2905253152
+   },
+   {
+    "format": "Q6_K",
+    "taille_octets": 3306261792
+   },
+   {
+    "format": "UD-Q6_K_XL",
+    "taille_octets": 3658223392
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 4280405792
+   },
+   {
+    "format": "UD-Q8_K_XL",
+    "taille_octets": 5056700192
+   },
+   {
+    "format": "BF16",
+    "taille_octets": 8051285536
+   }
+  ],
+  "architecture": {
+   "architecture": "qwen3",
+   "nom": "Qwen3-4B",
+   "nb_param": 4022468096,
+   "num_layers": 36,
+   "num_heads": 32,
+   "num_kv_heads": 8,
+   "head_dim": 128,
+   "embedding": 2560,
+   "context_max": 40960,
+   "sliding_window": null,
+   "vocab": 151936,
+   "experts": null,
+   "experts_actifs": null,
+   "format": null
+  },
+  "usages": [
+   "discussion",
+   "redaction",
+   "code",
+   "raisonnement"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Qwen : plus de 100 langues."
+ },
+ {
+  "depot": "ggml-org/SmolVLM-256M-Instruct-GGUF",
+  "categorie": "image",
+  "nom": "SmolVLM 256M",
+  "description": {
+   "fr": "Comprend les images avec seulement 256 millions de paramètres.",
+   "en": "Understands images with only 256 million parameters."
+  },
+  "nb_param": 162974016,
+  "contexte_max": 8192,
+  "licence": "apache-2.0",
+  "telechargements": 46756,
+  "vision": true,
+  "versions": [
+   {
+    "format": "Q8_0",
+    "taille_octets": 175054528
+   },
+   {
+    "format": "F16",
+    "taille_octets": 327809728
+   }
+  ],
+  "architecture": {
+   "architecture": "llama",
+   "nom": "SmolVLM 256M Instruct",
+   "nb_param": 162974016,
+   "num_layers": 30,
+   "num_heads": 9,
+   "num_kv_heads": 3,
+   "head_dim": 64,
+   "embedding": 576,
+   "context_max": 8192,
+   "sliding_window": null,
+   "vocab": 49280,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q8_0"
+  },
+  "usages": [
+   "images"
+  ],
+  "francais": "anglais",
+  "source_langues": "Fiche Hugging Face : anglais."
+ },
+ {
+  "depot": "ggml-org/SmolVLM-500M-Instruct-GGUF",
+  "categorie": "image",
+  "nom": "SmolVLM 500M",
+  "description": {
+   "fr": "Description d'images et questions sur une photo, très léger.",
+   "en": "Image description and visual questions, very light."
+  },
+  "nb_param": 409252800,
+  "contexte_max": 8192,
+  "licence": "apache-2.0",
+  "telechargements": 70733,
+  "vision": true,
+  "versions": [
+   {
+    "format": "Q8_0",
+    "taille_octets": 436806912
+   },
+   {
+    "format": "F16",
+    "taille_octets": 820422912
+   }
+  ],
+  "architecture": {
+   "architecture": "llama",
+   "nom": "SmolVLM 500M Instruct",
+   "nb_param": 409252800,
+   "num_layers": 32,
+   "num_heads": 15,
+   "num_kv_heads": 5,
+   "head_dim": 64,
+   "embedding": 960,
+   "context_max": 8192,
+   "sliding_window": null,
+   "vocab": 49280,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q8_0"
+  },
+  "usages": [
+   "images"
+  ],
+  "francais": "anglais",
+  "source_langues": "Fiche Hugging Face : anglais."
+ },
+ {
+  "depot": "ggml-org/SmolVLM2-2.2B-Instruct-GGUF",
+  "categorie": "image",
+  "nom": "SmolVLM2 2.2B",
+  "description": {
+   "fr": "Compréhension d'image plus fine, pour une Jetson.",
+   "en": "Finer image understanding, for a Jetson."
+  },
+  "nb_param": 1812563968,
+  "contexte_max": 8192,
+  "licence": "apache-2.0",
+  "telechargements": 59965,
+  "vision": true,
+  "versions": [
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 1112602656
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 1927933984
+   },
+   {
+    "format": "F16",
+    "taille_octets": 3627118624
+   }
+  ],
+  "architecture": {
+   "architecture": "llama",
+   "nom": "SmolVLM2 2.2B Instruct",
+   "nb_param": 1812563968,
+   "num_layers": 24,
+   "num_heads": 32,
+   "num_kv_heads": 32,
+   "head_dim": 64,
+   "embedding": 2048,
+   "context_max": 8192,
+   "sliding_window": null,
+   "vocab": 49280,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q4_K_M"
+  },
+  "usages": [
+   "images"
+  ],
+  "francais": "anglais",
+  "source_langues": "Fiche Hugging Face : anglais."
+ },
+ {
+  "depot": "ggml-org/Qwen2.5-VL-3B-Instruct-GGUF",
+  "categorie": "image",
+  "nom": "Qwen2.5-VL 3B",
+  "description": {
+   "fr": "Lit le texte dans les images, décrit des scènes complexes.",
+   "en": "Reads text in images, describes complex scenes."
+  },
+  "nb_param": 3085938688,
+  "contexte_max": 128000,
+  "licence": "apache-2.0",
+  "telechargements": 275305,
+  "vision": true,
+  "versions": [
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 1929901056
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 3285474304
+   },
+   {
+    "format": "F16",
+    "taille_octets": 6178315264
+   }
+  ],
+  "architecture": {
+   "architecture": "qwen2vl",
+   "nom": "Qwen2.5 VL 3B Instruct",
+   "nb_param": 3085938688,
+   "num_layers": 36,
+   "num_heads": 16,
+   "num_kv_heads": 2,
+   "head_dim": 128,
+   "embedding": 2048,
+   "context_max": 128000,
+   "sliding_window": null,
+   "vocab": 151936,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q4_K_M"
+  },
+  "usages": [
+   "images"
+  ],
+  "francais": "non_garanti",
+  "source_langues": "Fiche Qwen : langues non précisées pour la version vision."
+ },
+ {
+  "depot": "ggml-org/gemma-3-4b-it-GGUF",
+  "categorie": "image",
+  "nom": "Gemma 3 4B",
+  "description": {
+   "fr": "Gemma 3 avec la vision : texte et images dans le même modèle.",
+   "en": "Gemma 3 with vision: text and images in one model."
+  },
+  "nb_param": 3880099328,
+  "contexte_max": 131072,
+  "licence": "gemma",
+  "telechargements": 144067,
+  "vision": true,
+  "versions": [
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 2489757856
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 4130226336
+   },
+   {
+    "format": "F16",
+    "taille_octets": 7767474336
+   }
+  ],
+  "architecture": {
+   "architecture": "gemma3",
+   "nom": "Gemma 3 4b It",
+   "nb_param": 3880099328,
+   "num_layers": 34,
+   "num_heads": 8,
+   "num_kv_heads": 4,
+   "head_dim": 256,
+   "embedding": 2560,
+   "context_max": 131072,
+   "sliding_window": 1024,
+   "vocab": 262144,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q4_K_M"
+  },
+  "usages": [
+   "images",
+   "discussion",
+   "redaction"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Google : plus de 140 langues."
+ },
+ {
+  "depot": "ggml-org/embeddinggemma-300M-GGUF",
+  "categorie": "embeddings",
+  "nom": "EmbeddingGemma 300M",
+  "description": {
+   "fr": "Transforme un texte en vecteur pour la recherche de documents, multilingue.",
+   "en": "Turns text into vectors for document search, multilingual."
+  },
+  "nb_param": 307581696,
+  "contexte_max": 2048,
+  "licence": null,
+  "telechargements": 274833,
+  "vision": false,
+  "versions": [
+   {
+    "format": "Q8_0",
+    "taille_octets": 333590944
+   }
+  ],
+  "architecture": {
+   "architecture": "gemma-embedding",
+   "nom": "Embeddinggemma 300m",
+   "nb_param": 307581696,
+   "num_layers": 24,
+   "num_heads": 3,
+   "num_kv_heads": 1,
+   "head_dim": 256,
+   "embedding": 768,
+   "context_max": 2048,
+   "sliding_window": 512,
+   "vocab": 262144,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q8_0"
+  },
+  "usages": [
+   "documents"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Google : entraîné sur plus de 100 langues."
+ },
+ {
+  "depot": "nomic-ai/nomic-embed-text-v1.5-GGUF",
+  "categorie": "embeddings",
+  "nom": "Nomic Embed v1.5",
+  "description": {
+   "fr": "Embeddings anglais reconnus, très petits.",
+   "en": "Well-known English embeddings, very small."
+  },
+  "nb_param": 136727040,
+  "contexte_max": 2048,
+  "licence": "apache-2.0",
+  "telechargements": 372196,
+  "vision": false,
+  "versions": [
+   {
+    "format": "Q2_K",
+    "taille_octets": 49361088
+   },
+   {
+    "format": "Q3_K_S",
+    "taille_octets": 59649152
+   },
+   {
+    "format": "Q3_K_M",
+    "taille_octets": 67169408
+   },
+   {
+    "format": "Q3_K_L",
+    "taille_octets": 71593088
+   },
+   {
+    "format": "Q4_0",
+    "taille_octets": 77802880
+   },
+   {
+    "format": "Q4_K_S",
+    "taille_octets": 78097792
+   },
+   {
+    "format": "Q4_K_M",
+    "taille_octets": 84106624
+   },
+   {
+    "format": "Q5_0",
+    "taille_octets": 94888768
+   },
+   {
+    "format": "Q5_K_S",
+    "taille_octets": 94888768
+   },
+   {
+    "format": "Q5_K_M",
+    "taille_octets": 99588928
+   },
+   {
+    "format": "Q6_K",
+    "taille_octets": 113042528
+   },
+   {
+    "format": "Q8_0",
+    "taille_octets": 146146432
+   },
+   {
+    "format": "F16",
+    "taille_octets": 274290560
+   },
+   {
+    "format": "F32",
+    "taille_octets": 547664768
+   }
+  ],
+  "architecture": {
+   "architecture": "nomic-bert",
+   "nom": "nomic-embed-text-v1.5",
+   "nb_param": 136727040,
+   "num_layers": 12,
+   "num_heads": 12,
+   "num_kv_heads": 12,
+   "head_dim": 64,
+   "embedding": 768,
+   "context_max": 2048,
+   "sliding_window": null,
+   "vocab": 30522,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q2_K"
+  },
+  "usages": [
+   "documents"
+  ],
+  "francais": "anglais",
+  "source_langues": "Fiche Nomic : anglais."
+ },
+ {
+  "depot": "Qwen/Qwen3-Embedding-0.6B-GGUF",
+  "categorie": "embeddings",
+  "nom": "Qwen3 Embedding 0.6B",
+  "description": {
+   "fr": "Embeddings multilingues de bonne qualité.",
+   "en": "Good-quality multilingual embeddings."
+  },
+  "nb_param": 595776512,
+  "contexte_max": 32768,
+  "licence": "apache-2.0",
+  "telechargements": 199472,
+  "vision": false,
+  "versions": [
+   {
+    "format": "Q8_0",
+    "taille_octets": 639150592
+   },
+   {
+    "format": "F16",
+    "taille_octets": 1197629632
+   }
+  ],
+  "architecture": {
+   "architecture": "qwen3",
+   "nom": "Qwen3 Embedding 0.6b",
+   "nb_param": 595776512,
+   "num_layers": 28,
+   "num_heads": 16,
+   "num_kv_heads": 8,
+   "head_dim": 128,
+   "embedding": 1024,
+   "context_max": 32768,
+   "sliding_window": null,
+   "vocab": 151669,
+   "experts": null,
+   "experts_actifs": null,
+   "format": "Q8_0"
+  },
+  "usages": [
+   "documents"
+  ],
+  "francais": "oui",
+  "source_langues": "Fiche Qwen : plus de 100 langues."
+ }
+]

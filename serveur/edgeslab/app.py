@@ -10,6 +10,7 @@ from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from . import assistant as AS
 from . import estimation as E
 from . import optimisation as O
 from . import moteurs as MO
@@ -317,6 +318,19 @@ async def api_optimiser(corps: dict):
             r["commande"] = O.arguments_llama(r["proposition"], f"<modèles>/{r['proposition']['format']}.gguf")
         resultats.append({"appareil": id_, **r})
     return resultats
+
+
+@app.post("/api/assistant")
+async def api_assistant(corps: dict):
+    """Assistant de choix : {usage, francais, priorite, textes_longs, appareil?} -> modèles classés
+    par appareil, avec les raisons. Vitesses mesurées lues dans les tests déjà faits."""
+    if corps.get("usage") not in AS.USAGES:
+        raise HTTPException(422, "usage inconnu")
+    etats = [e for e in etat.concentrateur.etats() if e["statut"] == "approuve" and (e["materiel"] or {}).get("ram_totale")
+             and (not corps.get("appareil") or e["id"] == corps["appareil"])]
+    appareils = [{"id": e["id"], "nom": e["nom"], "profil": _profil_appareil(e)} for e in etats]
+    mesurees = AS.vitesses_mesurees(etat.stockage.taches(None, "test", 500))
+    return AS.recommander(corps, etat.catalogue.selection(), appareils, mesurees)
 
 
 @app.get("/api/catalogue/compatibilite")

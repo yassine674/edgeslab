@@ -82,7 +82,15 @@ Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
      arrêté faute de mémoire, dit en clair.
    - Reste : vérifier sur la vraie Pi (alertes `vcgencmd`, bridage à 80 °C) et la vraie Jetson
      (mode 5 W : 2 cœurs sur 4, `tegrastats`, couches CUDA).
-3. **Assistant de choix de modèle** selon le besoin et le matériel.
+3. **Assistant de choix de modèle** : fait le 2026-12-01 (page Modèles, « Quel modèle choisir ? »).
+   - Questions : usage (discuter, rédiger, code, raisonner, images, documents), français, priorité
+     (rapidité, qualité, économie), longueur des textes, appareil.
+   - Classement par appareil avec les raisons : langue d'après la fiche officielle du modèle (Qwen,
+     Meta, Google via les copies unsloth, Hugging Face), vitesse mesurée par un test déjà fait sinon
+     ≈ estimée, mémoire, versions trop compressées (moins de 3,5 bits) écartées ou signalées.
+   - Corrigé au passage : `.gitignore` ignorait aussi `serveur/edgeslab/donnees/` (sélection, texte de
+     référence lu au démarrage) et `serveur/tests/donnees/` : un clone GitHub ne démarrait pas.
+   - Reste : vérifier les classements avec les vitesses mesurées sur la vraie Pi et la vraie Jetson.
 4. **Répartir un gros modèle sur plusieurs appareils** (llama.cpp RPC).
 5. **Parole et images** (whisper.cpp, stable-diffusion.cpp).
 6. **Appareils hors du réseau local** (Headscale).

@@ -75,6 +75,9 @@ CHOIX = [
 async def main():
     cat = Catalogue()
     sortie = []
+    # usages et langues : relevés à la main dans les fiches officielles des modèles, gardés tels quels
+    gardes = {m["depot"]: {k: m[k] for k in ("usages", "francais", "source_langues") if k in m}
+              for m in (json.loads(SORTIE.read_text()) if SORTIE.exists() else [])}
     for depot, categorie, nom, fr, en in CHOIX:
         try:
             f = await cat.fiche(depot)
@@ -87,7 +90,7 @@ async def main():
             "nb_param": a.get("nb_param"), "contexte_max": a.get("context_max"), "licence": f.get("licence"),
             "telechargements": f.get("telechargements"), "vision": f.get("vision"),
             "versions": [{"format": v["format"], "taille_octets": v["taille_octets"]} for v in f["versions"]],
-            "architecture": a,
+            "architecture": a, **gardes.get(depot, {}),
         })
         print(f"  {nom:24} {len(f['versions'])} versions, {a.get('nb_param')} paramètres")
     SORTIE.write_text(json.dumps(sortie, ensure_ascii=False, indent=1))

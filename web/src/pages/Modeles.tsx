@@ -1,11 +1,13 @@
-import { ChevronRight, Download, ExternalLink, Heart, Search } from "lucide-react";
+import { ChevronRight, Compass, Download, ExternalLink, Heart, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, rechargerStock, toast, useEtat, type Appareil } from "../api";
 import { Barre, MarqueAppareil, Squelette, Verdict } from "../components/commun";
+import { Rangee } from "../components/Fluent";
 import { BarreMemoire } from "../components/graphiques";
 import { langueActuelle, raison, t, useLangue } from "../i18n";
+import { Choisir } from "./Choisir";
 import { compact, depuis, entier, lien, naviguer, nombre, octets, parametres, useRoute } from "../outils";
 
 const CATS = [
@@ -35,6 +37,7 @@ function nomCategorie(c: string | null | undefined) {
 export function Modeles() {
   const { parties, params } = useRoute();
   if (parties[1] === "fiche" && params.get("depot")) return <Fiche depot={params.get("depot")!} />;
+  if (parties[1] === "choisir") return <Choisir />;
   return <Catalogue />;
 }
 
@@ -107,6 +110,15 @@ function Catalogue() {
                 </button>
               ))}
             </div>
+          </div>
+
+          <div style={{ marginTop: 16 }}>
+            <Rangee
+              icone={<Compass size={20} strokeWidth={1.6} />}
+              titre={t("Quel modèle choisir ?")}
+              description={t("Dites ce que vous voulez faire : EdgesLab classe les modèles pour chacun de vos appareils.")}
+              href="/modeles/choisir"
+            />
           </div>
 
           <div className="section">

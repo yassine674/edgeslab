@@ -5,5 +5,5 @@ __pycache__/
 web/node_modules/
 web/dist/
 agent/dist/
-donnees/
+/donnees/
 *.egg-info/
