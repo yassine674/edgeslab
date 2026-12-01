@@ -3,6 +3,7 @@
 **/__pycache__
 web/dist
 agent/dist
+media/dist
 donnees
 .impeccable
 .git

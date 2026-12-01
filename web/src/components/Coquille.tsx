@@ -1,4 +1,4 @@
-import { Boxes, ChartSpline, Cpu, FlaskConical, House, Languages, MessageSquare, Moon, Plus, Sun } from "lucide-react";
+import { Boxes, ChartSpline, Cpu, FlaskConical, House, Image, Languages, MessageSquare, Moon, Plus, Sun } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useEtat } from "../api";
 import { changerLangue, t, useLangue } from "../i18n";
@@ -13,6 +13,7 @@ const NAV: { groupe?: string; liens: { chemin: string; nom: string; icone: typeo
     liens: [
       { chemin: "/", nom: "Accueil", icone: House },
       { chemin: "/discuter", nom: "Discuter", icone: MessageSquare },
+      { chemin: "/images", nom: "Images", icone: Image },
     ],
   },
   {

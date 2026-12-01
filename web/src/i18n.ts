@@ -190,6 +190,7 @@ const EN: Record<string, string> = {
   "Moteur, colonne llama.cpp : mémoire mesurée moins les tampons rapportés (processus, tokenizer, pilote GPU).": "Engine, llama.cpp column: measured memory minus reported buffers (process, tokenizer, GPU driver).",
   "Surcoût du moteur mesuré sur cet appareil": "Engine overhead measured on this device",
   Diagnostic: "Diagnosis",
+  Images: "Images",
   "Pas encore de discussion.": "No chat yet.",
   "Aide d'un modèle réparti": "Helping a split model",
   "Démarrage des appareils aides": "Starting helper devices",

@@ -1,6 +1,6 @@
 import { BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskConical, Layers, MemoryStick, Play, ScrollText, Square, Timer, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, suivreTache, toast, useEtat, type Tache } from "../api";
+import { api, estLLM, suivreTache, toast, useEtat, type Tache } from "../api";
 import { Barre, MarqueAppareil } from "../components/commun";
 import { Groupe, Rangee } from "../components/Fluent";
 import { Constats, compteConstats } from "../components/Constats";
@@ -22,7 +22,7 @@ function Lanceur() {
   useLangue();
   const { params } = useRoute();
   const appareils = useEtat((e) => e.appareils);
-  const stock = useEtat((e) => e.stock);
+  const stock = useEtat((e) => e.stock).filter(estLLM);
   const taches = useEtat((e) => e.taches);
   const definitions = useEtat((e) => e.tests);
   const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");

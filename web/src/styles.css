@@ -2893,3 +2893,63 @@ textarea.champ {
   width: 16px;
   height: 16px;
 }
+
+/* page Images (pages/Images.tsx) */
+.images-formulaire {
+  display: grid;
+  gap: 14px;
+}
+.galerie {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 12px;
+}
+.galerie-image {
+  margin: 0;
+  display: grid;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  overflow: hidden;
+  min-width: 0;
+}
+.galerie-image img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: cover;
+  background: var(--raised);
+}
+.galerie-image figcaption {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px 12px;
+  min-width: 0;
+}
+.galerie-prompt {
+  font-size: 13px;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+/* dictée (components/Dictee.tsx) */
+.dictee-info {
+  align-self: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 40%;
+}
+@media (max-width: 640px) {
+  .dictee-info {
+    display: none;
+  }
+}
+.compositeur {
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+}

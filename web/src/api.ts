@@ -87,6 +87,10 @@ export type ModeleStock = {
   cree: number;
 };
 
+// modèles de parole (Whisper) et d'images (SD-Turbo) : dans le stock, mais pas des LLM
+export const CATEGORIES_MEDIA = ["parole", "generation"];
+export const estLLM = (m: Pick<ModeleStock, "categorie">) => !CATEGORIES_MEDIA.includes(m.categorie ?? "");
+
 export class ErreurApi extends Error {
   code: string;
   constructor(message: string, code: string) {

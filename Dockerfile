@@ -1,4 +1,5 @@
-# EdgesLab sur le PC : interface web + agents des appareils + serveur Python + outils llama.cpp
+# EdgesLab sur le PC : interface web + agents des appareils + outils de parole et d'images des
+# appareils + serveur Python + outils llama.cpp
 # (quantification et mesure de qualité, qui tournent sur le PC, jamais sur les edges).
 
 # 1. interface web (TypeScript -> fichiers statiques)
@@ -25,6 +26,12 @@ FROM python:3.14-slim
 ARG LLAMA=b12852
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
+# outils de parole (whisper.cpp) et d'images (stable-diffusion.cpp) pour les edges : compilés une fois
+# par .github/workflows/outils.yml (aucun binaire ARM Linux n'est publié par ces projets)
+ARG OUTILS=outils-1
+ARG DEPOT=yassine674/edgeslab
+RUN mkdir -p /opt/outils-media && for a in arm64 amd64; do curl -fsSL -o /opt/outils-media/outils-linux-$a.tar.gz \
+      "https://github.com/${DEPOT}/releases/download/${OUTILS}/outils-linux-$a.tar.gz"; done
 RUN mkdir -p /opt/llama && curl -fsSL \
       "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA}/llama-${LLAMA}-bin-ubuntu-x64.tar.gz" \
     | tar -xz -C /opt/llama --strip-components=1
@@ -33,7 +40,7 @@ COPY serveur/ ./serveur/
 RUN pip install --no-cache-dir ./serveur
 COPY --from=web /web/dist /opt/web
 COPY --from=agent /agent/dist /opt/agents
-ENV EDGESLAB_DONNEES=/donnees EDGESLAB_WEB=/opt/web EDGESLAB_AGENTS=/opt/agents \
+ENV EDGESLAB_DONNEES=/donnees EDGESLAB_WEB=/opt/web EDGESLAB_AGENTS=/opt/agents EDGESLAB_OUTILS_MEDIA=/opt/outils-media \
     EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_PORT=8484 \
     HOME=/tmp PYTHONDONTWRITEBYTECODE=1
 # EdgesLab ne tourne jamais en root : un utilisateur sans droits (uid 1000, celui de la

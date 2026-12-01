@@ -1,0 +1,58 @@
+[
+ {
+  "depot": "ggerganov/whisper.cpp",
+  "fichier": "ggml-tiny-q5_1.bin",
+  "format": "tiny-q5_1",
+  "categorie": "parole",
+  "nom": "Whisper tiny",
+  "description": {
+   "fr": "Le plus léger : dictée courte, le plus rapide sur une Raspberry Pi.",
+   "en": "The lightest: short dictation, fastest on a Raspberry Pi."
+  },
+  "licence": "MIT",
+  "taille_octets": 32152673,
+  "id": "ggerganov/whisper.cpp:tiny-q5_1"
+ },
+ {
+  "depot": "ggerganov/whisper.cpp",
+  "fichier": "ggml-base-q5_1.bin",
+  "format": "base-q5_1",
+  "categorie": "parole",
+  "nom": "Whisper base",
+  "description": {
+   "fr": "Bon compromis pour le français sur un edge.",
+   "en": "Good trade-off for French on an edge."
+  },
+  "licence": "MIT",
+  "taille_octets": 59707625,
+  "id": "ggerganov/whisper.cpp:base-q5_1"
+ },
+ {
+  "depot": "ggerganov/whisper.cpp",
+  "fichier": "ggml-small-q5_1.bin",
+  "format": "small-q5_1",
+  "categorie": "parole",
+  "nom": "Whisper small",
+  "description": {
+   "fr": "Plus fidèle, plus lent : pour une Pi 5 ou une Jetson.",
+   "en": "More accurate, slower: for a Pi 5 or a Jetson."
+  },
+  "licence": "MIT",
+  "taille_octets": 190085487,
+  "id": "ggerganov/whisper.cpp:small-q5_1"
+ },
+ {
+  "depot": "Green-Sky/SD-Turbo-GGUF",
+  "fichier": "sd_turbo-f16-q8_0.gguf",
+  "format": "q8_0",
+  "categorie": "generation",
+  "nom": "SD-Turbo",
+  "description": {
+   "fr": "Images 512 x 512 en quelques étapes ; demande environ 3 Go de mémoire.",
+   "en": "512 x 512 images in a few steps; needs about 3 GB of memory."
+  },
+  "licence": "Stability AI Community License",
+  "taille_octets": 2023745376,
+  "id": "Green-Sky/SD-Turbo-GGUF:q8_0"
+ }
+]

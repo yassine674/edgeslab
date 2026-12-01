@@ -84,15 +84,18 @@ async def pousser_fichier(conn, demande, local: Path, decalage=0, progression=No
     taille = local.stat().st_size
     fait = decalage
     try:
-        with open(local, "rb") as f:
-            f.seek(decalage)
-            while morceau := f.read(MORCEAU):
-                processus.stdin.write(morceau)
-                await processus.stdin.drain()
-                fait += len(morceau)
-                if progression:
-                    await progression(fait, taille)
-        processus.stdin.write_eof()
+        try:
+            with open(local, "rb") as f:
+                f.seek(decalage)
+                while morceau := f.read(MORCEAU):
+                    processus.stdin.write(morceau)
+                    await processus.stdin.drain()
+                    fait += len(morceau)
+                    if progression:
+                        await progression(fait, taille)
+            processus.stdin.write_eof()
+        except (BrokenPipeError, ConnectionResetError):
+            pass   # l'agent a refusé l'envoi et s'est arrêté : sa raison est dans stderr, lue ci-dessous
         r = await asyncio.wait_for(processus.wait(check=False), timeout=600)
     finally:
         processus.close()

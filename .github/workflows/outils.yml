@@ -1,0 +1,53 @@
+# Compile les outils de parole (whisper.cpp) et d'images (stable-diffusion.cpp) des edges, une
+# seule fois, et les publie dans une release à part (tag outils-*), que le Dockerfile télécharge.
+# Ces projets ne publient aucun binaire Linux ARM, et les compiler à chaque construction de l'image
+# prendrait près d'une heure sur un PC portable.
+#
+#   git tag outils-1 && git push origin outils-1
+name: outils
+
+on:
+  push:
+    tags: ["outils-*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  compiler:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        arch: [arm64, amd64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compiler sous Debian bullseye (glibc 2.31)
+        run: |
+          mkdir -p sortie
+          docker run --rm -e ARCHS=${{ matrix.arch }} -v "$PWD/media":/media:ro -v "$PWD/sortie":/sortie debian:bullseye sh -c '
+            set -e
+            printf "deb http://archive.debian.org/debian bullseye main\ndeb http://archive.debian.org/debian-security bullseye-security main\n" > /etc/apt/sources.list
+            apt-get -o Acquire::Check-Valid-Until=false update -qq
+            apt-get install -y -qq --no-install-recommends git ca-certificates cmake make gcc g++ gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+            sh /media/construire.sh'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: outils-${{ matrix.arch }}
+          path: sortie/*.tar.gz
+
+  publier:
+    needs: compiler
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: "Release, jamais « latest » (celle-ci reste la version d’EdgesLab)"
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* --repo "$GITHUB_REPOSITORY" --latest=false \
+            --title "Outils parole et images ($GITHUB_REF_NAME)" \
+            --notes "whisper-cli (whisper.cpp v1.9.6) et sd-cli (stable-diffusion.cpp master-1163) pour linux arm64 et amd64, compilés sous Debian bullseye (glibc 2.31), processeur seul. Téléchargés par le Dockerfile d'EdgesLab."

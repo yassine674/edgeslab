@@ -15,7 +15,8 @@ L'interface suit ce que l'on fait : utiliser un modèle, préparer, mesurer.
 | Menu | Rôle |
 |---|---|
 | Accueil | État de chaque edge (en train de travailler, travail terminé, au repos, hors ligne), dernière discussion, tâches récentes |
-| Discuter | Les discussions (réponses en flux, mesures et diagnostic de chaque réponse, panneau en direct de l'appareil ; la réponse continue si l'onglet est fermé) et « Nouvelle discussion » : un modèle téléchargé, un appareil, réglages automatiques |
+| Discuter | Les discussions (dictée par micro, réponses en flux, mesures et diagnostic de chaque réponse, panneau en direct de l'appareil ; la réponse continue si l'onglet est fermé) et « Nouvelle discussion » : un modèle téléchargé, un appareil, réglages automatiques |
+| Images | Créer une image sur un edge (stable-diffusion.cpp, SD-Turbo), mesures et galerie |
 | Préparer · Modèles | *Mes modèles* (téléchargés sur le PC, et sur quels appareils), *Catalogue* (sélection pour les edges, recherche Hugging Face, fiche détaillée), *Choisir pour moi* (assistant) ; *Optimiser* un modèle pour un appareil : proposition selon l'objectif (équilibré, le plus rapide, moins de mémoire, moins d'énergie), avec les raisons, tout est modifiable, puis « Lancer la discussion » |
 | Préparer · Appareils | Liste, fiche matériel détectée, moteur, modèles présents, santé et mesures en direct, estimation contre mesure, partage d'écran à la demande, ajout d'un appareil |
 | Mesurer · Tests | Rapide, général, et 7 tests ciblés (contexte long, limite mémoire, chauffe, carte graphique, démarrage, énergie, quantification), en arrière-plan, avec leur diagnostic |
@@ -38,6 +39,21 @@ classe les modèles de la sélection pour chaque appareil (`serveur/edgeslab/ass
 - vitesse mesurée si un test rapide ou général a déjà tourné sur l'appareil avec cette version,
   sinon estimée (≈) d'après la bande passante mémoire de la carte ;
 - note : qualité (taille du modèle, compression) et vitesse pesées selon la priorité.
+
+## Parole et images
+
+- **Dictée** (bouton micro dans Discuter) : le PC enregistre la voix (WAV 16 kHz mono, fait par le
+  navigateur), l'appareil la transcrit avec whisper.cpp, le texte arrive dans le message. Durée et
+  rapport au temps réel affichés.
+- **Images** (menu Images) : l'appareil crée une image 512 x 512 avec stable-diffusion.cpp et
+  SD-Turbo, en 1 à 8 étapes ; temps par étape et mémoire maximale mesurés, images gardées sur le PC.
+- Modèles (Modèles > Mes modèles > Parole et images) : Whisper tiny, base et small (versions q5_1,
+  31 à 181 Mio, multilingues) ; SD-Turbo q8_0 (1,9 Go, licence Stability AI Community, environ
+  3 Go de mémoire libre nécessaires).
+- Outils : whisper.cpp et stable-diffusion.cpp ne publient pas de binaire Linux ARM. EdgesLab les
+  compile une fois sur GitHub (`media/construire.sh`, workflow `outils.yml`, tag `outils-*`) sous Debian bullseye (glibc 2.31, celle d'une
+  Jetson sous Ubuntu 20.04), pour arm64 et amd64, processeur seul, sans OpenMP ni bibliothèque à
+  installer. Le PC les envoie à l'appareil à la première utilisation et les essaie avant de les garder.
 
 ## Répartir un modèle sur plusieurs appareils
 
@@ -223,7 +239,7 @@ d'Internet, et seulement pour chercher et télécharger de nouveaux modèles ou 
 (`.github/workflows/agent.yml`) :
 
 ```bash
-git tag v1.2.0 && git push origin v1.2.0
+git tag v1.3.0 && git push origin v1.3.0
 ```
 
 ## Développement
@@ -254,7 +270,4 @@ Aucune mesure n'a encore été faite sur la Raspberry Pi ni sur la Jetson.
 
 ## Plus tard (version avancée)
 
-- Répartition d'un gros modèle sur plusieurs edges (mode RPC de llama.cpp).
-- Assistant de choix de modèle.
-- Parole (whisper.cpp) et génération d'images (stable-diffusion.cpp).
 - Appareils hors du réseau local (Headscale).

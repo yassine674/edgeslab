@@ -2,9 +2,10 @@ import { ArrowUp, Plus, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { api, suivreTache, toast, useEtat, useSeries } from "../api";
+import { api, estLLM, suivreTache, toast, useEtat, useSeries } from "../api";
 import { Barre, Verdict } from "../components/commun";
 import { ConstatsReponse } from "../components/Constats";
+import { Dictee } from "../components/Dictee";
 import { MiniEcran } from "../components/Fluent";
 import { BarreRam, Trace } from "../components/graphiques";
 import { langueActuelle, t, useLangue } from "../i18n";
@@ -47,7 +48,7 @@ function NouvelleDiscussion() {
   const stock = useEtat((e) => e.stock);
   const [liste, setListe] = useState<any[]>([]);
   const approuves = Object.values(appareils).filter((a) => a.statut === "approuve").sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne));
-  const textes = stock.filter((m) => m.categorie !== "embeddings");
+  const textes = stock.filter((m) => estLLM(m) && m.categorie !== "embeddings");
   const [modele, setModele] = useState(params.get("modele") ?? textes[0]?.id ?? "");
   const [appareil, setAppareil] = useState(params.get("appareil") ?? approuves[0]?.id ?? "");
   const [apercu, setApercu] = useState<any>(null);
@@ -307,6 +308,7 @@ function DiscussionOuverte({ id }: { id: string }) {
                 }}
                 aria-label={t("Écrivez un message")}
               />
+              <Dictee appareil={d.appareil} enLigne={!!a?.en_ligne && !tache} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
               {tache ? (
                 <button type="button" className="btn icone" aria-label={t("Arrêter")} title={t("Arrêter")} onClick={() => api(`/api/taches/${tache}/annuler`, { corps: {} })}>
                   <Square size={13} />

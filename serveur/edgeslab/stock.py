@@ -110,6 +110,20 @@ class Stock:
                                      categorie=fiche.get("categorie"), origine="huggingface")
         return {"modele": id_}
 
+    async def telecharger_media(self, ctx, m):
+        """Modèle de parole (Whisper) ou d'images (SD-Turbo) : un seul fichier, voir media.json."""
+        id_ = m["id"]
+        cible = self.modeles_dir / dossier_modele(id_) / m["fichier"]
+        if shutil.disk_usage(self.racine).free < m["taille_octets"] * 1.05:
+            raise ErreurStock("pas assez de place sur le disque du PC", "disque")
+        if not cible.exists():
+            await self._telecharger_fichier(f"{URL_HF}/{m['depot']}/resolve/main/{m['fichier']}", cible, ctx, 0,
+                                            m["taille_octets"])
+        self.stockage.ajouter_modele(id=id_, depot=m["depot"], format=m["format"], fichiers=[m["fichier"]], projecteur=None,
+                                     taille_octets=cible.stat().st_size, architecture={}, categorie=m["categorie"],
+                                     origine="huggingface")
+        return {"modele": id_}
+
     # --- fabriquer une version (quantification sur le PC) ----------------------------------
     def _outil(self, nom):
         candidats = [self.outils / nom] if self.outils else []

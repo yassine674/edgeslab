@@ -1,6 +1,6 @@
 import { Boxes, ChevronRight, Cpu, Database, FlaskConical, Gauge, Layers, Lightbulb, ListOrdered, MemoryStick, MessageSquare, RotateCcw, Rows3, Ruler, Scale, Sparkles, Terminal, Workflow, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, toast, useEtat } from "../api";
+import { api, estLLM, toast, useEtat } from "../api";
 import { Barre, Squelette, Verdict } from "../components/commun";
 import { Depliable, Groupe, MiniEcran, Rangee } from "../components/Fluent";
 import { BarreMemoire } from "../components/graphiques";
@@ -44,7 +44,7 @@ export function Executer() {
   const a = appareils[appareilId];
   const depots = useMemo(() => {
     const m = new Map<string, string>();
-    for (const s of stock) m.set(s.depot, s.depot.split("/")[1].replace(/-GGUF$/i, ""));
+    for (const s of stock.filter(estLLM)) m.set(s.depot, s.depot.split("/")[1].replace(/-GGUF$/i, ""));
     for (const s of selection) if (!m.has(s.depot)) m.set(s.depot, s.nom);
     if (depot && !m.has(depot)) m.set(depot, depot.split("/")[1] ?? depot);
     return [...m.entries()];

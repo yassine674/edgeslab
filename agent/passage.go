@@ -16,6 +16,8 @@ package main
 //	moteur-recevoir <variante>  reçoit une archive du moteur (tar.gz) et l'extrait
 //	moteur-valider <variante>   met le moteur en place et l'essaie (llama-server --version)
 //	moteur-verifier <variante>  essaie un moteur déjà installé (« systeme » : celui de l'appareil)
+//	outils-vider | outils-recevoir | outils-valider   outils de parole et d'images (whisper-cli,
+//	                            sd-cli) : préparer, recevoir l'archive, essayer puis mettre en place
 //	mettre-a-jour <taille>      remplace l'agent par la version envoyée, puis redémarre le service
 //	autoriser-passage <ip> <port>  passerelle : ouvre le SSH d'un appareil branché derrière celui-ci
 //	fond                        miniature du fond d'écran de l'appareil
@@ -89,6 +91,8 @@ func Passage(c *Config) int {
 			return echec(errors.New("nom de moteur invalide"))
 		}
 		return commandeMoteur(c, demande[0], variante)
+	case "outils-vider", "outils-recevoir", "outils-valider":
+		return commandeOutils(c, demande[0])
 	case "mettre-a-jour":
 		taille, err := strconv.ParseInt(arg(1), 10, 64)
 		if err != nil || taille <= 0 || taille > 200<<20 {
@@ -171,8 +175,9 @@ func recevoirFichier(c *Config, relatif string, taille, decalage int64) error {
 	if err != nil {
 		return err
 	}
-	if !strings.HasSuffix(cible, ".gguf") {
-		return errors.New("seuls les fichiers .gguf sont acceptés")
+	// modèles de llama.cpp et de stable-diffusion.cpp (.gguf), ou de whisper.cpp (ggml-*.bin)
+	if !strings.HasSuffix(cible, ".gguf") && !(strings.HasPrefix(filepath.Base(cible), "ggml-") && strings.HasSuffix(cible, ".bin")) {
+		return errors.New("seuls les fichiers de modèle .gguf ou ggml-*.bin sont acceptés")
 	}
 	if err := os.MkdirAll(filepath.Dir(cible), 0o755); err != nil {
 		return err

@@ -2,7 +2,7 @@
 
 Fichier de suivi du projet : ce qui est fait, ce qui est promis, ce qu'on ne fait pas, et les
 remarques. À relire au début de chaque session de travail et à mettre à jour à chaque étape.
-Dernière mise à jour : 2026-12-01. **Version 1.2.0 : V2, étapes 1 à 4 (estimation recalée, diagnostic, choix de modèle, modèle réparti) et interface réorganisée.**
+Dernière mise à jour : 2026-12-01. **Version 1.3.0 : V2, étapes 1 à 4 et 6 (estimation recalée, diagnostic, choix de modèle, modèle réparti, parole et images), interface réorganisée.**
 
 ## Version 1 : fait
 
@@ -106,14 +106,28 @@ Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
 5. **Interface réorganisée** (demande de Yassine, 2026-12-01) : Accueil, Discuter, Préparer (Modèles avec
    Mes modèles / Catalogue / Choisir pour moi / Optimiser, Appareils), Mesurer (Tests, Résultats).
    Anciennes adresses redirigées.
-6. **Parole et images** (whisper.cpp, stable-diffusion.cpp).
+6. **Parole et images** : fait le 2026-12-01 (dictée dans Discuter, menu Images).
+   - whisper.cpp v1.9.6 et stable-diffusion.cpp master-1163 compilés par EdgesLab (aucun binaire ARM
+     publié), Debian bullseye (glibc 2.31), arm64 et amd64, processeur seul ; envoyés et essayés sur
+     l'appareil à la première utilisation.
+   - Modèles : Whisper tiny / base / small (q5_1), SD-Turbo q8_0 (1,9 Go, licence Stability AI Community).
+   - Mesures : durée, rapport au temps réel (parole), secondes par étape (images), mémoire maximale.
+   - Compilés une fois sur GitHub (workflow `outils.yml`, tag `outils-1`), téléchargés par le Dockerfile :
+     sur le PC portable, stable-diffusion.cpp seul demande environ 2 h de compilation pour l'ARM.
+   - Binaires ARM vérifiés : AArch64, glibc 2.29 au plus, aucune bibliothèque à installer.
+   - Essayé sur l'appareil simulé (x86_64) : ajout de l'appareil par le parcours réel, outils envoyés
+     et essayés tout seuls, phrase française (voix de synthèse espeak, 6,3 s) : Whisper base 11 s,
+     texte approximatif ; Whisper small 29,5 s, texte presque exact, 463 Mo de mémoire au plus.
+   - Corrigé : l'agent n'acceptait que des fichiers .gguf (Whisper est en ggml-*.bin) ; un envoi refusé
+     donnait une erreur 500 au lieu de la raison de l'agent.
+   - Reste : essai des images (attend les binaires x86_64 de GitHub), mesures sur la vraie Pi et la vraie
+     Jetson (processeur seul : la Jetson n'utilise pas son GPU pour ces deux outils).
 7. **Appareils hors du réseau local** (Headscale).
 8. Industrialisation : application de bureau pour Windows et Mac, tests automatiques dans la
    publication GitHub.
 
 ## Version 2 : idées de départ (validées comme « plus tard »)
 
-- Parole (whisper.cpp) et images (stable-diffusion.cpp).
 - Appareils hors du réseau local (Headscale, sans compte Tailscale personnel).
 
 ## Ce qu'on ne fait pas

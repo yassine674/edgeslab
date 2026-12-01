@@ -9,6 +9,7 @@ import { naviguer, useRoute } from "./outils";
 import { Accueil } from "./pages/Accueil";
 import { Appareils } from "./pages/Appareils";
 import { Discussion } from "./pages/Discussion";
+import { Images } from "./pages/Images";
 import { Modeles } from "./pages/Modeles";
 import { Tableau } from "./pages/Tableau";
 import { Tests } from "./pages/Tests";
@@ -30,6 +31,8 @@ function Page() {
       return <Appareils />;
     case "discuter":
       return <Discussion />;
+    case "images":
+      return <Images />;
     case "tests":
       return <Tests />;
     case "resultats":

@@ -221,6 +221,10 @@ func (a *Agent) executer(parent context.Context, msg map[string]any) {
 	case "moteur.arreter":
 		a.arreterMoteur()
 		reponse = map[string]any{"ok": true}
+	case "parole.transcrire":
+		reponse, err = a.transcrire(ctx, p)
+	case "image.generer":
+		reponse, err = a.genererImage(ctx, req, p)
 	case "rpc.demarrer":
 		reponse, err = a.demarrerRPC(p)
 	case "rpc.arreter":

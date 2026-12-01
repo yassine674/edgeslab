@@ -22,6 +22,7 @@ from .catalogue import CATEGORIES, Catalogue, ErreurCatalogue
 from .essais import TESTS, Essais
 from .evenements import Diffuseur
 from .execution import Execution
+from .media import CATALOGUE as MEDIA, Media
 from .stock import VERSION_LLAMA, ErreurStock, Stock, identifiant
 from .stockage import Stockage
 from .taches import Taches
@@ -30,6 +31,7 @@ DONNEES = Path(os.environ.get("EDGESLAB_DONNEES", Path.cwd() / "donnees"))
 PORT = int(os.environ.get("EDGESLAB_PORT", "8484"))   # interface web, seulement sur ce PC (127.0.0.1)
 OUTILS = os.environ.get("EDGESLAB_OUTILS_LLAMA")
 AGENTS = Path(os.environ.get("EDGESLAB_AGENTS", Path(__file__).resolve().parents[2] / "agent" / "dist"))
+MEDIA_OUTILS = Path(os.environ.get("EDGESLAB_OUTILS_MEDIA", Path(__file__).resolve().parents[2] / "media" / "dist"))
 WEB = Path(os.environ.get("EDGESLAB_WEB", Path(__file__).resolve().parents[2] / "web" / "dist"))
 DEPOT = os.environ.get("EDGESLAB_DEPOT", "yassine674/edgeslab")
 
@@ -53,6 +55,8 @@ async def cycle(app):
     etat.taches = Taches(etat.stockage, etat.evenements)
     etat.execution = Execution(etat.stockage, etat.concentrateur, etat.stock, etat.taches)
     etat.essais = Essais(etat.stockage, etat.concentrateur, etat.execution)
+    etat.media = Media(etat.stockage, etat.concentrateur, etat.stock, etat.execution, etat.taches, DONNEES / "images",
+                       MEDIA_OUTILS)
     etat.installations = Installations(etat.concentrateur, etat.stockage, etat.stock, AGENTS, etat.cle_publique)
     etat.concentrateur.demarrer()   # le PC appelle chaque appareil déjà ajouté
     yield
@@ -319,6 +323,58 @@ async def api_optimiser(corps: dict):
             r["commande"] = O.arguments_llama(r["proposition"], f"<modèles>/{r['proposition']['format']}.gguf")
         resultats.append({"appareil": id_, **r})
     return resultats
+
+
+# --- parole et images (whisper.cpp, stable-diffusion.cpp) -------------------------------------
+@app.get("/api/media")
+async def api_media():
+    """Modèles de parole et d'images proposés, et ceux déjà dans le stock du PC."""
+    en_stock = {m["id"] for m in etat.stockage.modeles()}
+    return [{**m, "en_stock": m["id"] in en_stock} for m in MEDIA]
+
+
+@app.post("/api/media/telecharger")
+async def api_media_telecharger(corps: dict):
+    m = next((x for x in MEDIA if x["id"] == corps.get("id")), None)
+    if not m:
+        raise HTTPException(404, "modèle inconnu")
+    id_ = etat.taches.lancer("telechargement", lambda ctx: etat.stock.telecharger_media(ctx, m), modele=m["id"],
+                             parametres={"depot": m["depot"], "format": m["format"]})
+    return {"tache": id_}
+
+
+@app.post("/api/parole/transcrire")
+async def api_transcrire(corps: dict):
+    """{appareil, modele, audio (WAV 16 kHz mono en base64), langue} -> texte et mesures."""
+    import base64
+    try:
+        audio = base64.b64decode(corps.get("audio") or "")
+    except ValueError as e:
+        raise HTTPException(422, "enregistrement illisible") from e
+    if len(audio) > 20 * 1024 * 1024:
+        raise HTTPException(413, "enregistrement trop long (5 minutes au plus)")
+    return await etat.media.transcrire(corps["appareil"], corps["modele"], audio, corps.get("langue") or "fr")
+
+
+@app.post("/api/images")
+async def api_creer_image(corps: dict):
+    if not (corps.get("prompt") or "").strip():
+        raise HTTPException(422, "décrivez l'image à créer")
+    reglages = {k: corps[k] for k in ("prompt", "etapes", "largeur", "hauteur", "graine", "cfg") if k in corps}
+    return {"tache": etat.media.lancer_image(corps["appareil"], corps["modele"], reglages)}
+
+
+@app.get("/api/images")
+async def api_images():
+    return [t for t in etat.stockage.taches(None, "image", 200) if t["etat"] == "termine" and (t.get("resultat") or {}).get("image")]
+
+
+@app.get("/api/images/{id_}.png")
+async def api_image(id_: str):
+    p = etat.media.image(id_)
+    if not p:
+        raise HTTPException(404, "image introuvable")
+    return FileResponse(p, media_type="image/png")
 
 
 @app.post("/api/repartition")
