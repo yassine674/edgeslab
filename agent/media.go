@@ -102,7 +102,7 @@ func memoireMax(cmd *exec.Cmd) int64 {
 		return 0
 	}
 	if ru, ok := cmd.ProcessState.SysUsage().(*syscall.Rusage); ok {
-		return ru.Maxrss * 1024 // Linux : kio
+		return int64(ru.Maxrss) * 1024 // Linux : kio (entier 32 bits sur ARM 32 bits)
 	}
 	return 0
 }
