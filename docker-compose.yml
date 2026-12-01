@@ -3,7 +3,7 @@
 services:
   edgeslab:
     build: .
-    image: edgeslab:1.1.0
+    image: edgeslab:1.2.0
     container_name: edgeslab
     # pas de démarrage automatique avec le PC : l'application de bureau démarre EdgesLab
     # à son ouverture et l'arrête à sa fermeture

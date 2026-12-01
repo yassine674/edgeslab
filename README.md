@@ -10,15 +10,16 @@ Choisir, optimiser, faire tourner et mesurer des LLM **locaux** sur des **edge d
 
 ## Ce que fait la première version
 
-| Écran | Rôle |
+L'interface suit ce que l'on fait : utiliser un modèle, préparer, mesurer.
+
+| Menu | Rôle |
 |---|---|
 | Accueil | État de chaque edge (en train de travailler, travail terminé, au repos, hors ligne), dernière discussion, tâches récentes |
-| Modèles | Sélection « Recommandés pour les edges », catégories (texte, compréhension d'image, embeddings), recherche Hugging Face, fiche détaillée (description du modèle d'origine, versions quantifiées, compatibilité pour chaque appareil) |
-| Appareils | Liste, fiche matériel détectée, moteur, modèles présents, mesures en direct, historique, estimation contre mesure, partage d'écran à la demande, ajout d'un appareil |
-| Exécuter | Proposition automatique des réglages selon l'objectif (équilibré, le plus rapide, moins de mémoire, moins d'énergie), avec les raisons ; tout est modifiable et recalculé en direct |
-| Discussion | Réponses en flux, mesures de chaque réponse, panneau en direct de l'appareil ; la réponse continue si l'onglet est fermé |
-| Tests | Rapide, général, et 7 tests ciblés (contexte long, limite mémoire, chauffe, carte graphique, démarrage, énergie, quantification), en arrière-plan |
-| Tableau de bord | Simple (meilleur résultat par appareil, comparaisons) et Avancé (estimation contre mesure, part du cache KV, contexte, chauffe, qualité contre vitesse, couches GPU, énergie) |
+| Discuter | Les discussions (réponses en flux, mesures et diagnostic de chaque réponse, panneau en direct de l'appareil ; la réponse continue si l'onglet est fermé) et « Nouvelle discussion » : un modèle téléchargé, un appareil, réglages automatiques |
+| Préparer · Modèles | *Mes modèles* (téléchargés sur le PC, et sur quels appareils), *Catalogue* (sélection pour les edges, recherche Hugging Face, fiche détaillée), *Choisir pour moi* (assistant) ; *Optimiser* un modèle pour un appareil : proposition selon l'objectif (équilibré, le plus rapide, moins de mémoire, moins d'énergie), avec les raisons, tout est modifiable, puis « Lancer la discussion » |
+| Préparer · Appareils | Liste, fiche matériel détectée, moteur, modèles présents, santé et mesures en direct, estimation contre mesure, partage d'écran à la demande, ajout d'un appareil |
+| Mesurer · Tests | Rapide, général, et 7 tests ciblés (contexte long, limite mémoire, chauffe, carte graphique, démarrage, énergie, quantification), en arrière-plan, avec leur diagnostic |
+| Mesurer · Résultats | Meilleur résultat par appareil, comparaisons, estimation contre mesure, part du cache KV, contexte, chauffe, qualité contre vitesse, couches GPU, énergie ; rapport PDF |
 
 Interface en français et en anglais, thème clair et sombre.
 
@@ -32,11 +33,30 @@ classe les modèles de la sélection pour chaque appareil (`serveur/edgeslab/ass
 - usages et langues relevés dans les fiches officielles des modèles (`selection.json` : `usages`,
   `francais`, `source_langues`) ; les modèles qui ne parlent qu'anglais sont écartés si le français
   est demandé ;
-- version, contexte et mémoire calculés comme sur la page Exécuter ; les versions de moins de
+- version, contexte et mémoire calculés comme dans Modèles > Optimiser ; les versions de moins de
   3,5 bits par poids ne passent que si rien d'autre ne tient, et c'est signalé ;
 - vitesse mesurée si un test rapide ou général a déjà tourné sur l'appareil avec cette version,
   sinon estimée (≈) d'après la bande passante mémoire de la carte ;
 - note : qualité (taille du modèle, compression) et vitesse pesées selon la priorité.
+
+## Répartir un modèle sur plusieurs appareils
+
+Modèles > Optimiser > « Répartir sur plusieurs appareils » : pour un modèle trop gros pour un seul
+edge, d'autres edges du même réseau prêtent leur mémoire (mode RPC de llama.cpp,
+`serveur/edgeslab/repartition.py`).
+
+- L'appareil choisi est le principal (llama-server) ; chaque aide fait tourner `ggml-rpc-server`,
+  livré avec llama.cpp, démarré et arrêté par le PC avec la discussion.
+- Les couches sont réparties au prorata de la mémoire utilisable de chaque appareil : `-ngl` donne
+  aux aides leurs couches, `-ts` les partage entre elles, le reste reste sur le principal avec les
+  embeddings et la sortie. Le plan (couches et mémoire ≈ par appareil) est affiché avant de lancer.
+- Même version de llama.cpp exigée sur tous les appareils (le protocole RPC change d'une version à
+  l'autre) ; les aides doivent être joignables directement (pas derrière une passerelle).
+- Sécurité : le serveur RPC n'a pas de mot de passe. Il n'écoute que sur l'adresse réseau local de
+  l'aide, sur un port tiré au hasard, et seulement pendant la discussion. Rien n'est ouvert sur le PC.
+- Mesuré sur deux appareils simulés limités à 260 Mo de RAM chacun, avec un modèle de 291 Mo
+  (Gemma 3 270M Q8_0) : 2,3 tokens/s sur un seul (swap, modèle relu depuis le disque),
+  28,8 à 30,3 tokens/s réparti sur les deux.
 
 ## Diagnostic : ce qui freine un appareil
 
@@ -203,7 +223,7 @@ d'Internet, et seulement pour chercher et télécharger de nouveaux modèles ou 
 (`.github/workflows/agent.yml`) :
 
 ```bash
-git tag v1.1.0 && git push origin v1.1.0
+git tag v1.2.0 && git push origin v1.2.0
 ```
 
 ## Développement

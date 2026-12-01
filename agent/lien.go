@@ -32,7 +32,8 @@ type Agent struct {
 	c        *Config
 	capteurs *Capteurs
 	moteur   *Moteur
-	sortie   io.Writer // connexion du PC en cours (nil si aucun PC)
+	rpc      *ServeurRPC // aide d'un modèle réparti sur plusieurs appareils
+	sortie   io.Writer   // connexion du PC en cours (nil si aucun PC)
 	envoi    sync.Mutex
 	annuler  map[string]context.CancelFunc
 	verrou   sync.Mutex
@@ -42,7 +43,7 @@ type Agent struct {
 }
 
 func NouvelAgent(c *Config) *Agent {
-	return &Agent{c: c, capteurs: NouveauxCapteurs(), moteur: &Moteur{Etat: "arret"}, annuler: map[string]context.CancelFunc{}}
+	return &Agent{c: c, capteurs: NouveauxCapteurs(), moteur: &Moteur{Etat: "arret"}, rpc: &ServeurRPC{}, annuler: map[string]context.CancelFunc{}}
 }
 
 func jsonEncode(v any) ([]byte, error) { return json.Marshal(v) }
@@ -175,7 +176,13 @@ func (a *Agent) envoyerMesures(ctx context.Context) {
 			a.moteur.mu.Lock()
 			pid := a.moteur.Pid
 			a.moteur.mu.Unlock()
-			a.envoyer(a.capteurs.Lire(a.c.Dossier, pid))
+			m := a.capteurs.Lire(a.c.Dossier, pid)
+			a.rpc.mu.Lock()
+			if a.rpc.cmd != nil && a.rpc.cmd.Process != nil {
+				m.AideRSS = rss(a.rpc.cmd.Process.Pid)
+			}
+			a.rpc.mu.Unlock()
+			a.envoyer(m)
 			n++
 			if n%60 == 0 {
 				a.envoyer(map[string]any{"type": "modeles", "modeles": a.modelesLocaux()})
@@ -214,6 +221,14 @@ func (a *Agent) executer(parent context.Context, msg map[string]any) {
 	case "moteur.arreter":
 		a.arreterMoteur()
 		reponse = map[string]any{"ok": true}
+	case "rpc.demarrer":
+		reponse, err = a.demarrerRPC(p)
+	case "rpc.arreter":
+		a.arreterRPC()
+		reponse = map[string]any{"ok": true}
+	case "rpc.etat":
+		reponse = a.etatRPC()
+		delete(reponse, "type")
 	case "generer":
 		err = a.generer(ctx, req, p)
 		if err == nil {
@@ -244,6 +259,7 @@ func (a *Agent) executer(parent context.Context, msg map[string]any) {
 		// après une mise à jour : on s'arrête proprement, le gestionnaire de service relance
 		log.Printf("redémarrage demandé (mise à jour)")
 		a.arreterMoteur()
+		a.arreterRPC()
 		go func() { time.Sleep(200 * time.Millisecond); os.Exit(0) }()
 		reponse = map[string]any{"ok": true}
 	default:

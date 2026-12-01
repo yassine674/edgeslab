@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, suivreTache, toast, useEtat, useSeries } from "../api";
-import { Barre } from "../components/commun";
+import { Barre, Verdict } from "../components/commun";
 import { ConstatsReponse } from "../components/Constats";
 import { MiniEcran } from "../components/Fluent";
 import { BarreRam, Trace } from "../components/graphiques";
@@ -13,14 +13,152 @@ import { depuis, duree, entier, lien, naviguer, nombre, nomModele, octets, useRo
 const ETAPES: Record<string, string> = {
   envoi: "Envoi du modèle",
   moteur: "Préparation du moteur",
+  repartition: "Démarrage des appareils aides",
   chargement: "Chargement du modèle",
   generation: "Génération",
 };
 
-export function Discussion() {
+// liste des discussions (volet de gauche), commune à une discussion ouverte et à la création
+function ListeDiscussions({ actif, liste }: { actif?: string; liste: any[] }) {
+  const appareils = useEtat((e) => e.appareils);
+  return (
+    <nav className="volet-liste" style={{ borderRight: "1px solid var(--edge)", overflow: "auto", padding: "12px 8px" }} aria-label={t("Discussions")}>
+      <a className="btn petit" aria-current={!actif ? "page" : undefined} style={{ width: "100%", marginBottom: 10 }} href="/discuter" onClick={(e) => lien(e, "/discuter")}>
+        <Plus size={14} /> {t("Nouvelle discussion")}
+      </a>
+      {liste.map((x) => (
+        <a key={x.id} href={`/discuter/${x.id}`} className="side-device" aria-current={x.id === actif ? "page" : undefined} onClick={(e) => lien(e, `/discuter/${x.id}`)} style={{ gridTemplateColumns: "1fr" }}>
+          <span className="nom">{x.titre || t("Nouvelle discussion")}</span>
+          <span className="sous" style={{ gridColumn: "1" }}>
+            {appareils[x.appareil]?.nom ?? "–"} · {nomModele(x.modele)} · {depuis(x.modifie)}
+          </span>
+        </a>
+      ))}
+    </nav>
+  );
+}
+
+// nouvelle discussion : un modèle téléchargé sur le PC, un appareil ; les réglages sont choisis
+// automatiquement (ou réglés à la main dans Modèles > Optimiser)
+function NouvelleDiscussion() {
   useLangue();
+  const { params } = useRoute();
+  const appareils = useEtat((e) => e.appareils);
+  const stock = useEtat((e) => e.stock);
+  const [liste, setListe] = useState<any[]>([]);
+  const approuves = Object.values(appareils).filter((a) => a.statut === "approuve").sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne));
+  const textes = stock.filter((m) => m.categorie !== "embeddings");
+  const [modele, setModele] = useState(params.get("modele") ?? textes[0]?.id ?? "");
+  const [appareil, setAppareil] = useState(params.get("appareil") ?? approuves[0]?.id ?? "");
+  const [apercu, setApercu] = useState<any>(null);
+  const [envoi, setEnvoi] = useState(false);
+  const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
+  const choisi = stock.find((m) => m.id === modele);
+
+  useEffect(() => {
+    api<any[]>("/api/discussions").then(setListe).catch(() => {});
+  }, []);
+  useEffect(() => {
+    if (!modele && textes[0]) setModele(textes[0].id);
+  }, [textes.length]);
+  useEffect(() => {
+    setApercu(null);
+    if (!choisi || !appareil) return;
+    api<any[]>("/api/optimiser", { corps: { depot: choisi.depot, appareil, imposer: { format: choisi.format } } })
+      .then((r) => setApercu(r[0] ?? null))
+      .catch(() => setApercu(null));
+  }, [modele, appareil]);
+
+  async function commencer() {
+    if (!choisi || !appareil) return;
+    setEnvoi(true);
+    try {
+      const d = await api<any>("/api/discussions", { corps: { appareil, modele: choisi.id, reglages: {} } });
+      naviguer(`/discuter/${d.id}`);
+    } catch (e: any) {
+      toast(e.message, "erreur");
+      setEnvoi(false);
+    }
+  }
+
+  const p = apercu?.proposition;
+  const a = appareils[appareil];
+  return (
+    <>
+      <Barre titre={t("Discuter")} />
+      <div className="page volets discussion" style={{ ["--cols" as any]: "230px minmax(0, 1fr)" }}>
+        <ListeDiscussions liste={liste} />
+        <div style={{ overflow: "auto" }}>
+          <div className="nouvelle-discussion">
+            <h2 className="titre-page" style={{ margin: 0 }}>{t("Nouvelle discussion")}</h2>
+            {textes.length === 0 ? (
+              <div className="cadre cadre-corps" style={{ display: "grid", gap: 12, justifyItems: "start" }}>
+                <p style={{ margin: 0 }}>
+                  {fr("Aucun modèle téléchargé sur le PC pour l'instant. Choisissez-en un, il sera envoyé à l'appareil au premier message.", "No model downloaded on the PC yet. Pick one: it is sent to the device with the first message.")}
+                </p>
+                <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <a className="btn principal" href="/modeles/choisir" onClick={(e) => lien(e, "/modeles/choisir")}>{t("Choisir pour moi")}</a>
+                  <a className="btn" href="/modeles/catalogue" onClick={(e) => lien(e, "/modeles/catalogue")}>{t("Catalogue")}</a>
+                </span>
+              </div>
+            ) : (
+              <div className="cadre cadre-corps" style={{ display: "grid", gap: 16 }}>
+                <label className="champ-ligne">
+                  <span>{t("Modèle")}</span>
+                  <select className="champ" value={modele} onChange={(e) => setModele(e.target.value)}>
+                    {textes.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {nomModele(m.id)} · {octets(m.taille_octets)}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="champ-ligne">
+                  <span>{t("Appareil")}</span>
+                  <select className="champ" value={appareil} onChange={(e) => setAppareil(e.target.value)}>
+                    {approuves.map((x) => (
+                      <option key={x.id} value={x.id}>
+                        {x.nom}{x.en_ligne ? "" : ` (${t("Hors ligne")})`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {p ? (
+                  <p className="petit faible num" style={{ margin: 0 }}>
+                    {fr("Réglages automatiques", "Automatic settings")} : {fr("contexte", "context")} {p.contexte} · KV {p.type_k} · ≈ {octets(p.estimation.total)}
+                    {p.vitesse_estimee ? ` · ≈ ${nombre(p.vitesse_estimee, 1)} tokens/s` : ""} <Verdict v={p.verdict} />
+                  </p>
+                ) : (
+                  apercu && <p className="petit erreur-texte" style={{ margin: 0 }}>{fr("Ce modèle ne tient pas dans la mémoire de cet appareil.", "This model does not fit in this device's memory.")}</p>
+                )}
+                <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button className="btn principal" disabled={!p || envoi || !a?.en_ligne} onClick={commencer}>
+                    {t("Commencer")}
+                  </button>
+                  {choisi && appareil && (
+                    <a className="btn fantome" href={`/modeles/optimiser?depot=${encodeURIComponent(choisi.depot)}&appareil=${appareil}`} onClick={(e) => lien(e, `/modeles/optimiser?depot=${encodeURIComponent(choisi.depot)}&appareil=${appareil}`)}>
+                      {t("Régler l'optimisation")}
+                    </a>
+                  )}
+                </span>
+                {a && !a.en_ligne && <p className="petit tres-faible" style={{ margin: 0 }}>{fr("L'appareil est hors ligne.", "The device is offline.")}</p>}
+              </div>
+            )}
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function Discussion() {
   const { parties } = useRoute();
-  const id = parties[1];
+  if (!parties[1]) return <NouvelleDiscussion />;
+  return <DiscussionOuverte id={parties[1]} />;
+}
+
+function DiscussionOuverte({ id }: { id: string }) {
+  useLangue();
   const appareils = useEtat((e) => e.appareils);
   const [d, setD] = useState<any>(null);
   const [liste, setListe] = useState<any[]>([]);
@@ -98,7 +236,7 @@ export function Discussion() {
               title={t("Effacer")}
               onClick={async () => {
                 await api(`/api/discussions/${id}`, { methode: "DELETE" });
-                naviguer("/");
+                naviguer("/discuter");
               }}
             >
               <Trash2 size={14} />
@@ -107,19 +245,7 @@ export function Discussion() {
         }
       />
       <div className="page volets discussion" style={{ ["--cols" as any]: "230px minmax(0, 1fr) 290px" }}>
-        <nav className="volet-liste" style={{ borderRight: "1px solid var(--edge)", overflow: "auto", padding: "12px 8px" }} aria-label={t("Discussions")}>
-          <a className="btn petit" style={{ width: "100%", marginBottom: 10 }} href={`/executer?appareil=${d.appareil}&depot=${encodeURIComponent(d.modele.split(":")[0])}`} onClick={(e) => lien(e, `/executer?appareil=${d.appareil}&depot=${encodeURIComponent(d.modele.split(":")[0])}`)}>
-            <Plus size={14} /> {t("Nouvelle discussion")}
-          </a>
-          {liste.map((x) => (
-            <a key={x.id} href={`/discussions/${x.id}`} className="side-device" aria-current={x.id === id ? "page" : undefined} onClick={(e) => lien(e, `/discussions/${x.id}`)} style={{ gridTemplateColumns: "1fr" }}>
-              <span className="nom">{x.titre || t("Nouvelle discussion")}</span>
-              <span className="sous" style={{ gridColumn: "1" }}>
-                {appareils[x.appareil]?.nom ?? "–"} · {depuis(x.modifie)}
-              </span>
-            </a>
-          ))}
-        </nav>
+        <ListeDiscussions actif={id} liste={liste} />
 
         <div style={{ display: "grid", gridTemplateRows: "1fr auto", minHeight: 0 }}>
           <div style={{ overflow: "auto" }}>
@@ -238,6 +364,7 @@ function PanneauDirect({ a, d, vitesseLive, derniere }: { a: any; d: any; vitess
   const serie = useSeries(a.id);
   const m = a.mesure;
   const r = d.reglages ?? {};
+  const appareils = useEtat((e) => e.appareils);
   const x = derniere?.mesures ?? {};
   const ligne = (titre: string, valeur: React.ReactNode) => (
     <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "7px 0", borderTop: "1px solid var(--hairline)", fontSize: 13 }}>
@@ -296,6 +423,7 @@ function PanneauDirect({ a, d, vitesseLive, derniere }: { a: any; d: any; vitess
 
       <div>
         <div className="tres-faible petit" style={{ marginBottom: 4 }}>{t("Réglages")}</div>
+        {r.aides?.length > 0 && ligne(langueActuelle() === "fr" ? "Réparti avec" : "Split with", r.aides.map((id: string) => appareils[id]?.nom ?? id).join(", "))}
         {ligne(t("Contexte"), entier(r.contexte))}
         {ligne(t("Cache KV"), r.type_k ?? "–")}
         {ligne(t("Threads"), r.threads ?? "–")}

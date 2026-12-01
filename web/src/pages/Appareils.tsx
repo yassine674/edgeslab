@@ -435,6 +435,13 @@ function FicheAppareil({ a }: { a: Appareil }) {
 
       <Groupe titre={fr("En direct", "Live")}>
         {a.en_ligne && <Sante a={a} />}
+        {a.aide && (
+          <Rangee
+            icone={<Network size={20} strokeWidth={1.6} />}
+            titre={fr("Prête sa mémoire à un modèle réparti", "Lends its memory to a split model")}
+            description={`ggml-rpc-server · ${a.aide.hote}:${a.aide.port}${a.mesure?.aide_rss ? ` · ${octets(a.mesure.aide_rss)}` : ""}`}
+          />
+        )}
         <Depliable
           icone={<Activity size={20} strokeWidth={1.6} />}
           titre={t("Mesures en direct")}

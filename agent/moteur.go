@@ -39,8 +39,9 @@ type Moteur struct {
 	Chargement float64
 	Memoire    int64
 	Tampons    map[string]int64
-	CouchesGPU []int  // couches mises sur le GPU, couches du modèle (journal de llama.cpp)
-	Arret      string // cause d'un arrêt non demandé : memoire | tue | plantage | code
+	Distants   map[string]map[string]int64 // tampons placés sur les aides (modèle réparti), par adresse
+	CouchesGPU []int                       // couches mises sur le GPU, couches du modèle (journal de llama.cpp)
+	Arret      string                      // cause d'un arrêt non demandé : memoire | tue | plantage | code
 	Pid        int
 }
 
@@ -89,12 +90,43 @@ func causeArret(err error, oomAvant, oomApres int64, oomConnu bool) (string, str
 	return "code", fmt.Sprintf("llama-server s'est arrêté (%v)", err)
 }
 
-// lireTampons additionne, par nature, les tampons rapportés par llama.cpp (toutes zones
-// confondues : processeur, carte graphique, mémoire épinglée). nil si le journal n'en dit rien.
+// zone d'un aide de répartition : « RPC0[192.168.1.20:50052] »
+var zoneRPC = regexp.MustCompile(`^RPC\d+\[(.+)\]$`)
+
+// lireTampons additionne, par nature, les tampons rapportés par llama.cpp sur cet appareil
+// (processeur, carte graphique, mémoire épinglée) ; les tampons placés sur les aides d'un modèle
+// réparti (zones RPC) n'en font pas partie. nil si le journal n'en dit rien.
 func lireTampons(journal []string) map[string]int64 {
-	mio := map[string]float64{}
+	return tamponsDeZone(journal, func(zone string) bool { return !zoneRPC.MatchString(zone) })
+}
+
+// lireTamponsDistants : tampons placés sur chaque aide, par adresse (hôte:port)
+func lireTamponsDistants(journal []string) map[string]map[string]int64 {
+	adresses := map[string]bool{}
 	for _, l := range journal {
 		if m := ligneTampon.FindStringSubmatch(l); m != nil {
+			if z := zoneRPC.FindStringSubmatch(m[1]); z != nil {
+				adresses[z[1]] = true
+			}
+		}
+	}
+	if len(adresses) == 0 {
+		return nil
+	}
+	r := map[string]map[string]int64{}
+	for ad := range adresses {
+		r[ad] = tamponsDeZone(journal, func(zone string) bool {
+			z := zoneRPC.FindStringSubmatch(zone)
+			return z != nil && z[1] == ad
+		})
+	}
+	return r
+}
+
+func tamponsDeZone(journal []string, garder func(string) bool) map[string]int64 {
+	mio := map[string]float64{}
+	for _, l := range journal {
+		if m := ligneTampon.FindStringSubmatch(l); m != nil && garder(m[1]) {
 			if v, err := strconv.ParseFloat(m[3], 64); err == nil {
 				mio[nomTampon[m[2]]] += v
 			}
@@ -119,7 +151,7 @@ func (m *Moteur) etatMessage() map[string]any {
 	}
 	return map[string]any{"type": "moteur", "etat": m.Etat, "modele": m.Modele, "args": m.Args, "variante": m.Variante,
 		"detail": m.Detail, "journal": j, "chargement_s": m.Chargement, "memoire_octets": m.Memoire, "tampons": m.Tampons,
-		"couches_gpu": m.CouchesGPU, "arret": m.Arret, "pid": m.Pid}
+		"couches_gpu": m.CouchesGPU, "arret": m.Arret, "distants": m.Distants, "pid": m.Pid}
 }
 
 func trouverServeur(dossier string) string {
@@ -290,7 +322,7 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 	m := a.moteur
 	m.mu.Lock()
 	m.Etat, m.Modele, m.Args, m.Variante, m.Detail, m.Journal, m.Port, m.Tampons = "demarrage", fmt.Sprint(p["modele"]), argsOrigine, variante, "chargement du modèle", nil, port, nil
-	m.CouchesGPU, m.Arret = nil, ""
+	m.CouchesGPU, m.Arret, m.Distants = nil, "", nil
 	m.mu.Unlock()
 	debut := time.Now()
 	if err := cmd.Start(); err != nil {
@@ -362,8 +394,8 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 		memoire = r
 	}
 	m.mu.Lock()
-	tampons, couches := lireTampons(m.Journal), lireCouches(m.Journal)
-	m.Etat, m.Detail, m.Chargement, m.Memoire, m.Tampons, m.CouchesGPU = "pret", "", chargement, memoire, tampons, couches
+	tampons, couches, distants := lireTampons(m.Journal), lireCouches(m.Journal), lireTamponsDistants(m.Journal)
+	m.Etat, m.Detail, m.Chargement, m.Memoire, m.Tampons, m.CouchesGPU, m.Distants = "pret", "", chargement, memoire, tampons, couches, distants
 	m.mu.Unlock()
 	a.envoyer(m.etatMessage())
 	go func() {
@@ -378,7 +410,7 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 		a.envoyer(m.etatMessage())
 	}()
 	return map[string]any{"chargement_s": chargement, "memoire_octets": memoire, "tampons": tampons, "couches_gpu": couches,
-		"port": port}, nil
+		"distants": distants, "port": port}, nil
 }
 
 // relaie une requête de chat à llama-server et renvoie chaque morceau du flux au PC

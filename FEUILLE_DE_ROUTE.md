@@ -2,7 +2,7 @@
 
 Fichier de suivi du projet : ce qui est fait, ce qui est promis, ce qu'on ne fait pas, et les
 remarques. À relire au début de chaque session de travail et à mettre à jour à chaque étape.
-Dernière mise à jour : 2026-12-01. **Version 1.1.0 : V2, étapes 1 (estimation recalée) et 2 (diagnostic).**
+Dernière mise à jour : 2026-12-01. **Version 1.2.0 : V2, étapes 1 à 4 (estimation recalée, diagnostic, choix de modèle, modèle réparti) et interface réorganisée.**
 
 ## Version 1 : fait
 
@@ -91,16 +91,28 @@ Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
    - Corrigé au passage : `.gitignore` ignorait aussi `serveur/edgeslab/donnees/` (sélection, texte de
      référence lu au démarrage) et `serveur/tests/donnees/` : un clone GitHub ne démarrait pas.
    - Reste : vérifier les classements avec les vitesses mesurées sur la vraie Pi et la vraie Jetson.
-4. **Répartir un gros modèle sur plusieurs appareils** (llama.cpp RPC).
-5. **Parole et images** (whisper.cpp, stable-diffusion.cpp).
-6. **Appareils hors du réseau local** (Headscale).
-7. Industrialisation : application de bureau pour Windows et Mac, tests automatiques dans la
+4. **Répartir un gros modèle sur plusieurs appareils** : fait le 2026-12-01 (Modèles > Optimiser,
+   « Répartir sur plusieurs appareils »).
+   - Principal : llama-server avec `--rpc`, `-ngl` (couches données aux aides) et `-ts` (partage entre
+     aides) ; aides : ggml-rpc-server (livré avec llama.cpp), lancé et arrêté par le PC.
+   - Couches réparties au prorata de la mémoire utilisable ; même build de llama.cpp exigé partout ;
+     aides joignables directement (pas derrière une passerelle).
+   - Sécurité : le serveur RPC n'a pas de mot de passe ; il n'écoute que sur l'adresse réseau local de
+     l'aide, port tiré au hasard, seulement pendant la discussion ; rien sur le PC.
+   - Mesuré sur deux appareils simulés limités à 260 Mo chacun (modèle de 291 Mo) : 2,3 tokens/s sur un
+     seul (swap, modèle relu), 28,8 à 30,3 tokens/s réparti sur deux.
+   - Reste : essayer sur la vraie Pi + Jetson (attention : la Jetson b5050 et la Pi b12852 n'ont pas le
+     même llama.cpp, EdgesLab refuse ce couple ; il faudra le même build des deux côtés).
+5. **Interface réorganisée** (demande de Yassine, 2026-12-01) : Accueil, Discuter, Préparer (Modèles avec
+   Mes modèles / Catalogue / Choisir pour moi / Optimiser, Appareils), Mesurer (Tests, Résultats).
+   Anciennes adresses redirigées.
+6. **Parole et images** (whisper.cpp, stable-diffusion.cpp).
+7. **Appareils hors du réseau local** (Headscale).
+8. Industrialisation : application de bureau pour Windows et Mac, tests automatiques dans la
    publication GitHub.
 
 ## Version 2 : idées de départ (validées comme « plus tard »)
 
-- Répartir un gros modèle sur plusieurs appareils (llama.cpp RPC).
-- Assistant de choix de modèle selon le besoin et le matériel.
 - Parole (whisper.cpp) et images (stable-diffusion.cpp).
 - Appareils hors du réseau local (Headscale, sans compte Tailscale personnel).
 

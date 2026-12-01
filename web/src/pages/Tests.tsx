@@ -133,7 +133,7 @@ function Lanceur() {
             {stock.length === 0 && (
               <div className="info-bloc" style={{ marginTop: 12 }}>
                 {t("Aucun modèle dans le stock du PC.")}{" "}
-                <a href="/modeles" onClick={(e) => lien(e, "/modeles")}>
+                <a href="/modeles/catalogue" onClick={(e) => lien(e, "/modeles/catalogue")}>
                   {t("Modèles")}
                 </a>
               </div>

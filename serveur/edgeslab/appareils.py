@@ -46,6 +46,7 @@ class Lien:
         self.mesures = deque(maxlen=HISTORIQUE_S)
         self.sante = ()     # codes des constats de santé déjà publiés
         self.recues = 0     # mesures reçues (la santé est relue toutes les 5)
+        self.rpc = {}       # serveur RPC actif : l'appareil aide un modèle réparti
         self.moteur = bonjour.get("moteur") or {"etat": "arret"}
         self.modeles = bonjour.get("modeles") or []
         self.attentes = {}   # req -> Future (réponse unique)
@@ -140,6 +141,7 @@ class Concentrateur:
             "probleme": None if lien else (self.problemes.get(id_) if cx else {
                 "code": "ancien", "message": "ajouté avec l'ancienne version d'EdgesLab : retirez-le puis ajoutez-le à nouveau"}),
             "activite": self.activites.get(id_),
+            "aide": (lien.rpc if lien and lien.rpc.get("actif") else None),
             # ce qui freine l'appareil en ce moment (30 dernières secondes de mesures, moteur)
             "sante": D.sante(list(lien.mesures)[-30:], lien.moteur, acceleration) if lien else [],
         }
@@ -338,6 +340,9 @@ class Concentrateur:
                     self.evenements.publier("appareil", etat)
         elif t == "moteur":
             lien.moteur = {k: v for k, v in msg.items() if k != "type"}
+            self.evenements.publier("appareil", self.etat(lien.id))
+        elif t == "rpc":
+            lien.rpc = {k: v for k, v in msg.items() if k != "type"}
             self.evenements.publier("appareil", self.etat(lien.id))
         elif t == "modeles":
             lien.modeles = msg.get("modeles") or []

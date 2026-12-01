@@ -1,4 +1,4 @@
-import { MessageSquare, Play } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useEtat, type Tache } from "../api";
 import { Barre } from "../components/commun";
@@ -36,7 +36,7 @@ export function EtatTache({ x }: { x: Tache }) {
 }
 
 export function lienTache(x: Tache): string {
-  if (x.type === "discussion" && x.parametres?.discussion) return `/discussions/${x.parametres.discussion}`;
+  if (x.type === "discussion" && x.parametres?.discussion) return `/discuter/${x.parametres.discussion}`;
   if (x.type === "test") return `/tests/${x.id}`;
   if (x.appareil) return `/appareils/${x.appareil}`;
   return "/modeles";
@@ -57,8 +57,8 @@ export function Accueil() {
       <Barre
         titre={t("Accueil")}
         actions={
-          <a href="/executer" className="btn principal" onClick={(e) => lien(e, "/executer")}>
-            <Play size={14} /> {t("Exécuter un modèle")}
+          <a href="/discuter" className="btn principal" onClick={(e) => lien(e, "/discuter")}>
+            <MessageSquare size={14} /> {t("Nouvelle discussion")}
           </a>
         }
       />
@@ -83,8 +83,8 @@ export function Accueil() {
               {derniere ? (
                 <a
                   className="cadre ligne"
-                  href={`/discussions/${derniere.id}`}
-                  onClick={(e) => lien(e, `/discussions/${derniere.id}`)}
+                  href={`/discuter/${derniere.id}`}
+                  onClick={(e) => lien(e, `/discuter/${derniere.id}`)}
                   style={{ gridTemplateColumns: "30px 1fr auto", borderTop: "1px solid var(--hairline)" }}
                 >
                   <span className="marque-appareil" style={{ ["--ident" as any]: "var(--ink-2)" }}>
@@ -100,7 +100,10 @@ export function Accueil() {
                 </a>
               ) : (
                 <div className="vide">
-                  <p>{t("Choisissez un modèle")} → {t("Exécuter")}.</p>
+                  <p>
+                    {t("Pas encore de discussion.")}{" "}
+                    <a href="/discuter" onClick={(e) => lien(e, "/discuter")}>{t("Nouvelle discussion")}</a>
+                  </p>
                 </div>
               )}
             </div>

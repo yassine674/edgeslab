@@ -1,9 +1,9 @@
 // Assistant de choix de modèle : quelques questions (usage, français, priorité, longueur des textes),
 // puis les modèles classés pour chaque appareil, avec les raisons (serveur/edgeslab/assistant.py).
-import { Brain, ChevronRight, Code2, Cpu, FileSearch, FileText, Gauge, Image, Languages, MessageSquare, PenLine } from "lucide-react";
+import { Brain, Code2, Cpu, FileSearch, FileText, Gauge, Image, Languages, MessageSquare, PenLine } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useEtat } from "../api";
-import { Barre, MarqueAppareil, Squelette, Verdict } from "../components/commun";
+import { MarqueAppareil, Squelette, Verdict } from "../components/commun";
 import { Groupe, Rangee } from "../components/Fluent";
 import { langueActuelle, useLangue } from "../i18n";
 import { lien, naviguer, nombre, octets, parametres, useRoute } from "../outils";
@@ -77,20 +77,7 @@ export function Choisir() {
 
   return (
     <>
-      <Barre
-        fil={
-          <>
-            <a href="/modeles" onClick={(e) => lien(e, "/modeles")}>
-              {fr("Modèles", "Models")}
-            </a>
-            <ChevronRight size={22} strokeWidth={2} className="tres-faible" />
-          </>
-        }
-        titre={fr("Choisir un modèle", "Choose a model")}
-      />
-      <div className="page">
-        <div className="contenu">
-          <p className="sous-titre" style={{ marginTop: 0 }}>
+          <p className="sous-titre" style={{ marginTop: 18 }}>
             {fr(
               "Dites ce que vous voulez faire : EdgesLab classe les modèles recommandés pour chacun de vos appareils, d'après leur fiche officielle, la mémoire et la vitesse (mesurée quand un test a déjà tourné).",
               "Say what you want to do: EdgesLab ranks the recommended models for each of your devices, from their official model card, memory and speed (measured when a test already ran).",
@@ -215,10 +202,10 @@ export function Choisir() {
                         <div className="reco-actions">
                           <a
                             className={`btn${i === 0 ? " principal" : ""}`}
-                            href={`/executer?depot=${encodeURIComponent(x.depot)}&appareil=${r.appareil}&objectif=${objectif}`}
-                            onClick={(e) => lien(e, `/executer?depot=${encodeURIComponent(x.depot)}&appareil=${r.appareil}&objectif=${objectif}`)}
+                            href={`/modeles/optimiser?depot=${encodeURIComponent(x.depot)}&appareil=${r.appareil}&objectif=${objectif}`}
+                            onClick={(e) => lien(e, `/modeles/optimiser?depot=${encodeURIComponent(x.depot)}&appareil=${r.appareil}&objectif=${objectif}`)}
                           >
-                            {fr("Exécuter", "Run")}
+                            {fr("Optimiser", "Optimize")}
                           </a>
                           <a
                             className="btn fantome"
@@ -241,8 +228,6 @@ export function Choisir() {
               </div>
             );
           })}
-        </div>
-      </div>
     </>
   );
 }

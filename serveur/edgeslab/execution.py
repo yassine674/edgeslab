@@ -10,6 +10,7 @@ from pathlib import Path
 from . import diagnostic as D
 from . import estimation as E
 from . import optimisation as O
+from . import repartition as RP
 from .appareils import ErreurAppareil
 from .stock import dossier_modele
 
@@ -73,6 +74,7 @@ class Execution:
         self.c = concentrateur
         self.stock = stock
         self.taches = taches
+        self.repartitions = {}   # principal -> {aides, base (arguments sans RPC), plan}
 
     # --- modèle présent sur l'appareil ? -----------------------------------------------------
     def present(self, appareil_id, modele):
@@ -126,8 +128,12 @@ class Execution:
             return reglages
         mesure = etat.get("mesure") or {}
         mat = etat["materiel"]
-        appareil = {"ram_totale": mat.get("ram_totale") or mesure.get("ram_totale") or 0,
-                    "ram_disponible": mesure.get("ram_disponible") or mat.get("ram_disponible") or 0,
+        # modèle réparti : la mémoire des aides s'ajoute à celle du principal pour choisir la version
+        aides = [e for a in (reglages.get("aides") or []) if a != appareil_id and (e := self.c.etat(a))]
+        en_plus = lambda e, cle: ((e.get("mesure") or {}).get(cle) or (e["materiel"] or {}).get(cle) or 0)  # noqa: E731
+        appareil = {"ram_totale": (mat.get("ram_totale") or mesure.get("ram_totale") or 0) + sum(en_plus(e, "ram_totale") for e in aides),
+                    "ram_disponible": (mesure.get("ram_disponible") or mat.get("ram_disponible") or 0)
+                    + sum(en_plus(e, "ram_disponible") for e in aides),
                     "acceleration": etat["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
                     "bande_passante_go_s": etat["fiche"].get("bande_passante_go_s"), "rendement": etat.get("rendement"),
                     "surcout_moteur": etat.get("surcout_moteur"), "compat": etat.get("compat")}
@@ -161,6 +167,10 @@ class Execution:
                         (modele.get("projecteur") or {}).get("taille_octets", 0), compat, etat.get("surcout_moteur"))
         vitesse = E.vitesse_estimee(modele["taille_octets"], etat["fiche"].get("bande_passante_go_s"),
                                     etat.get("rendement") or O.RENDEMENT_DEFAUT.get(etat["acceleration"], 0.45))
+        aides = [a for a in (r.get("aides") or []) if a != appareil_id]
+        if aides:
+            return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est)
+        await self.arreter_aides(appareil_id)
         if lien and lien.moteur.get("etat") == "pret" and lien.moteur.get("modele") == modele_id \
                 and lien.moteur.get("args") == args:
             return {"deja": True, "reglages": r, "chargement_s": lien.moteur.get("chargement_s"),
@@ -189,7 +199,87 @@ class Execution:
                 "tampons": rapporte, "estimation": est, "vitesse_estimee": vitesse}
 
     async def arreter(self, appareil_id):
-        return await self.c.appeler(appareil_id, "moteur.arreter", {}, delai=30)
+        try:
+            return await self.c.appeler(appareil_id, "moteur.arreter", {}, delai=30)
+        finally:
+            await self.arreter_aides(appareil_id)
+
+    # --- modèle réparti sur plusieurs appareils (voir repartition.py) -----------------------------
+    async def arreter_aides(self, principal):
+        for aide in (self.repartitions.pop(principal, None) or {}).get("aides", []):
+            try:
+                await self.c.appeler(aide, "rpc.arreter", {}, delai=20)
+            except ErreurAppareil:
+                pass
+
+    async def _demarrer_reparti(self, ctx, appareil_id, modele, modele_id, r, args, aides, est):
+        etats = [self.c.etat(a) for a in [appareil_id] + aides]
+        if None in etats:
+            raise ErreurAppareil("appareil inconnu", "introuvable")
+        problemes = RP.verifier(etats[0], etats[1:])
+        if problemes:
+            raise ErreurAppareil("répartition impossible : " + " ; ".join(problemes), "repartition")
+        profils = [RP.profil(e) for e in etats]
+        p = RP.plan(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], profils, r["micro_lot"],
+                    r["flash"], etats[0].get("compat"))
+        if not p["possible"]:
+            raise ErreurAppareil("même réparti sur ces appareils, le modèle ne tient pas en mémoire", "trop_gros")
+        lien = self.c.liens.get(appareil_id)
+        deja = self.repartitions.get(appareil_id)
+        if deja and deja["aides"] == aides and deja["base"] == args and lien and lien.moteur.get("etat") == "pret" \
+                and lien.moteur.get("modele") == modele_id:
+            return {"deja": True, "reglages": r, "chargement_s": lien.moteur.get("chargement_s"),
+                    "memoire_octets": lien.moteur.get("memoire_octets"), "tampons": lien.moteur.get("tampons"),
+                    "estimation": est, "vitesse_estimee": None, "repartition": deja["plan"]}
+        await self.arreter_aides(appareil_id)
+        await ctx.evenement({"type": "etape", "etape": "repartition"})
+        # un serveur RPC par aide qui reçoit des couches, sur son adresse du réseau local seulement
+        adresses, utilises, ts = [], [], []
+        self.repartitions[appareil_id] = {"aides": utilises, "base": args, "plan": p}
+        choix = etats[0].get("moteur_choisi") or {}
+        self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
+        try:
+            for e, ligne in zip(etats[1:], p["appareils"][1:]):
+                if not ligne["couches"]:
+                    continue
+                ip = RP.adresse_ip((e.get("connexion") or {}).get("hote") or "")
+                if not ip:
+                    raise ErreurAppareil(f"adresse de {e['nom']} introuvable", "repartition")
+                rep = await self.c.appeler(e["id"], "rpc.demarrer", {
+                    "variante": (e.get("moteur_choisi") or {}).get("variante"), "hote": ip,
+                    "threads": (e["materiel"] or {}).get("coeurs_physiques") or (e["materiel"] or {}).get("coeurs")}, delai=60)
+                adresses.append(f"{rep['hote']}:{rep['port']}")
+                utilises.append(e["id"])
+                ts.append(ligne["couches"])
+            await ctx.evenement({"type": "etape", "etape": "chargement"})
+            rep = await self.c.appeler(appareil_id, "moteur.demarrer", {
+                "modele": modele_id, "args": RP.arguments(args, adresses, {"ngl": p["ngl"], "ts": ts}),
+                "variante": choix["variante"]}, delai=1000)
+        except Exception:
+            await self.arreter_aides(appareil_id)
+            raise
+        finally:
+            self.c.definir_activite(appareil_id)
+        # mesuré : le principal (sa mémoire, sans les couches des aides) et chaque aide (son serveur RPC)
+        distants = rep.get("distants") or {}
+        p["appareils"][0]["mesure"] = rep.get("memoire_octets")
+        p["appareils"][0]["rapporte"] = rep.get("tampons")
+        for aide, adresse in zip(utilises, adresses):
+            ligne = next(x for x in p["appareils"] if x["id"] == aide)
+            ligne["rapporte"] = distants.get(adresse)
+            # llama-server se dit prêt avant que l'aide ait fini de recevoir ses couches : on relit sa
+            # mémoire jusqu'à ce qu'elle couvre les tampons qu'il a reçus (5 s au plus)
+            attendu = 0.8 * sum((ligne.get("rapporte") or {}).values())
+            for _ in range(10):
+                try:
+                    ligne["mesure"] = (await self.c.appeler(aide, "rpc.etat", {}, delai=20)).get("memoire_octets")
+                except ErreurAppareil:
+                    break
+                if (ligne["mesure"] or 0) >= attendu:
+                    break
+                await asyncio.sleep(0.5)
+        return {"reglages": r, "chargement_s": rep.get("chargement_s"), "memoire_octets": rep.get("memoire_octets"),
+                "tampons": rep.get("tampons"), "estimation": est, "vitesse_estimee": None, "repartition": p}
 
     # --- génération ---------------------------------------------------------------------------
     def contexte_diagnostic(self, appareil_id):
@@ -201,7 +291,11 @@ class Execution:
         accel = etat.get("acceleration", "cpu")
         vitesse = E.vitesse_estimee(modele["taille_octets"], (etat.get("fiche") or {}).get("bande_passante_go_s"),
                                     etat.get("rendement") or O.RENDEMENT_DEFAUT.get(accel, 0.45)) if modele else None
-        return {"acceleration": accel, "couches_gpu": moteur.get("couches_gpu"), "vitesse_estimee": vitesse}
+        reparti = appareil_id in self.repartitions
+        if reparti:   # réparti : le réseau ralentit, l'estimation ne vaut plus
+            vitesse = None
+        return {"acceleration": accel, "couches_gpu": moteur.get("couches_gpu"), "vitesse_estimee": vitesse,
+                "reparti": reparti}
 
     async def generer(self, appareil_id, corps, sur_morceau=None):
         """Envoie une requête de chat à llama-server sur l'appareil ; renvoie texte + mesures

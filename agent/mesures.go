@@ -48,6 +48,7 @@ type Mesure struct {
 	CoeursTotal   int      `json:"coeurs_total,omitempty"`
 	Gouverneur    string   `json:"gouverneur,omitempty"`
 	PressionMem   *float64 `json:"pression_memoire,omitempty"`
+	AideRSS       int64    `json:"aide_rss,omitempty"` // serveur RPC actif : mémoire prêtée à un modèle réparti
 }
 
 type Capteurs struct {

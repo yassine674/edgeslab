@@ -147,3 +147,8 @@ def test_score_plafonne_seulement_si_la_memoire_deborde():
     assert score({**rapide, "memoire_pleine": True}) == 60
     assert memoire_pleine({"diagnostic": [D.constat("relecture_modele", "probleme", "t", "d", "c")]})
     assert not memoire_pleine({"diagnostic": [D.constat("temperature", "attention", "t", "d", "c")]})
+
+
+def test_reparti_pas_de_processeur_occupe():
+    fen = serie(cpu_pct=90.0, moteur_cpu_s=lambda i: 1.0 * i)
+    assert D.diagnostiquer(fen, {}, {"reparti": True}) == []

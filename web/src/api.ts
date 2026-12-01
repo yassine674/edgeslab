@@ -19,6 +19,7 @@ export type Mesure = {
   moteur_rss?: number;
   disque_libre: number;
   agent_rss: number;
+  aide_rss?: number;
 };
 
 export type Appareil = {
@@ -33,6 +34,7 @@ export type Appareil = {
   rendement: number | null;
   surcout_moteur?: number | null;
   sante?: Constat[];
+  aide?: { actif: boolean; hote?: string; port?: number } | null;
   compat?: string | null;
   moteur: {
     etat: string;

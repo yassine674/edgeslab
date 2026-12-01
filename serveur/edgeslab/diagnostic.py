@@ -173,8 +173,9 @@ def diagnostiquer(fen, mesures=None, contexte=None):
         moteur = debit(fen, "moteur_cpu_s")
         coeurs = fen[-1].get("coeurs_actifs")
         # sous pression mémoire, le moteur attend le disque et le noyau travaille à libérer de la
-        # RAM : le processeur pris « ailleurs » vient de là, pas d'un autre programme
-        if cpu and moteur is not None and coeurs and not memoire:
+        # RAM : le processeur pris « ailleurs » vient de là, pas d'un autre programme ; un modèle
+        # réparti attend le réseau et ses aides : la règle ne s'applique pas non plus
+        if cpu and moteur is not None and coeurs and not memoire and not contexte.get("reparti"):
             total, du_moteur = statistics.mean(cpu), min(100.0, 100 * moteur / coeurs)
             if total - du_moteur > SEUIL_AUTRES_CPU_PCT:
                 c.append(constat("processeur_occupe", "attention", "Un autre programme occupe le processeur",

@@ -5,17 +5,22 @@ import { demarrer, useEtat } from "./api";
 import { Coquille } from "./components/Coquille";
 import { Toasts } from "./components/commun";
 import { t, useLangue } from "./i18n";
-import { useRoute } from "./outils";
+import { naviguer, useRoute } from "./outils";
 import { Accueil } from "./pages/Accueil";
 import { Appareils } from "./pages/Appareils";
 import { Discussion } from "./pages/Discussion";
-import { Executer } from "./pages/Executer";
 import { Modeles } from "./pages/Modeles";
 import { Tableau } from "./pages/Tableau";
 import { Tests } from "./pages/Tests";
 
+// anciennes adresses (avant la réorganisation) -> nouvelles
+function Rediriger({ vers }: { vers: string }) {
+  useEffect(() => naviguer(vers, true), [vers]);
+  return null;
+}
+
 function Page() {
-  const { parties } = useRoute();
+  const { parties, params } = useRoute();
   switch (parties[0]) {
     case undefined:
       return <Accueil />;
@@ -23,14 +28,18 @@ function Page() {
       return <Modeles />;
     case "appareils":
       return <Appareils />;
-    case "executer":
-      return <Executer />;
-    case "discussions":
+    case "discuter":
       return <Discussion />;
     case "tests":
       return <Tests />;
-    case "tableau":
+    case "resultats":
       return <Tableau />;
+    case "executer":
+      return <Rediriger vers={`/modeles/optimiser?${params}`} />;
+    case "discussions":
+      return <Rediriger vers={`/discuter${parties[1] ? `/${parties[1]}` : ""}`} />;
+    case "tableau":
+      return <Rediriger vers="/resultats" />;
     default:
       return <Accueil />;
   }

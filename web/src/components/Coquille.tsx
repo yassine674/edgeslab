@@ -1,4 +1,4 @@
-import { Boxes, ChartSpline, Cpu, FlaskConical, House, Languages, Moon, Play, Plus, Sun } from "lucide-react";
+import { Boxes, ChartSpline, Cpu, FlaskConical, House, Languages, MessageSquare, Moon, Plus, Sun } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { useEtat } from "../api";
 import { changerLangue, t, useLangue } from "../i18n";
@@ -6,13 +6,29 @@ import { etatEdge, libelleEtat, lien, nomModele, useRoute } from "../outils";
 import { BarreRam } from "./graphiques";
 import { MarqueAppareil } from "./commun";
 
-const NAV = [
-  { chemin: "/", nom: "Accueil", icone: House },
-  { chemin: "/modeles", nom: "Modèles", icone: Boxes },
-  { chemin: "/appareils", nom: "Appareils", icone: Cpu },
-  { chemin: "/executer", nom: "Exécuter", icone: Play },
-  { chemin: "/tests", nom: "Tests", icone: FlaskConical },
-  { chemin: "/tableau", nom: "Tableau de bord", icone: ChartSpline },
+// la navigation suit ce que l'on fait : utiliser un modèle (discuter), préparer (modèles,
+// appareils), mesurer (tests, résultats)
+const NAV: { groupe?: string; liens: { chemin: string; nom: string; icone: typeof House }[] }[] = [
+  {
+    liens: [
+      { chemin: "/", nom: "Accueil", icone: House },
+      { chemin: "/discuter", nom: "Discuter", icone: MessageSquare },
+    ],
+  },
+  {
+    groupe: "Préparer",
+    liens: [
+      { chemin: "/modeles", nom: "Modèles", icone: Boxes },
+      { chemin: "/appareils", nom: "Appareils", icone: Cpu },
+    ],
+  },
+  {
+    groupe: "Mesurer",
+    liens: [
+      { chemin: "/tests", nom: "Tests", icone: FlaskConical },
+      { chemin: "/resultats", nom: "Résultats", icone: ChartSpline },
+    ],
+  },
 ];
 
 function useTheme(): [string, (t: string) => void] {
@@ -40,7 +56,7 @@ export function Coquille({ children }: { children: ReactNode }) {
   const langue = useLangue();
   const [theme, setTheme] = useTheme();
   const liste = Object.values(appareils).sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne) || a.nom.localeCompare(b.nom));
-  const actif = (c: string) => (c === "/" ? chemin === "/" : chemin.startsWith(c) || (c === "/executer" && chemin.startsWith("/discussions")));
+  const actif = (c: string) => (c === "/" ? chemin === "/" : chemin.startsWith(c));
   return (
     <div className="app">
       <aside className="sidebar" aria-label="EdgesLab">
@@ -53,11 +69,16 @@ export function Coquille({ children }: { children: ReactNode }) {
           <span>EdgesLab</span>
         </div>
         <nav className="nav">
-          {NAV.map(({ chemin: c, nom, icone: I }) => (
-            <a key={c} href={c} className="nav-item" aria-current={actif(c) ? "page" : undefined} onClick={(e) => lien(e, c)} title={t(nom)}>
-              <I size={16} strokeWidth={1.8} />
-              <span>{t(nom)}</span>
-            </a>
+          {NAV.map(({ groupe, liens }, i) => (
+            <div key={i} className="nav-groupe">
+              {groupe && <span className="nav-titre">{t(groupe)}</span>}
+              {liens.map(({ chemin: c, nom, icone: I }) => (
+                <a key={c} href={c} className="nav-item" aria-current={actif(c) ? "page" : undefined} onClick={(e) => lien(e, c)} title={t(nom)}>
+                  <I size={16} strokeWidth={1.8} />
+                  <span>{t(nom)}</span>
+                </a>
+              ))}
+            </div>
           ))}
         </nav>
         <div className="side-section">
@@ -83,7 +104,7 @@ export function Coquille({ children }: { children: ReactNode }) {
                 <span className="nom">{a.nom}</span>
                 <span className={`point ${e}`} title={libelleEtat(e)} />
                 <span className="sous">
-                  {a.activite ? a.activite.type === "test" ? `${t("Tests")} · ${a.activite.libelle}` : libelleEtat(e) : a.moteur?.etat === "pret" ? nomModele(a.moteur.modele) : libelleEtat(e)}
+                  {a.activite ? a.activite.type === "test" ? `${t("Tests")} · ${a.activite.libelle}` : libelleEtat(e) : a.moteur?.etat === "pret" ? nomModele(a.moteur.modele) : a.aide ? t("Aide d'un modèle réparti") : libelleEtat(e)}
                 </span>
                 {m && a.en_ligne && (
                   <span style={{ gridColumn: "2 / 4" }}>

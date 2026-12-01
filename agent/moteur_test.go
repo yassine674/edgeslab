@@ -58,3 +58,34 @@ func TestCauseArret(t *testing.T) {
 		t.Fatalf("code 3 : %s %s", c, txt)
 	}
 }
+
+func TestTamponsRepartis(t *testing.T) {
+	j := []string{
+		"load_tensors:   CPU_Mapped model buffer size =    28.00 MiB",
+		"load_tensors: RPC0[192.168.1.20:50052] model buffer size =   100.00 MiB",
+		"load_tensors: RPC1[192.168.1.21:41000] model buffer size =    50.00 MiB",
+		"llama_kv_cache: RPC0[192.168.1.20:50052] KV buffer size =    10.00 MiB",
+		"llama_context:        CPU  output buffer size =     1.00 MiB",
+	}
+	mio := int64(1024 * 1024)
+	local := lireTampons(j)
+	if local["poids"] != 28*mio || local["sortie"] != mio || local["cache_kv"] != 0 {
+		t.Fatalf("local : %v", local)
+	}
+	d := lireTamponsDistants(j)
+	if d["192.168.1.20:50052"]["poids"] != 100*mio || d["192.168.1.20:50052"]["cache_kv"] != 10*mio || d["192.168.1.21:41000"]["poids"] != 50*mio {
+		t.Fatalf("distants : %v", d)
+	}
+	if lireTamponsDistants(j[:1]) != nil {
+		t.Fatal("sans aide : nil")
+	}
+}
+
+func TestAdresseLocale(t *testing.T) {
+	if adresseLocale("0.0.0.0") || adresseLocale("203.0.113.9") || adresseLocale("pas-une-ip") {
+		t.Fatal("adresse étrangère acceptée")
+	}
+	if !adresseLocale("127.0.0.1") {
+		t.Fatal("boucle locale refusée")
+	}
+}

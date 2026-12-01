@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from . import assistant as AS
+from . import repartition as RP
 from . import estimation as E
 from . import optimisation as O
 from . import moteurs as MO
@@ -318,6 +319,28 @@ async def api_optimiser(corps: dict):
             r["commande"] = O.arguments_llama(r["proposition"], f"<modèles>/{r['proposition']['format']}.gguf")
         resultats.append({"appareil": id_, **r})
     return resultats
+
+
+@app.post("/api/repartition")
+async def api_repartition(corps: dict):
+    """Plan de répartition d'un modèle : {depot, format, principal, aides, contexte, type_kv} ->
+    {problemes, plan} (couches et mémoire ≈ par appareil). Rien n'est démarré."""
+    principal = etat.concentrateur.etat(corps.get("principal", ""))
+    aides = [e for a in corps.get("aides") or [] if a != corps.get("principal") and (e := etat.concentrateur.etat(a))]
+    if not principal:
+        raise HTTPException(404, "appareil inconnu")
+    m = etat.stockage.modele(f"{corps.get('depot')}:{corps.get('format')}")
+    if m:
+        arch, taille = m["architecture"], m["taille_octets"]
+    else:
+        fiche = await etat.catalogue.fiche(corps["depot"])
+        v = next((v for v in fiche["versions"] if v["format"] == corps.get("format")), None)
+        if not v or not fiche.get("architecture"):
+            raise HTTPException(404, "version introuvable")
+        arch, taille = fiche["architecture"], v["taille_octets"]
+    p = RP.plan(arch, taille, int(corps.get("contexte") or 4096), corps.get("type_kv") or "q8_0",
+                [RP.profil(e) for e in [principal] + aides], compat=principal.get("compat"))
+    return {"problemes": RP.verifier(principal, aides), "plan": p}
 
 
 @app.post("/api/assistant")

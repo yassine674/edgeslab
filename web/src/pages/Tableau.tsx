@@ -22,7 +22,7 @@ export function Tableau() {
   return (
     <>
       <Barre
-        titre={t("Tableau de bord")}
+        titre={t("Résultats")}
         actions={
           <a className="btn" href="/api/rapport.pdf" download>
             <FileDown size={15} /> {langueActuelle() === "fr" ? "Rapport PDF" : "PDF report"}

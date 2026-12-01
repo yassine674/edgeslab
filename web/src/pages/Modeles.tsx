@@ -1,13 +1,14 @@
-import { ChevronRight, Compass, Download, ExternalLink, Heart, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ChevronRight, Download, ExternalLink, Heart, Search } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, rechargerStock, toast, useEtat, type Appareil } from "../api";
 import { Barre, MarqueAppareil, Squelette, Verdict } from "../components/commun";
-import { Rangee } from "../components/Fluent";
 import { BarreMemoire } from "../components/graphiques";
 import { langueActuelle, raison, t, useLangue } from "../i18n";
 import { Choisir } from "./Choisir";
+import { Executer } from "./Executer";
+import { MesModeles } from "./MesModeles";
 import { compact, depuis, entier, lien, naviguer, nombre, octets, parametres, useRoute } from "../outils";
 
 const CATS = [
@@ -34,11 +35,54 @@ function nomCategorie(c: string | null | undefined) {
   return c === "image" ? t("Image") : c === "embeddings" ? t("Embeddings") : t("Texte");
 }
 
+// Modèles : trois onglets (mes modèles, catalogue, choisir pour moi), la fiche d'un modèle, et
+// l'optimisation d'un modèle pour un appareil (réglages, puis « discuter avec ces réglages »)
 export function Modeles() {
   const { parties, params } = useRoute();
   if (parties[1] === "fiche" && params.get("depot")) return <Fiche depot={params.get("depot")!} />;
-  if (parties[1] === "choisir") return <Choisir />;
-  return <Catalogue />;
+  if (parties[1] === "optimiser") return <Executer />;
+  if (parties[1] === "choisir")
+    return (
+      <CadreModeles actif="choisir">
+        <Choisir />
+      </CadreModeles>
+    );
+  if (parties[1] === "catalogue") return <Catalogue />;
+  return (
+    <CadreModeles actif="">
+      <MesModeles />
+    </CadreModeles>
+  );
+}
+
+const ONGLETS = [
+  { cle: "", nom: "Mes modèles" },
+  { cle: "catalogue", nom: "Catalogue" },
+  { cle: "choisir", nom: "Choisir pour moi" },
+];
+
+export function CadreModeles({ actif, children }: { actif: string; children: ReactNode }) {
+  useLangue();
+  return (
+    <>
+      <Barre titre={t("Modèles")} />
+      <div className="page">
+        <div className="contenu large">
+          <nav className="onglets" aria-label={t("Modèles")}>
+            {ONGLETS.map((o) => {
+              const url = o.cle ? `/modeles/${o.cle}` : "/modeles";
+              return (
+                <a key={o.cle} href={url} aria-current={actif === o.cle ? "page" : undefined} onClick={(e) => lien(e, url)}>
+                  {t(o.nom)}
+                </a>
+              );
+            })}
+          </nav>
+          {children}
+        </div>
+      </div>
+    </>
+  );
 }
 
 function Catalogue() {
@@ -90,14 +134,11 @@ function Catalogue() {
     const u = new URLSearchParams(params);
     if (c) u.set("categorie", c);
     else u.delete("categorie");
-    naviguer(`/modeles${u.toString() ? `?${u}` : ""}`, true);
+    naviguer(`/modeles/catalogue${u.toString() ? `?${u}` : ""}`, true);
   };
 
   return (
-    <>
-      <Barre titre={t("Modèles")} />
-      <div className="page">
-        <div className="contenu large">
+    <CadreModeles actif="catalogue">
           <div className="grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) auto", ["--gap" as any]: "12px", alignItems: "center" }}>
             <div className="recherche">
               <Search size={16} />
@@ -110,15 +151,6 @@ function Catalogue() {
                 </button>
               ))}
             </div>
-          </div>
-
-          <div style={{ marginTop: 16 }}>
-            <Rangee
-              icone={<Compass size={20} strokeWidth={1.6} />}
-              titre={t("Quel modèle choisir ?")}
-              description={t("Dites ce que vous voulez faire : EdgesLab classe les modèles pour chacun de vos appareils.")}
-              href="/modeles/choisir"
-            />
           </div>
 
           <div className="section">
@@ -209,9 +241,7 @@ function Catalogue() {
               </div>
             </div>
           )}
-        </div>
-      </div>
-    </>
+    </CadreModeles>
   );
 }
 
@@ -394,7 +424,7 @@ function PropositionAppareil({ p, a, depot }: { p: any; a: Appareil | undefined;
   if (!a) return null;
   const pr = p.proposition;
   const m = a.mesure;
-  const url = `/executer?depot=${encodeURIComponent(depot)}&appareil=${a.id}`;
+  const url = `/modeles/optimiser?depot=${encodeURIComponent(depot)}&appareil=${a.id}`;
   return (
     <div className="cadre">
       <div className="cadre-tete">
@@ -431,8 +461,7 @@ function PropositionAppareil({ p, a, depot }: { p: any; a: Appareil | undefined;
           <p className="petit faible">{raison("rien_ne_tient")}</p>
         )}
         <a className={`btn ${pr ? "principal" : ""}`} href={url} onClick={(e) => lien(e, url)}>
-          {t("Exécuter")} {pr ? `${pr.format} ` : ""}
-          {t("pour")} {a.nom}
+          {t("Optimiser")} {t("pour")} {a.nom}
         </a>
       </div>
     </div>

@@ -1,0 +1,163 @@
+// Modèles > Optimiser : répartir le modèle sur plusieurs appareils du réseau local (mode RPC de
+// llama.cpp). L'appareil choisi en haut est le principal ; on coche les aides, EdgesLab montre combien
+// de couches et de mémoire chacun prend (serveur/edgeslab/repartition.py), puis lance la discussion.
+import { Network } from "lucide-react";
+import { useEffect, useState } from "react";
+import { api, toast, useEtat, type Appareil } from "../api";
+import { langueActuelle, t } from "../i18n";
+import { naviguer, octets } from "../outils";
+import { MarqueAppareil, Verdict } from "./commun";
+import { Depliable } from "./Fluent";
+
+const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
+
+type Plan = {
+  possible: boolean;
+  couches: number;
+  appareils: { id: string; nom: string; role: string; couches: number; memoire: number; utilisable: number; verdict: string; mesure?: number }[];
+};
+
+export function Repartition({ depot, principal, formats, format: formatPropose, contexte, typeKv, objectif }: {
+  depot: string; principal: Appareil; formats: string[]; format?: string; contexte: number; typeKv?: string; objectif: string;
+}) {
+  const appareils = useEtat((e) => e.appareils);
+  const taches = useEtat((e) => e.taches);
+  const stock = useEtat((e) => e.stock);
+  const candidats = Object.values(appareils).filter((a) => a.statut === "approuve" && a.id !== principal.id);
+  const [aides, setAides] = useState<string[]>([]);
+  const [format, setFormat] = useState(formatPropose ?? formats.find((f) => f.startsWith("Q4_K_M")) ?? formats[0] ?? "");
+  const [res, setRes] = useState<{ problemes: string[]; plan: Plan } | null>(null);
+  const [tache, setTache] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (formatPropose) setFormat(formatPropose);
+  }, [formatPropose]);
+  useEffect(() => {
+    setRes(null);
+    if (!aides.length || !format) return;
+    api<any>("/api/repartition", { corps: { depot, format, principal: principal.id, aides, contexte, type_kv: typeKv } })
+      .then(setRes)
+      .catch((e) => toast(e.message, "erreur"));
+  }, [aides.join(","), format, contexte, typeKv, principal.id]);
+
+  const idModele = `${depot}:${format}`;
+  const prep = tache ? taches[tache] : null;
+  useEffect(() => {
+    if (prep?.etat === "termine") {
+      setTache(null);
+      creer();
+    } else if (prep?.etat === "erreur") {
+      toast(prep.message ?? t("Erreur"), "erreur");
+      setTache(null);
+    }
+  }, [prep?.etat]);
+
+  async function creer() {
+    try {
+      const d = await api<any>("/api/discussions", { corps: { appareil: principal.id, modele: idModele, reglages: { objectif, contexte, aides } } });
+      naviguer(`/discuter/${d.id}`);
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
+
+  async function lancer() {
+    if (stock.some((m) => m.id === idModele)) return creer();
+    try {
+      const r = await api<any>("/api/stock/preparer", { corps: { depot, format } });
+      if (r.tache) setTache(r.tache);
+      else creer();
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
+
+  const pret = res && res.plan.possible && res.problemes.length === 0;
+  const basculer = (id: string) => setAides((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
+
+  return (
+    <Depliable
+      icone={<Network size={20} strokeWidth={1.6} />}
+      titre={fr("Répartir sur plusieurs appareils", "Split across several devices")}
+      description={fr(
+        `Pour un modèle trop gros pour ${principal.nom} seul : d'autres edges du réseau prêtent leur mémoire`,
+        `For a model too big for ${principal.nom} alone: other edges on the network lend their memory`,
+      )}
+    >
+      <div style={{ display: "grid", gap: 14 }}>
+        {candidats.length === 0 ? (
+          <p className="faible petit" style={{ margin: 0 }}>{fr("Ajoutez un autre appareil pour répartir un modèle.", "Add another device to split a model.")}</p>
+        ) : (
+          <div className="repartition-aides">
+            <span className="petit faible">{fr("Appareils aides", "Helper devices")}</span>
+            {candidats.map((a) => (
+              <label key={a.id} className={`repartition-aide${a.en_ligne ? "" : " hors"}`}>
+                <input type="checkbox" checked={aides.includes(a.id)} disabled={!a.en_ligne} onChange={() => basculer(a.id)} />
+                <MarqueAppareil a={a} petite />
+                <span>{a.nom}</span>
+                <span className="tres-faible petit">{a.en_ligne ? a.fiche.nom_carte : t("Hors ligne")}</span>
+              </label>
+            ))}
+          </div>
+        )}
+        {aides.length > 0 && formats.length > 1 && (
+          <label className="champ-ligne" style={{ maxWidth: 260 }}>
+            <span>{t("Quantification")}</span>
+            <select className="champ" value={format} onChange={(e) => setFormat(e.target.value)}>
+              {formats.map((f) => (
+                <option key={f} value={f}>{f}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {res && (
+          <>
+            {res.problemes.map((x) => (
+              <p key={x} className="petit erreur-texte" style={{ margin: 0 }}>{x}</p>
+            ))}
+            <table className="donnees">
+              <thead>
+                <tr>
+                  <th>{t("Appareil")}</th>
+                  <th className="d">{fr("Couches", "Layers")}</th>
+                  <th className="d">{fr("Mémoire", "Memory")}</th>
+                  <th />
+                </tr>
+              </thead>
+              <tbody>
+                {res.plan.appareils.map((x) => (
+                  <tr key={x.id}>
+                    <td>
+                      {x.nom} <span className="tres-faible petit">{x.role === "principal" ? fr("principal", "main") : fr("aide", "helper")}</span>
+                    </td>
+                    <td className="num d">{x.couches} / {res.plan.couches}</td>
+                    <td className="num d">≈ {octets(x.memoire)} <span className="tres-faible">/ {octets(x.utilisable)}</span></td>
+                    <td className="d"><Verdict v={x.verdict} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!res.plan.possible && <p className="petit erreur-texte" style={{ margin: 0 }}>{fr("Même réparti sur ces appareils, le modèle ne tient pas : ajoutez un aide ou prenez une version plus légère.", "Even split across these devices, the model does not fit: add a helper or pick a lighter version.")}</p>}
+          </>
+        )}
+        {aides.length > 0 && (
+          <span style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+            {prep ? (
+              <span className="petit faible num">{t("Télécharger sur le PC")} · {Math.round(prep.progression * 100)} %</span>
+            ) : (
+              <button className="btn principal" disabled={!pret || !principal.en_ligne} onClick={lancer}>
+                {fr("Lancer la discussion répartie", "Start the split chat")}
+              </button>
+            )}
+          </span>
+        )}
+        <p className="tres-faible petit" style={{ margin: 0 }}>
+          {fr(
+            "Le serveur RPC de llama.cpp n'a pas de mot de passe : sur chaque aide, il n'écoute que sur son adresse du réseau local, sur un port tiré au hasard, et seulement pendant la discussion. Rien n'est ouvert sur le PC. Les réponses sont plus lentes qu'avec un seul appareil : chaque token traverse le réseau.",
+            "llama.cpp's RPC server has no password: on each helper it only listens on its local network address, on a random port, and only during the chat. Nothing is opened on the PC. Answers are slower than with one device: every token crosses the network.",
+          )}
+        </p>
+      </div>
+    </Depliable>
+  );
+}

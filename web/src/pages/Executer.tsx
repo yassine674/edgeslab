@@ -1,9 +1,10 @@
-import { Boxes, Cpu, Database, FlaskConical, Gauge, Layers, Lightbulb, ListOrdered, MemoryStick, MessageSquare, RotateCcw, Rows3, Ruler, Scale, Sparkles, Terminal, Workflow, Zap } from "lucide-react";
+import { Boxes, ChevronRight, Cpu, Database, FlaskConical, Gauge, Layers, Lightbulb, ListOrdered, MemoryStick, MessageSquare, RotateCcw, Rows3, Ruler, Scale, Sparkles, Terminal, Workflow, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, toast, useEtat } from "../api";
 import { Barre, Squelette, Verdict } from "../components/commun";
 import { Depliable, Groupe, MiniEcran, Rangee } from "../components/Fluent";
 import { BarreMemoire } from "../components/graphiques";
+import { Repartition } from "../components/Repartition";
 import { langueActuelle, raison, t, useLangue } from "../i18n";
 import { entier, lien, naviguer, nombre, octets, useRoute } from "../outils";
 
@@ -53,7 +54,7 @@ export function Executer() {
     const u = new URLSearchParams(params);
     u.set(cle, v);
     setManuel({});
-    naviguer(`/executer?${u}`, true);
+    naviguer(`/modeles/optimiser?${u}`, true);
   };
 
   useEffect(() => {
@@ -108,7 +109,7 @@ export function Executer() {
     if (!reglages) return;
     try {
       const d = await api("/api/discussions", { corps: { appareil: appareilId, modele: idModele, reglages } });
-      naviguer(`/discussions/${d.id}`);
+      naviguer(`/discuter/${d.id}`);
     } catch (e: any) {
       toast(e.message, "erreur");
     }
@@ -133,7 +134,17 @@ export function Executer() {
 
   return (
     <>
-      <Barre titre={t("Exécuter")} />
+      <Barre
+        fil={
+          <>
+            <a href="/modeles" onClick={(e) => lien(e, "/modeles")}>
+              {t("Modèles")}
+            </a>
+            <ChevronRight size={22} strokeWidth={2} className="tres-faible" />
+          </>
+        }
+        titre={t("Optimiser")}
+      />
       <div className="page">
         <div className="contenu">
           <Groupe>
@@ -288,6 +299,20 @@ export function Executer() {
                   </>
                 )}
               </section>
+
+              {res && a && (
+                <Groupe titre={fr("Plusieurs appareils", "Several devices")}>
+                  <Repartition
+                    depot={depot}
+                    principal={a}
+                    formats={(res.options ?? []).map((o: any) => o.format)}
+                    format={p?.format}
+                    contexte={p?.contexte ?? contexte}
+                    typeKv={p?.type_k}
+                    objectif={objectif}
+                  />
+                </Groupe>
+              )}
 
               {p && reglages && res && a && (
                 <Groupe titre={t("Réglages")}>
