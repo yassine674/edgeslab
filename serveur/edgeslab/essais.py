@@ -159,7 +159,7 @@ class Essais:
     async def _t_limite_memoire(self, ctx, a, m, r, o):
         modele = self.stockage.modele(m)
         etat = self.c.etat(a)
-        b = E.budget(etat["materiel"].get("ram_totale") or 0, (etat.get("mesure") or {}).get("ram_disponible") or 0)
+        b = E.budget(etat["materiel"].get("ram_totale") or 0, E.ram_hors_moteur(etat))
         ctx_max = (modele["architecture"] or {}).get("context_max") or 4096
         essais, dernier_ok = [], None
         tailles = [c for c in (1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072) if c <= ctx_max]

@@ -2,7 +2,7 @@
 
 Fichier de suivi du projet : ce qui est fait, ce qui est promis, ce qu'on ne fait pas, et les
 remarques. À relire au début de chaque session de travail et à mettre à jour à chaque étape.
-Dernière mise à jour : 2026-12-01. **Version 1.4.0 : ajout d'un appareil par code d'appairage (V2, étape 7, première partie).**
+Dernière mise à jour : 2026-12-01. **Version 1.4.1 : ajout d'un appareil par code d'appairage (V2, étape 7, première partie).**
 
 ## Version 1 : fait
 
@@ -19,6 +19,20 @@ Dernière mise à jour : 2026-12-01. **Version 1.4.0 : ajout d'un appareil par c
 - Diagnostic en clair quand un moteur ne démarre pas (libgomp, libcurl, CUDA, glibc...).
 - Fond d'écran de l'appareil en miniature (commande `fond`), affiché dans le mini écran.
 - Partage d'écran dans le cadre de l'appareil.
+
+## Fait après essais sur la Jetson (2026-12-03)
+- Mesuré sur la Jetson Nano : Qwen2.5-3B en Q2_K donne 2,15 tokens/s (GPU à 99 %, 46 °C) ; Qwen2.5-1.5B
+  en Q4_0 donne 5,71 tokens/s. Q2_K est lent sur ce GPU : l'estimation de vitesse en tient compte
+  (facteur 0,5 mesuré, moteur b5050) et l'assistant ne le choisit plus quand une autre version tient.
+- Les essais et une nouvelle discussion échouaient (« ne tient pas dans la mémoire ») car la mémoire du
+  moteur déjà lancé n'était pas comptée comme libre : corrigé (`ram_hors_moteur`).
+- Bouton « Interface graphique » (fiche de l'appareil) : arrête ou relance gdm3, lightdm ou sddm pour
+  libérer jusqu'à ≈ 500 Mo ; install.sh autorise ces deux commandes seulement (sudoers).
+- Bouton « Libérer la mémoire » (fiche de l'appareil) : l'agent arrête une liste fixe de services
+  d'arrière-plan (docker, ollama, snapd, cups, bluetooth, mises à jour…) et les processus de confort du
+  bureau, vide les caches, remet le swap à zéro (seulement si la RAM peut l'absorber), et peut relancer
+  ce qu'il a arrêté. Aucun autre processus n'est touché ; sudoers limité aux commandes exactes.
+- À essayer : Q4_K_M et Q8_0 sur la Jetson (non mesurés), vitesse du préremplissage (≈ 5 tokens/s).
 
 ## Version 1 : en cours
 

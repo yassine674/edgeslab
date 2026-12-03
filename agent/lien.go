@@ -230,6 +230,15 @@ func (a *Agent) executer(parent context.Context, msg map[string]any) {
 	case "rpc.arreter":
 		a.arreterRPC()
 		reponse = map[string]any{"ok": true}
+	case "memoire.liberer":
+		reponse = libererMemoire(a.c.Dossier)
+	case "memoire.restaurer":
+		reponse = restaurerMemoire(a.c.Dossier)
+	case "bureau.etat":
+		reponse = etatBureau()
+	case "bureau.regler":
+		actif, _ := p["actif"].(bool)
+		reponse, err = reglerBureau(actif)
 	case "rpc.etat":
 		reponse = a.etatRPC()
 		delete(reponse, "type")

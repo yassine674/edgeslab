@@ -250,6 +250,28 @@ async def api_arreter(id_: str):
     return await etat.execution.arreter(id_)
 
 
+@app.get("/api/appareils/{id_}/bureau")
+async def api_bureau(id_: str):
+    return await etat.concentrateur.appeler(id_, "bureau.etat", {}, delai=15)
+
+
+@app.post("/api/appareils/{id_}/bureau")
+async def api_regler_bureau(id_: str, corps: dict):
+    """Allume ou éteint l'interface graphique de l'appareil (libère de la mémoire pour le modèle)."""
+    return await etat.concentrateur.appeler(id_, "bureau.regler", {"actif": bool(corps.get("actif"))}, delai=60)
+
+
+@app.post("/api/appareils/{id_}/memoire/liberer")
+async def api_liberer_memoire(id_: str):
+    """Arrête ce qui tourne en arrière-plan sans servir au modèle (liste fixe dans l'agent), vide les caches."""
+    return await etat.concentrateur.appeler(id_, "memoire.liberer", {}, delai=90)
+
+
+@app.post("/api/appareils/{id_}/memoire/restaurer")
+async def api_restaurer_memoire(id_: str):
+    return await etat.concentrateur.appeler(id_, "memoire.restaurer", {}, delai=90)
+
+
 @app.websocket("/api/appareils/{id_}/ecran")
 async def api_ecran(ws: WebSocket, id_: str):
     """Partage d'écran : le navigateur (noVNC) <-> le PC <-> SSH <-> le serveur VNC local de l'appareil.
@@ -313,7 +335,7 @@ def _profil_appareil(e):
     mesure = e.get("mesure") or {}
     mat = e["materiel"] or {}
     return {"ram_totale": mat.get("ram_totale") or 0,
-            "ram_disponible": mesure.get("ram_disponible") or mat.get("ram_disponible") or 0,
+            "ram_disponible": E.ram_hors_moteur(e),
             "acceleration": e["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
             "bande_passante_go_s": e["fiche"].get("bande_passante_go_s"), "rendement": e.get("rendement"),
             "surcout_moteur": e.get("surcout_moteur"), "compat": e.get("compat")}

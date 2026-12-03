@@ -19,7 +19,7 @@
 # entier avant d'exécuter la moindre commande.
 set -euo pipefail
 
-VERSION_SCRIPT="1.4.0"
+VERSION_SCRIPT="1.4.1"
 DEPOT="${EDGESLAB_DEPOT:-yassine674/edgeslab}"
 BIN_DIR="$HOME/.local/bin"
 AGENT="$BIN_DIR/edgeslab-agent"
@@ -227,6 +227,31 @@ mode_service() {
   fi
 }
 
+# Boutons « interface graphique » et « libérer la mémoire » d'EdgesLab : l'utilisateur peut démarrer ou
+# arrêter ces services sans mot de passe, vider les caches et remettre le swap à zéro, et rien d'autre.
+# La liste des services est la même que dans agent/memoire.go.
+autoriser_bureau() {
+  local sc regle="" tmp tee so sn
+  sc="$(command -v systemctl)" || return 0
+  tee="$(command -v tee)"; so="$(command -v swapoff)"; sn="$(command -v swapon)"
+  for g in gdm3 lightdm sddm ollama docker.socket docker containerd snapd.socket snapd cups cups-browsed \
+           bluetooth ModemManager whoopsie apport packagekit unattended-upgrades; do
+    "$sc" cat "$g" >/dev/null 2>&1 || continue
+    regle="$regle$(id -un) ALL=(root) NOPASSWD: $sc start $g, $sc stop $g
+"
+  done
+  [ -n "$tee" ] && regle="$regle$(id -un) ALL=(root) NOPASSWD: $tee /proc/sys/vm/drop_caches
+"
+  [ -n "$so" ] && [ -n "$sn" ] && regle="$regle$(id -un) ALL=(root) NOPASSWD: $so -a, $sn -a
+"
+  [ -n "$regle" ] || return 0
+  tmp="$(mktemp)"
+  printf '%s' "$regle" >"$tmp"
+  if command -v visudo >/dev/null 2>&1 && ! sudo visudo -cf "$tmp" >/dev/null 2>&1; then rm -f "$tmp"; return 0; fi
+  sudo install -m 0440 -o root -g root "$tmp" /etc/sudoers.d/edgeslab-bureau
+  rm -f "$tmp"
+}
+
 avoir_sudo() {
   command -v sudo >/dev/null 2>&1 || return 1
   sudo -n true 2>/dev/null && return 0
@@ -273,6 +298,7 @@ EOF
     sudo systemctl daemon-reload
     sudo systemctl enable "$SERVICE" >/dev/null 2>&1
     sudo systemctl restart "$SERVICE"
+    autoriser_bureau
     ok "Service installé" "démarre avec l'appareil (systemd)"
   elif command -v systemctl >/dev/null 2>&1 && systemctl --user show-environment >/dev/null 2>&1; then
     mkdir -p "$HOME/.config/systemd/user"
@@ -325,7 +351,7 @@ service_supprimer() {
     systeme)
       avoir_sudo || echouer "Droits administrateur nécessaires pour retirer le service"
       sudo systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
-      sudo rm -f "/etc/systemd/system/$SERVICE.service"
+      sudo rm -f "/etc/systemd/system/$SERVICE.service" /etc/sudoers.d/edgeslab-bureau
       sudo systemctl daemon-reload ;;
     utilisateur)
       systemctl --user disable --now "$SERVICE" >/dev/null 2>&1 || true

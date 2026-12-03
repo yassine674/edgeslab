@@ -132,7 +132,7 @@ class Execution:
         aides = [e for a in (reglages.get("aides") or []) if a != appareil_id and (e := self.c.etat(a))]
         en_plus = lambda e, cle: ((e.get("mesure") or {}).get(cle) or (e["materiel"] or {}).get(cle) or 0)  # noqa: E731
         appareil = {"ram_totale": (mat.get("ram_totale") or mesure.get("ram_totale") or 0) + sum(en_plus(e, "ram_totale") for e in aides),
-                    "ram_disponible": (mesure.get("ram_disponible") or mat.get("ram_disponible") or 0)
+                    "ram_disponible": E.ram_hors_moteur(etat)
                     + sum(en_plus(e, "ram_disponible") for e in aides),
                     "acceleration": etat["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
                     "bande_passante_go_s": etat["fiche"].get("bande_passante_go_s"), "rendement": etat.get("rendement"),
@@ -166,7 +166,8 @@ class Execution:
                         r["micro_lot"], r["flash"], etat["acceleration"],
                         (modele.get("projecteur") or {}).get("taille_octets", 0), compat, etat.get("surcout_moteur"))
         vitesse = E.vitesse_estimee(modele["taille_octets"], etat["fiche"].get("bande_passante_go_s"),
-                                    etat.get("rendement") or O.RENDEMENT_DEFAUT.get(etat["acceleration"], 0.45))
+                                    etat.get("rendement") or O.RENDEMENT_DEFAUT.get(etat["acceleration"], 0.45),
+                                    modele["format"], compat)
         aides = [a for a in (r.get("aides") or []) if a != appareil_id]
         if aides:
             return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est)
@@ -290,7 +291,8 @@ class Execution:
         modele = self.stockage.modele(moteur["modele"]) if moteur.get("modele") else None
         accel = etat.get("acceleration", "cpu")
         vitesse = E.vitesse_estimee(modele["taille_octets"], (etat.get("fiche") or {}).get("bande_passante_go_s"),
-                                    etat.get("rendement") or O.RENDEMENT_DEFAUT.get(accel, 0.45)) if modele else None
+                                    etat.get("rendement") or O.RENDEMENT_DEFAUT.get(accel, 0.45),
+                                    modele["format"], (etat.get("moteur_choisi") or {}).get("compat")) if modele else None
         reparti = appareil_id in self.repartitions
         if reparti:   # réparti : le réseau ralentit, l'estimation ne vaut plus
             vitesse = None

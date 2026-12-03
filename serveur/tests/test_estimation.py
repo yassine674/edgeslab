@@ -76,3 +76,31 @@ def test_arguments_journal_detaille():
     assert arguments_llama(p, "m.gguf")[-2:] == ["-lv", "4"]
     assert "-lv" not in arguments_llama(p, "m.gguf", compat="b5050")
     assert "-lv" not in arguments_llama(p, "m.gguf", journal_detaille=False)
+
+
+def test_q2k_lent_sur_jetson_nano():
+    from edgeslab.optimisation import proposer
+    lent = E.vitesse_estimee(1_380_000_000, 25.6, 0.6, "Q2_K", "b5050")
+    normal = E.vitesse_estimee(1_380_000_000, 25.6, 0.6, "Q2_K", None)
+    assert abs(lent / normal - 0.5) < 1e-9
+    assert E.vitesse_estimee(1_380_000_000, 25.6, 0.6, "Q4_0", "b5050") == E.vitesse_estimee(1_380_000_000, 25.6, 0.6)
+    arch = {"nb_param": 3.1e9, "num_layers": 36, "num_kv_heads": 2, "num_heads": 16, "head_dim": 128,
+            "hidden_size": 2048, "context_max": 4096, "vocab_size": 151936}
+    versions = [{"format": "Q2_K", "taille_octets": 1_380_000_000, "exacte": True},
+                {"format": "Q4_K_M", "taille_octets": 1_900_000_000, "exacte": True}]
+    appareil = {"ram_totale": 4 << 30, "ram_disponible": 3 << 30, "acceleration": "cuda", "coeurs": 4,
+                "bande_passante_go_s": 25.6, "compat": "b5050"}
+    assert proposer(arch, versions, appareil, "rapide")["proposition"]["format"] == "Q4_K_M"
+
+
+def test_jetson_nano_sans_flash_et_micro_lot_128():
+    from edgeslab.optimisation import proposer
+    arch = {"nb_param": 3.1e9, "num_layers": 36, "num_kv_heads": 2, "num_heads": 16, "head_dim": 128,
+            "hidden_size": 2048, "context_max": 4096, "vocab_size": 151936}
+    versions = [{"format": "Q4_K_M", "taille_octets": 1_900_000_000, "exacte": True}]
+    appareil = {"ram_totale": 4 << 30, "ram_disponible": 3 << 30, "acceleration": "cuda", "coeurs": 4,
+                "bande_passante_go_s": 25.6, "compat": "b5050"}
+    p = proposer(arch, versions, appareil, "equilibre")["proposition"]
+    assert p["flash"] is False and p["type_k"] == "f16" and p["type_v"] == "f16" and p["micro_lot"] == 128
+    autre = proposer(arch, versions, {**appareil, "compat": None}, "equilibre")["proposition"]
+    assert autre["flash"] is True and autre["micro_lot"] == 512

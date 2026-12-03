@@ -8,6 +8,7 @@ import {
   Gauge,
   History,
   MemoryStick,
+  Monitor,
   MonitorPlay,
   Network,
   Pencil,
@@ -232,6 +233,50 @@ function FicheAppareil({ a }: { a: Appareil }) {
   const [partage, setPartage] = useState(false);
   const [plein, setPlein] = useState(0);
   const bureau = !!mat_bureau(a);
+  const [gui, setGui] = useState<{ gestionnaire: string; actif: boolean } | null>(null);
+  const [guiOccupe, setGuiOccupe] = useState(false);
+  const [guiErreur, setGuiErreur] = useState("");
+  useEffect(() => {
+    if (!a.en_ligne) return;
+    api(`/api/appareils/${a.id}/bureau`).then(setGui, () => setGui(null));
+  }, [a.id, a.en_ligne]);
+  const [lib, setLib] = useState<any>(null);
+  const [libOccupe, setLibOccupe] = useState(false);
+  const [libErreur, setLibErreur] = useState("");
+  const libererMemoire = async (restaurer = false) => {
+    setLibOccupe(true);
+    setLibErreur("");
+    try {
+      setLib(
+        await api(
+          `/api/appareils/${a.id}/memoire/${restaurer ? "restaurer" : "liberer"}`,
+          { methode: "POST" },
+        ),
+      );
+    } catch (e: any) {
+      setLibErreur(e?.message ?? String(e));
+    } finally {
+      setLibOccupe(false);
+    }
+  };
+  const basculerGui = async () => {
+    if (!gui) return;
+    setGuiOccupe(true);
+    setGuiErreur("");
+    try {
+      if (gui.actif) setPartage(false);
+      setGui(
+        await api(`/api/appareils/${a.id}/bureau`, {
+          methode: "POST",
+          corps: { actif: !gui.actif },
+        }),
+      );
+    } catch (e: any) {
+      setGuiErreur(e?.message ?? String(e));
+    } finally {
+      setGuiOccupe(false);
+    }
+  };
   const [renommer, setRenommer] = useState(false);
   const [nom, setNom] = useState(a.nom);
   const m = a.mesure;
@@ -531,6 +576,78 @@ function FicheAppareil({ a }: { a: Appareil }) {
             </p>
           )}
         </Depliable>
+        {gui?.gestionnaire && (
+          <Rangee
+            icone={<Monitor size={20} strokeWidth={1.6} />}
+            titre={fr("Interface graphique", "Graphical interface")}
+            description={
+              guiErreur ||
+              (gui.actif
+                ? fr(
+                    "Allumée. L'éteindre libère jusqu'à 500 Mo de mémoire pour le modèle ; l'écran de l'appareil devient noir.",
+                    "On. Turning it off frees up to 500 MB of memory for the model; the device screen goes black.",
+                  )
+                : fr(
+                    "Éteinte : la mémoire est pour le modèle. Rallumez-la pour voir l'écran.",
+                    "Off: memory is reserved for the model. Turn it on to see the screen.",
+                  ))
+            }
+            droite={
+              <button
+                className="btn"
+                disabled={!a.en_ligne || guiOccupe}
+                onClick={basculerGui}
+              >
+                {guiOccupe
+                  ? "…"
+                  : gui.actif
+                    ? fr("Éteindre", "Turn off")
+                    : fr("Allumer", "Turn on")}
+              </button>
+            }
+          />
+        )}
+        <Rangee
+          icone={<Gauge size={20} strokeWidth={1.6} />}
+          titre={fr("Libérer la mémoire", "Free up memory")}
+          description={
+            libErreur ||
+            (lib?.disponible_apres
+              ? lib.services_relances
+                ? fr(
+                    `${lib.services_relances.length} service(s) relancé(s).`,
+                    `${lib.services_relances.length} service(s) restarted.`,
+                  )
+                : fr(
+                    `${Math.round((lib.disponible_apres - lib.disponible_avant) / 1048576)} Mo gagnés : ${lib.services_arretes.length} service(s) et ${lib.processus_arretes} processus arrêtés, caches vidés.`,
+                    `${Math.round((lib.disponible_apres - lib.disponible_avant) / 1048576)} MB gained: ${lib.services_arretes.length} service(s) and ${lib.processus_arretes} process(es) stopped, caches cleared.`,
+                  )
+              : fr(
+                  "Arrête ce qui tourne en arrière-plan sans servir au modèle (docker, ollama, mises à jour, indexation\u2026), vide les caches et le swap. Liste fixe, rien d'autre n'est touché.",
+                  "Stops background services that do not help the model (docker, ollama, updates, indexing\u2026), clears caches and swap. Fixed list, nothing else is touched.",
+                ))
+          }
+          droite={
+            <>
+              <button
+                className="btn"
+                disabled={!a.en_ligne || libOccupe}
+                onClick={() => libererMemoire(false)}
+              >
+                {libOccupe ? "\u2026" : fr("Libérer", "Free up")}
+              </button>
+              {lib?.services_arretes?.length > 0 && (
+                <button
+                  className="btn"
+                  disabled={!a.en_ligne || libOccupe}
+                  onClick={() => libererMemoire(true)}
+                >
+                  {fr("Relancer", "Restart")}
+                </button>
+              )}
+            </>
+          }
+        />
         <Rangee
           icone={<MonitorPlay size={20} strokeWidth={1.6} />}
           titre={t("Partage d'écran")}

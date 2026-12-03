@@ -57,14 +57,23 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
     types_kv = [imposer["type_kv"]] if imposer.get("type_kv") else (["q8_0", "f16", "q4_0"] if objectif == "memoire" else ["q8_0", "f16"])
     contextes = [souhaite] + [c for c in CONTEXTES if c < souhaite]
     micro_lots = [int(imposer["micro_lot"])] if imposer.get("micro_lot") else [512, 256, 128]
+    # Jetson Nano (moteur b5050, GPU Maxwell), mesuré : l'attention flash fait planter le moteur dès qu'un
+    # prompt dépasse quelques dizaines de tokens (erreur CUDA), et sans elle le cache KV ne peut pas être
+    # quantifié ; un micro-lot de 128 remplit le prompt 1,8 fois plus vite que 512 (16,6 contre 9,3 tokens/s).
+    ancien_cuda = appareil.get("compat") == "b5050"
+    if ancien_cuda:
+        types_kv = ["f16"]
+        if not imposer.get("micro_lot"):
+            micro_lots = [128]
+    lot_prefere = micro_lots[0]
 
     essais = []
     for v in candidats_versions:
         bpp = E.bits(v["format"], v["taille_octets"], nb_param)
         perte, source_perte = _perte(v["format"], qualite)
-        vitesse = E.vitesse_estimee(v["taille_octets"], bp, rendement)
+        vitesse = E.vitesse_estimee(v["taille_octets"], bp, rendement, v["format"], appareil.get("compat"))
         for kv in types_kv:
-            flash = kv != "f16" or accel != "cpu"
+            flash = (kv != "f16" or accel != "cpu") and not ancien_cuda
             for ctx in contextes:
                 for ub in micro_lots:
                     est = E.estimer(arch, v["taille_octets"], ctx, kv, kv, ub, flash, accel, v.get("projecteur_octets", 0),
@@ -92,7 +101,7 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
     # on préfère d'abord le contexte demandé, un micro-lot de 512 (préremplissage plus rapide),
     # un cache KV en q8_0 (moitié moins de mémoire qu'en f16, perte négligeable)
     def preferences(e):
-        return (e["contexte"] == souhaite, e["micro_lot"] == 512, e["type_kv"] == "q8_0")
+        return (e["contexte"] == souhaite, e["micro_lot"] == lot_prefere, e["type_kv"] == "q8_0")
 
     choix = None
     pool = [e for e in tiennent if qualite_ok(e)] or tiennent

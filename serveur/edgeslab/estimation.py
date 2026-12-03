@@ -139,18 +139,40 @@ def taille_estimee(nb_param, format_):
     return int(nb_param * BITS_PAR_POIDS[format_] / 8)
 
 
-def vitesse_estimee(poids_octets, bande_passante_go_s, rendement):
+# Vitesse relative de certains formats sur certains moteurs, mesurée sur appareil : les noyaux CUDA de
+# Q2_K sont lents sur le GPU Maxwell de la Jetson Nano (moteur b5050). Qwen2.5 en Q2_K (1,38 Go) y donne
+# 2,15 t/s, soit 3,0 Go/s lus, contre 5,71 t/s pour Qwen2.5-1.5B en Q4_0 (1,07 Go), soit 6,1 Go/s.
+VITESSE_FORMAT_PAR_MOTEUR = {"b5050": {"Q2_K": 0.5}}
+
+
+def facteur_format(format_, compat):
+    return VITESSE_FORMAT_PAR_MOTEUR.get(compat, {}).get(format_, 1.0)
+
+
+def vitesse_estimee(poids_octets, bande_passante_go_s, rendement, format_=None, compat=None):
     """Tokens/s en écriture : chaque token relit tous les poids, la mémoire est le goulot.
     plafond = bande passante / taille des poids ; rendement = part du plafond atteinte en vrai
     (0,6 par défaut, recalée par les mesures de l'appareil)."""
     if not bande_passante_go_s or not poids_octets:
         return None
-    return rendement * bande_passante_go_s * 1e9 / poids_octets
+    return rendement * facteur_format(format_, compat) * bande_passante_go_s * 1e9 / poids_octets
 
 
 def marge_systeme(totale):
     """Mémoire à laisser au système (et au partage d'écran) : 8 % de la RAM, au moins 100 Mio."""
     return int(max(100 * MIO, 0.08 * totale))
+
+
+def ram_hors_moteur(etat):
+    """RAM qu'aura l'appareil une fois le moteur d'EdgesLab arrêté : un nouveau lancement remplace
+    le moteur en cours, donc la mémoire qu'il occupe est à compter comme libre (sinon un modèle
+    ne « tient » jamais à côté de lui-même)."""
+    mesure = etat.get("mesure") or {}
+    dispo = mesure.get("ram_disponible") or (etat.get("materiel") or {}).get("ram_disponible") or 0
+    moteur = etat.get("moteur") or {}
+    if moteur.get("etat") == "pret":
+        dispo += moteur.get("memoire_octets") or 0
+    return dispo
 
 
 def budget(totale, disponible):
