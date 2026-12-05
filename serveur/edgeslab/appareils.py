@@ -458,6 +458,33 @@ class Concentrateur:
         await self.appeler(id_, "modeles")
         return taille - decalage
 
+    async def telecharger_direct(self, id_, relatif: str, taille: int, url: str, progression=None):
+        """L'appareil télécharge lui-même le fichier depuis Hugging Face (s'il a Internet), avec reprise.
+        Lève ErreurAppareil s'il n'y arrive pas : l'appelant envoie alors le fichier par SSH."""
+        lien = self._lien(id_)
+        processus = await lien.conn.create_process(f"telecharger {quote(relatif)} {taille} {url}", encoding=None)
+
+        async def suivre():
+            while True:
+                await asyncio.sleep(2)
+                try:
+                    e = await self.appeler(id_, "fichier.etat", {"chemin": relatif})
+                except Exception:  # noqa: BLE001
+                    continue
+                if progression and e.get("partiel") is not None:
+                    await progression(min(e["partiel"], taille), taille)
+
+        suivi = asyncio.create_task(suivre())
+        try:
+            r = await processus.wait(check=False)
+        finally:
+            suivi.cancel()
+            processus.close()
+        if r.exit_status != 0:
+            raise ErreurAppareil(((r.stderr or b"").decode(errors="replace") or "téléchargement impossible").strip(), "telechargement")
+        await self.appeler(id_, "modeles")
+        return taille
+
     async def installer_moteur(self, conn, option, stock, ctx):
         """Envoie et ESSAIE le moteur choisi sur l'appareil. Renvoie le choix enregistré."""
         from . import moteurs as MO

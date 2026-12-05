@@ -48,6 +48,7 @@ class Accueil:
         self.concentrateur = concentrateur
         self.attente: dict[str, dict] = {}     # appareils qui ont frappé et ne sont pas encore acceptés
         self.libres: dict[str, list[Libre]] = {}
+        self.ouvert_jusqua = 0.0   # l'inscription de nouveaux appareils n'est ouverte que si la page « Ajouter » est ouverte
         self.reglages = self._lire()
         if len(self.reglages.get("jeton") or "") < 30:   # jeton long : il sert de clé d'entrée, publiée dans install.sh
             self.regenerer()
@@ -65,6 +66,15 @@ class Accueil:
     @property
     def jeton(self):
         return self.reglages["jeton"]
+
+    def ouvrir_inscription(self, secondes=120):
+        """Ouvre (ou prolonge) la porte d'inscription : /i, /a, /c et /inscrire. Les appareils déjà ajoutés
+        gardent leur pont, protégé par leur secret."""
+        self.ouvert_jusqua = time.time() + secondes
+
+    @property
+    def ouvert(self):
+        return time.time() < self.ouvert_jusqua
 
     def regenerer(self):
         """Nouveau jeton : l'ancien lien cesse de marcher (à faire si le lien a fuité)."""
@@ -205,7 +215,7 @@ def application(accueil: Accueil, agents: Path) -> FastAPI:
 
     @app.get("/i/{jeton}", response_class=PlainTextResponse)
     async def script(jeton: str, requete: Request):
-        if not hmac.compare_digest(jeton, accueil.jeton):
+        if not accueil.ouvert or not hmac.compare_digest(jeton, accueil.jeton):
             raise HTTPException(404)
         installateur = (Path(agents) / "install.sh")
         if not installateur.exists():
@@ -220,13 +230,13 @@ def application(accueil: Accueil, agents: Path) -> FastAPI:
     @app.get("/c/{jeton}", response_class=PlainTextResponse)
     async def cle(jeton: str):
         # appelé par install.sh publié sur GitHub : le jeton long est la seule chose qu'il contient
-        if not hmac.compare_digest(jeton, accueil.jeton):
+        if not accueil.ouvert or not hmac.compare_digest(jeton, accueil.jeton):
             raise HTTPException(404)
         return accueil.cle_publique
 
     @app.get("/a/{plateforme}")
     async def agent(plateforme: str):
-        if not PLATEFORME.match(plateforme):
+        if not accueil.ouvert or not PLATEFORME.match(plateforme):
             raise HTTPException(404)
         fichier = Path(agents) / f"edgeslab-agent-{plateforme}"
         if not fichier.exists():
@@ -235,6 +245,8 @@ def application(accueil: Accueil, agents: Path) -> FastAPI:
 
     @app.post("/inscrire")
     async def inscrire(corps: dict, requete: Request):
+        if not accueil.ouvert and str(corps.get("id", "")) not in accueil.attente and not accueil._connu(str(corps.get("id", "")), str(corps.get("secret", ""))):
+            raise HTTPException(404)
         ip = requete.headers.get("x-forwarded-for", "").split(",")[0].strip() or (requete.client.host if requete.client else None)
         return accueil.inscrire(corps, ip)
 

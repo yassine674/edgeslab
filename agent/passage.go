@@ -12,6 +12,7 @@ package main
 //
 //	relier                      relie le PC au service de l'agent (socket Unix)
 //	recevoir <chemin> <taille> <décalage>   reçoit un fichier de modèle (reprise possible)
+//	telecharger <chemin> <taille> <url>   l'appareil télécharge lui-même le modèle depuis Hugging Face (reprise possible)
 //	moteur-vider <variante>     prépare la réception d'un moteur llama.cpp
 //	moteur-recevoir <variante>  reçoit une archive du moteur (tar.gz) et l'extrait
 //	moteur-valider <variante>   met le moteur en place et l'essaie (llama-server --version)
@@ -31,6 +32,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -81,6 +83,17 @@ func Passage(c *Config) int {
 			return echec(errors.New("chemin invalide"))
 		}
 		if err := recevoirFichier(c, chemin, taille, decalage); err != nil {
+			return echec(err)
+		}
+		repondre(map[string]any{"ok": true, "octets": taille})
+		return 0
+	case "telecharger":
+		taille, err1 := strconv.ParseInt(arg(2), 10, 64)
+		chemin, err2 := url.PathUnescape(arg(1))
+		if err1 != nil || err2 != nil || taille <= 0 {
+			return echec(errors.New("usage : telecharger <chemin> <taille> <url>"))
+		}
+		if err := telechargerFichier(c, chemin, taille, arg(3)); err != nil {
 			return echec(err)
 		}
 		repondre(map[string]any{"ok": true, "octets": taille})
@@ -202,6 +215,67 @@ func recevoirFichier(c *Config, relatif string, taille, decalage int64) error {
 			return fmt.Errorf("envoi interrompu (%d octets reçus sur %d)", decalage+n, taille)
 		}
 		return fmt.Errorf("écriture impossible (carte pleine ?) : %w", err)
+	}
+	return os.Rename(partiel, cible)
+}
+
+// telechargerFichier : l'appareil va chercher le fichier lui-même, seulement chez Hugging Face (https), avec
+// reprise. Même contrôle de chemin et de type de fichier que recevoirFichier.
+func telechargerFichier(c *Config, relatif string, taille int64, adresse string) error {
+	u, err := url.Parse(adresse)
+	if err != nil || u.Scheme != "https" || u.Host != "huggingface.co" || !strings.Contains(u.Path, "/resolve/") {
+		return errors.New("adresse refusée : seulement https://huggingface.co/…/resolve/…")
+	}
+	cible, err := cheminSur(filepath.Join(c.Dossier, "modeles"), relatif)
+	if err != nil {
+		return err
+	}
+	if !strings.HasSuffix(cible, ".gguf") && !(strings.HasPrefix(filepath.Base(cible), "ggml-") && strings.HasSuffix(cible, ".bin")) {
+		return errors.New("seuls les fichiers de modèle .gguf ou ggml-*.bin sont acceptés")
+	}
+	if err := os.MkdirAll(filepath.Dir(cible), 0o755); err != nil {
+		return err
+	}
+	partiel := cible + ".partiel"
+	var debut int64
+	if st, err := os.Stat(partiel); err == nil && st.Size() <= taille {
+		debut = st.Size()
+	}
+	requete, err := http.NewRequest("GET", adresse, nil)
+	if err != nil {
+		return err
+	}
+	if debut > 0 {
+		requete.Header.Set("Range", fmt.Sprintf("bytes=%d-", debut))
+	}
+	client := &http.Client{Timeout: 0}
+	r, err := client.Do(requete)
+	if err != nil {
+		return fmt.Errorf("Hugging Face injoignable depuis l'appareil : %w", err)
+	}
+	defer r.Body.Close()
+	if r.StatusCode == http.StatusOK {
+		debut = 0 // pas de reprise possible : on repart de zéro
+	} else if r.StatusCode != http.StatusPartialContent {
+		return fmt.Errorf("téléchargement refusé (%d)", r.StatusCode)
+	}
+	drapeaux := os.O_CREATE | os.O_WRONLY
+	if debut == 0 {
+		drapeaux |= os.O_TRUNC
+	} else {
+		drapeaux |= os.O_APPEND
+	}
+	f, err := os.OpenFile(partiel, drapeaux, 0o644)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(f, r.Body)
+	f.Close()
+	if err != nil {
+		return fmt.Errorf("téléchargement interrompu (%d octets sur %d) : %w", debut+n, taille, err)
+	}
+	if debut+n != taille {
+		return fmt.Errorf("taille inattendue (%d octets au lieu de %d)", debut+n, taille)
 	}
 	return os.Rename(partiel, cible)
 }

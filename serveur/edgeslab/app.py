@@ -8,6 +8,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+import httpx
 import uvicorn
 
 from . import __version__
@@ -185,6 +186,7 @@ async def api_pc():
 @app.get("/api/accueil")
 async def api_accueil():
     etat.accueil.nettoyer()
+    etat.accueil.ouvrir_inscription()   # la page « Ajouter » l'interroge toutes les 3 s : tant qu'elle est ouverte, l'inscription l'est aussi
     return etat.accueil.etat()
 
 
@@ -292,6 +294,53 @@ async def api_arreter(id_: str):
 @app.get("/api/appareils/{id_}/bureau")
 async def api_bureau(id_: str):
     return await etat.concentrateur.appeler(id_, "bureau.etat", {}, delai=15)
+
+
+@app.post("/api/appareils/{id_}/connexion/diagnostic")
+async def api_diagnostic_connexion(id_: str):
+    """Dépannage d'un appareil hors ligne : teste chaque maillon et dit lequel casse. Ouvre aussi la porte
+    d'inscription 10 minutes (l'appareil peut se réinscrire pendant qu'on cherche)."""
+    a = etat.stockage.appareil(id_)
+    if not a:
+        raise HTTPException(404, "appareil inconnu")
+    cx = a.get("connexion") or {}
+    etat.accueil.ouvrir_inscription(600)
+    essais: list[dict] = []
+
+    def noter(cle, ok, detail, conseil=None):
+        essais.append({"cle": cle, "ok": ok, "detail": detail, "conseil": None if ok else conseil})
+
+    noter("agent", id_ in etat.concentrateur.liens, "connecté" if id_ in etat.concentrateur.liens else "pas de liaison en ce moment",
+          "Attendez quelques secondes : EdgesLab réessaie tout seul.")
+    if cx.get("pont"):
+        libres = len([x for x in etat.accueil.libres.get(id_, []) if not x.prise])
+        noter("pont", libres > 0, f"{libres} connexion(s) ouverte(s) par l'appareil",
+              "L'appareil n'appelle pas le PC : est-il allumé, a-t-il Internet, et l'agent tourne-t-il ? (sur l'appareil : edgeslab-agent etat)")
+        url = etat.accueil.reglages.get("url")
+        if url:
+            try:
+                async with httpx.AsyncClient(timeout=6) as c:
+                    r = await c.get(f"{url}/c/sondage")
+                noter("accueil", r.status_code in (200, 404), "l'adresse publique répond",
+                      "L'adresse publique ne répond pas : relancez « sudo tailscale funnel --bg 8485 » sur le PC.")
+            except Exception:  # noqa: BLE001
+                noter("accueil", False, "l'adresse publique ne répond pas",
+                      "Relancez « sudo tailscale funnel --bg 8485 » sur le PC, puis vérifiez que Tailscale est connecté.")
+        else:
+            noter("accueil", False, "aucune adresse publique enregistrée",
+                  "Ajouter un appareil > Commande : collez l'adresse Funnel.")
+    else:
+        hote, port = cx.get("hote"), int(cx.get("port") or 22)
+        try:
+            _, w = await asyncio.wait_for(asyncio.open_connection(hote, port), 4)
+            w.close()
+            noter("reseau", True, f"{hote}:{port} répond")
+        except Exception:  # noqa: BLE001
+            noter("reseau", False, f"{hote}:{port} ne répond pas",
+                  "L'appareil est éteint, a changé d'adresse ou n'est plus sur le même réseau que le PC. "
+                  "S'il est ailleurs : réinstallez-le avec la commande GitHub (Ajouter un appareil > Commande).")
+    conseil = next((e["conseil"] for e in essais if not e["ok"]), None)
+    return {"route": "pont" if cx.get("pont") else "local", "essais": essais, "conseil": conseil}
 
 
 @app.post("/api/appareils/{id_}/bureau")

@@ -25,6 +25,7 @@ def accueil(tmp_path):
     (agents / "edgeslab-agent-linux-arm64").write_bytes(b"binaire")
     stockage = Stockage(tmp_path / "t.db")
     a = Accueil(tmp_path, agents, "ssh-ed25519 AAAAcle pc", Evenements(), stockage)
+    a.ouvrir_inscription()
     return a, application(a, agents)
 
 
@@ -97,3 +98,16 @@ def test_lien_long_cle_publique_et_code(accueil):
     assert a.jeton != ancien and c.get(f"/c/{ancien}").status_code == 404
     a.regler_url("https://pc.ts.net")
     assert a.etat()["lien"] == f"https://pc.ts.net/c/{a.jeton}"
+
+
+def test_inscription_fermee_sauf_page_ajouter_ouverte(accueil):
+    a, app = accueil
+    c = TestClient(app)
+    a.ouvert_jusqua = 0
+    assert c.get(f"/c/{a.jeton}").status_code == 404 and c.get(f"/i/{a.jeton}").status_code == 404
+    assert c.post("/inscrire", json=_corps(a)).status_code == 404
+    a.ouvrir_inscription()
+    assert c.post("/inscrire", json=_corps(a)).json() == {"etat": "attente"}
+    a.ouvert_jusqua = 0   # déjà en attente : il peut continuer d'interroger son statut et se réinscrire
+    assert c.post("/inscrire", json=_corps(a)).json() == {"etat": "attente"}
+    assert c.get("/statut/7e6af7ec43a0f316", params={"secret": "s" * 32}).json() == {"etat": "attente"}

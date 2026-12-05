@@ -4,6 +4,7 @@
 # Une réponse est une tâche en arrière-plan : elle continue si l'onglet est fermé, et un clic sur
 # l'appareil retrouve le flux de tokens en cours.
 import asyncio
+import logging
 import time
 from pathlib import Path
 
@@ -13,6 +14,8 @@ from . import optimisation as O
 from . import repartition as RP
 from .appareils import ErreurAppareil
 from .stock import dossier_modele
+
+journal = logging.getLogger("edgeslab.execution")
 
 GIO = 1024 ** 3
 
@@ -87,8 +90,9 @@ class Execution:
             attendus.append(p)
         return all(a in locaux for a in attendus)
 
-    async def envoyer(self, ctx, appareil_id, modele_id):
-        """Envoie le modèle du stock du PC vers l'appareil (poussé par SSH, reprise si coupure)."""
+    async def envoyer(self, ctx, appareil_id, modele_id, mode="auto"):
+        """Met le modèle sur l'appareil. mode « auto » : l'appareil le télécharge lui-même depuis Hugging Face s'il
+        a Internet, sinon le PC le pousse par SSH depuis son stock (reprise si coupure). « ssh » force le PC."""
         modele = self.stockage.modele(modele_id)
         if not modele:
             raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
@@ -111,7 +115,18 @@ class Execution:
 
                 async def prog(fait, _taille, deja=deja):
                     await ctx.progression((deja + fait) / total, {"octets": deja + fait, "total": total})
-                await self.c.envoyer_fichier(appareil_id, local, relatif, prog)
+                direct = False
+                if mode != "ssh" and modele.get("depot") and modele.get("origine") == "huggingface" and isinstance(_index, int):
+                    url = f"https://huggingface.co/{modele['depot']}/resolve/main/{modele['fichiers'][_index]}"
+                    try:
+                        await self.c.telecharger_direct(appareil_id, relatif, taille, url, prog)
+                        direct = True
+                    except ErreurAppareil as e:
+                        if mode == "direct":
+                            raise
+                        journal.info("téléchargement direct impossible (%s) : envoi par SSH", e)
+                if not direct:
+                    await self.c.envoyer_fichier(appareil_id, local, relatif, prog)
                 deja += taille
         finally:
             self.c.definir_activite(appareil_id)

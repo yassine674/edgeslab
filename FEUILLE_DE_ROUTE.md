@@ -2,7 +2,7 @@
 
 Fichier de suivi du projet : ce qui est fait, ce qui est promis, ce qu'on ne fait pas, et les
 remarques. À relire au début de chaque session de travail et à mettre à jour à chaque étape.
-Dernière mise à jour : 2026-12-01. **Version 1.4.1 : ajout d'un appareil par code d'appairage (V2, étape 7, première partie).**
+Dernière mise à jour : 2026-12-06. **Version 1.5.0 : « Ajouter un appareil » refait (radar, lien d'accueil secret, commande GitHub, téléchargement direct des modèles, diagnostic de connexion).**
 
 ## Version 1 : fait
 

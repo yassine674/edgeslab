@@ -472,6 +472,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
                 )}
               </span>
             )}
+            <DiagnosticConnexion id={a.id} />
           </span>
         </div>
       )}
@@ -1018,6 +1019,39 @@ function langueEn() {
 }
 
 // moteur d'inférence choisi pour l'appareil, et changement (essayé sur l'appareil avant d'être gardé)
+// dépannage : teste chaque maillon (liaison, pont, adresse publique ou réseau local) et dit lequel casse
+function DiagnosticConnexion({ id }: { id: string }) {
+  const [res, setRes] = useState<any>(null);
+  const [occupe, setOccupe] = useState(false);
+  const lancer = async () => {
+    setOccupe(true);
+    try {
+      setRes(await api(`/api/appareils/${id}/connexion/diagnostic`, { methode: "POST" }));
+    } catch (e: any) {
+      setRes({ essais: [], conseil: e.message });
+    } finally {
+      setOccupe(false);
+    }
+  };
+  return (
+    <span style={{ display: "grid", gap: 6, marginTop: 8 }}>
+      <button className="btn petit" style={{ justifySelf: "start" }} disabled={occupe} onClick={lancer}>
+        {occupe ? fr("Test en cours…", "Testing…") : fr("Diagnostiquer la connexion", "Diagnose the connection")}
+      </button>
+      {res && (
+        <>
+          {res.essais.map((e: any) => (
+            <span key={e.cle} className="petit" style={{ color: e.ok ? "var(--ok)" : "var(--danger)" }}>
+              {e.ok ? "✓" : "✗"} <span className="faible">{e.detail}</span>
+            </span>
+          ))}
+          {res.conseil && <span className="petit">{res.conseil}</span>}
+        </>
+      )}
+    </span>
+  );
+}
+
 function MoteurChoisi({ a }: { a: Appareil }) {
   const [ouvert, setOuvert] = useState(false);
   const [options, setOptions] = useState<{
