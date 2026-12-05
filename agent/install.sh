@@ -42,10 +42,16 @@ else
   R=""; G=""; D=""; ENCRE=""; BLEU=""; VERT=""; AMBRE=""; ROUGE=""
   COULEUR=false
 fi
+PONT_URL=""; PONT_JETON=""; CODE_APPAIRAGE=""
+# Lien de l'accueil de votre PC (EdgesLab > Ajouter un appareil > « Lien pour GitHub »). Une fois collé ici
+# et le script publié sur GitHub, une seule commande suffit sur n'importe quel appareil. Laisser vide sinon.
+LIEN_ACCUEIL=""
 INTERACTIF=false
 if [ -r /dev/tty ] && [ -w /dev/tty ] && (exec </dev/tty) 2>/dev/null; then
   INTERACTIF=true
 fi
+# EdgesLab (installation lancée depuis le PC) : jamais de question, même avec un terminal
+[ -n "${EDGESLAB_SANS_QUESTION:-}" ] && INTERACTIF=false
 
 curseur_cache() { $COULEUR && printf '\033[?25l' || true; }
 curseur_visible() { $COULEUR && printf '\033[?25h' || true; }
@@ -372,6 +378,9 @@ recuperer_agent() {
   local tmp="$BIN_DIR/.edgeslab-agent.nouveau"
   if [ -n "${EDGESLAB_BINAIRE:-}" ]; then   # agent déjà copié sur l'appareil (essais, hors ligne)
     cp "$EDGESLAB_BINAIRE" "$tmp"
+  elif [ -n "${EDGESLAB_AGENT_URL:-}" ]; then   # commande venue du PC : l'agent est téléchargé chez lui
+    telecharger "$EDGESLAB_AGENT_URL/$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis votre PC" \
+      || echouer "Le PC est injoignable" "$EDGESLAB_AGENT_URL"
   else
   telecharger "https://github.com/$DEPOT/releases/latest/download/edgeslab-agent-$OS-$ARCH" "$tmp" "Téléchargement de l'agent depuis GitHub" \
     || echouer "GitHub injoignable (pas d'Internet ?)" "sans Internet, ajoutez l'appareil depuis EdgesLab : le PC installe tout par SSH"
@@ -485,13 +494,31 @@ afficher_pour_edgeslab() {
 }
 
 # --- les actions -----------------------------------------------------------------------------
+# commande venue du PC : l'agent appellera l'accueil du PC (pont) tant qu'il tourne, où que soit l'appareil
+ecrire_pont() {
+  [ -n "$PONT_URL" ] || return 0
+  mkdir -p "$DONNEES"
+  printf '{"url":"%s","jeton":"%s","code":"%s"}\n' "$PONT_URL" "$PONT_JETON" "$CODE_APPAIRAGE" >"$DONNEES/pont.json"
+  chmod 600 "$DONNEES/pont.json"
+  ok "Lien avec votre PC" "$PONT_URL"
+}
+
 action_installer() {
   titre "Installation"
   info "Appareil" "$MODELE · $OS-$ARCH · ${RAM:-RAM inconnue}"
   recuperer_agent
+  ecrire_pont
   service_installer
   verifier_ssh || attention "À régler avant d'ajouter l'appareil" "SSH doit être actif"
   autoriser_cle_pc
+  if [ -n "$PONT_URL" ]; then
+    titre "Dans EdgesLab (sur votre PC)"
+    info "Cet appareil demande à rejoindre" "acceptez-le dans la notification, ou dans Ajouter un appareil"
+    if [ -n "$CODE_APPAIRAGE" ]; then
+      printf '\n  Code à vérifier dans EdgesLab : %s%s%s\n\n' "$G" "$CODE_APPAIRAGE" "$R"
+    fi
+    return
+  fi
   afficher_pour_edgeslab
   [ -n "$CLE_PC" ] || action_appairer
 }
@@ -583,6 +610,25 @@ Options
 EOF
 }
 
+# lien de l'accueil (LIEN_ACCUEIL) : https://hôte/c/<jeton>. Le jeton long fait office de clé d'entrée ;
+# le PC répond avec sa clé SSH publique, et l'appareil se présente avec un code court à comparer.
+lier_accueil() {
+  case "$LIEN_ACCUEIL" in
+    https://*/c/?*) ;;
+    *) echouer "LIEN_ACCUEIL invalide" "attendu : https://…/c/… (copiez-le depuis EdgesLab)" ;;
+  esac
+  PONT_URL="${LIEN_ACCUEIL%/c/*}"
+  PONT_JETON="${LIEN_ACCUEIL##*/}"
+  CLE_PC="$(curl -fsS --max-time 20 "$LIEN_ACCUEIL" 2>/dev/null || true)"
+  case "$CLE_PC" in
+    ssh-*) ;;
+    *) echouer "Le PC ne répond pas" "EdgesLab est-il lancé, avec « Ajouter un appareil » ouvert ? (lien périmé ?)" ;;
+  esac
+  CODE_APPAIRAGE="$({ tr -dc 'A-HJ-NP-Z2-9' </dev/urandom | head -c5; } 2>/dev/null || true)"
+  INTERACTIF=false
+  ACTION=installer
+}
+
 main() {
   while [ $# -gt 0 ]; do
     case "$1" in
@@ -594,6 +640,8 @@ main() {
       --redemarrer) ACTION=redemarrer ;;
       --desinstaller) ACTION=desinstaller ;;
       --cle-pc) [ $# -ge 2 ] || echouer "--cle-pc demande la clé du PC"; CLE_PC="$2"; shift ;;
+      --pont) [ $# -ge 2 ] || echouer "--pont demande l'adresse du PC"; PONT_URL="$2"; shift ;;
+      --jeton) [ $# -ge 2 ] || echouer "--jeton demande le jeton du PC"; PONT_JETON="$2"; shift ;;
       --oui|-y) OUI=true ;;
       --aide|--help|-h) aide; exit 0 ;;
       *) echouer "Option inconnue" "$1 (voir --aide)" ;;
@@ -602,6 +650,7 @@ main() {
   done
   command -v curl >/dev/null 2>&1 || echouer "curl est nécessaire" "sudo apt install curl"
   detecter
+  [ -n "$LIEN_ACCUEIL" ] && [ -z "$PONT_URL" ] && lier_accueil
   banniere
   [ -n "$CLE_PC" ] && [ -z "$ACTION" ] && ACTION=installer
 

@@ -18,6 +18,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -145,6 +146,7 @@ func main() {
 	}
 	log.Printf("EdgesLab agent %s (%s), en attente du PC sur %s", Version, c.ID, c.Socket())
 	a := NouvelAgent(c)
+	go a.Pont(context.Background())
 	if err := a.Servir(); err != nil {
 		log.Fatal(err)
 	}

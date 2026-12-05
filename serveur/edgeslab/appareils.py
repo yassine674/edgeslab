@@ -114,6 +114,8 @@ class Concentrateur:
         self.problemes = {}            # id -> {code, message, t} : pourquoi il n'est pas connecté
         self.activites = {}            # id appareil -> {type, libelle, tache, depuis}
         self._tunnels = {}             # connexion -> connexion de la passerelle qui la porte
+        self.pont = None               # accueil.Accueil : appareils qui appellent le PC (voir accueil.py)
+        self._reveil = {}              # id -> événement qui réveille la reconnexion d'un appareil
         self.agents = Path(agents) if agents else None   # agents à jour, un par système
         self.version = version
         self.mises_a_jour = set()      # (appareil, version) déjà tentées
@@ -207,8 +209,33 @@ class Concentrateur:
             raise S.ErreurSSH(f"la passerelle refuse le passage : {erreurs.strip()[:200]}", "passerelle")
         return await self.connexion_ssh(a["connexion"])
 
+    def reveiller(self, id_):
+        """Un appareil vient d'ouvrir une connexion vers le PC : on se reconnecte tout de suite."""
+        if e := self._reveil.get(id_):
+            e.set()
+
+    async def _dormir(self, id_, delai):
+        e = self._reveil.setdefault(id_, asyncio.Event())
+        e.clear()
+        try:
+            await asyncio.wait_for(e.wait(), delai)
+        except asyncio.TimeoutError:
+            pass
+
     async def connexion_ssh(self, cx, hote=None):
-        """Connexion SSH par la clé du PC (à travers l'appareil passerelle si besoin)."""
+        """Connexion SSH par la clé du PC (à travers l'appareil passerelle si besoin, ou par le pont d'un appareil
+        qui appelle le PC)."""
+        if cx.get("pont"):
+            if not self.pont:
+                raise S.ErreurSSH("l'accueil du PC n'est pas démarré", "injoignable")
+            adresse, port, serveur = await self.pont.ouvrir(cx["pont"])
+            try:
+                conn = await S.connecter(adresse, port, cx["utilisateur"], cx["cle_hote"], cle_client=self.cle)
+            except S.ErreurSSH:
+                serveur.close()
+                raise
+            self._tunnels[id(conn)] = serveur
+            return conn
         tunnel = await self.tunnel_vers(cx["via"], hote or cx["hote"], cx.get("port", 22)) if cx.get("via") else None
         try:
             conn = await S.connecter(hote or cx["hote"], cx.get("port", 22), cx["utilisateur"], cx["cle_hote"],
@@ -251,14 +278,14 @@ class Concentrateur:
                             attente, echecs = 2, 0
                             continue
                 self._probleme(id_, e.code, str(e))
-                await asyncio.sleep(60 if e.code in ("empreinte", "refuse") else attente)
+                await self._dormir(id_, 60 if e.code in ("empreinte", "refuse") else attente)
                 attente = min(attente * 2, 30)
                 continue
             debut = time.time()
             await self._servir(id_, conn)
             if time.time() - debut > 60:
                 attente, echecs = 2, 0
-            await asyncio.sleep(attente)
+            await self._dormir(id_, attente)
             attente = min(attente * 2, 30)
 
     async def _servir(self, id_, conn):

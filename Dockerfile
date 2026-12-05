@@ -40,6 +40,7 @@ COPY serveur/ ./serveur/
 RUN pip install --no-cache-dir ./serveur
 COPY --from=web /web/dist /opt/web
 COPY --from=agent /agent/dist /opt/agents
+COPY agent/install.sh /opt/agents/install.sh
 ENV EDGESLAB_DONNEES=/donnees EDGESLAB_WEB=/opt/web EDGESLAB_AGENTS=/opt/agents EDGESLAB_OUTILS_MEDIA=/opt/outils-media \
     EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_PORT=8484 \
     HOME=/tmp PYTHONDONTWRITEBYTECODE=1

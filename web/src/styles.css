@@ -2953,3 +2953,252 @@ textarea.champ {
   grid-auto-flow: column;
   grid-auto-columns: auto;
 }
+
+/* terminal de la fenêtre « Ajouter un appareil » : ce que le PC fait sur l'appareil, en direct */
+.terminal {
+  background: #0f1115;
+  color: #d7dae0;
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 10px 12px;
+  border-radius: 8px;
+  max-height: 190px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.terminal .t-ps, .terminal .t-ok { color: #7ec699; }
+.terminal .t-commande { color: #ffffff; }
+.terminal .t-barre { color: #e5c07b; }
+.terminal .t-erreur { color: #e06c75; }
+.t-curseur { display: inline-block; width: 7px; height: 13px; background: #d7dae0; vertical-align: -2px; animation: t-clignote 1s steps(2) infinite; }
+@keyframes t-clignote { 50% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .t-curseur { animation: none; } }
+
+/* ───────── Liste sous le radar (le radar lui-même : components/radar.css) ───────── */
+.rd-zone {
+  display: grid;
+  gap: 22px;
+}
+.rd2-bas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.rd2-statut {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.rd-pastille {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.rd2-plus {
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.rd2-mini {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--hairline-strong);
+  background: var(--raised);
+}
+.rd2-mini.connecte {
+  border-color: color-mix(in srgb, var(--ok) 55%, transparent);
+}
+.rd2-mini.detecte {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+}
+.rd2-mini.attente {
+  border-color: color-mix(in srgb, var(--warn) 70%, transparent);
+}
+.rd2-mini.hors {
+  border-style: dashed;
+  opacity: 0.7;
+}
+
+.rd-liste {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.rd-ligne {
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 96px 178px;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--card);
+  transition: background 0.15s, border-color 0.15s;
+  animation: rd-arrivee 0.35s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.rd-ligne.actif {
+  background: var(--card-hover);
+  border-color: var(--hairline-strong);
+}
+.rd-ligne.hors {
+  opacity: 0.7;
+}
+.rd-nom {
+  display: grid;
+  min-width: 0;
+}
+.rd-nom > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rd-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--ink-3);
+}
+.rd-tag::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.rd-tag.detecte::before {
+  background: var(--danger);
+}
+.rd-tag.attente::before {
+  background: var(--warn);
+}
+.rd-tag.connecte {
+  color: var(--ok);
+}
+.rd-tag.connecte::before {
+  background: var(--ok);
+}
+.rd-action {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+}
+.rd-code {
+  width: 92px;
+  letter-spacing: 0.25em;
+  text-align: center;
+}
+.rd-vide {
+  padding: 18px 14px;
+  border: 1px dashed var(--hairline-strong);
+  border-radius: var(--r-lg);
+  color: var(--ink-3);
+  font-size: 13px;
+}
+@media (max-width: 640px) {
+  .rd-legende {
+    display: none;
+  }
+  .rd-ligne {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+  .rd-tag {
+    display: none;
+  }
+  .rd-action {
+    grid-column: 1 / -1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rd-ligne {
+    animation: none;
+  }
+}
+
+/* ───────── Page « Ajouter un appareil » ───────── */
+.aj {
+  display: grid;
+  gap: 32px;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding-top: 8px;
+}
+.aj.focus {
+  max-width: 660px;
+}
+.aj-autres {
+  display: grid;
+  gap: 12px;
+  max-width: 640px;
+  padding-top: 28px;
+  border-top: 1px solid var(--hairline);
+}
+.aj-autres h2 {
+  font-size: 16px;
+  font-weight: 600;
+}
+.aj-adresse {
+  display: flex;
+  gap: 8px;
+}
+.aj-adresse .champ {
+  flex: 1;
+}
+.aj-panneau {
+  display: grid;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-lg);
+  background: var(--card);
+}
+.aj-tete {
+  display: grid;
+  gap: 12px;
+  padding: 20px 24px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+.aj-tete .btn {
+  justify-self: start;
+  margin-left: -8px;
+}
+.aj-tete h2 {
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.aj-corps {
+  display: grid;
+  gap: 14px;
+  padding: 22px 24px;
+  align-content: start;
+}
+.aj-corps label {
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-2);
+}
+.aj-pied {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--hairline);
+  background: var(--pied-dialogue);
+}
+.aj-pied > span {
+  margin-right: auto;
+}
+

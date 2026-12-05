@@ -1,0 +1,343 @@
+/* Radar : règles du composant « integrations-5 » (21st.dev), reportées telles quelles depuis son CSS
+   Tailwind compilé, limitées au conteneur .rd3. Variables de la référence reliées au thème d'EdgesLab. */
+.rd3 {
+  --spacing: 0.25rem;
+  --foreground: var(--ink);
+  --muted-foreground: var(--ink-3);
+  --muted: var(--raised-2);
+  --background: var(--ground);
+  --border: var(--hairline-strong);
+  --color-white: #fff;
+  --color-black: #000;
+  --color-lime-500: oklch(76.8% 0.233 130.85);
+  --color-blue-500: oklch(62.3% 0.214 259.815);
+  --blur-md: 12px;
+  --animate-spin: rd3-spin 1s linear infinite;
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-border-style: solid;
+  --tw-gradient-position: to bottom;
+  --tw-gradient-from: transparent;
+  --tw-gradient-to: transparent;
+  --tw-shadow-color: #0000001a;
+}
+.rd3,
+.rd3 *,
+.rd3 ::before,
+.rd3 ::after {
+  box-sizing: border-box;
+  border: 0 solid var(--border);
+}
+.rd3 button {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+@keyframes rd3-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+[data-theme="dark"] .rd3 {
+  --background: var(--ground);
+}
+
+.rd3 .absolute { position: absolute; }
+.rd3 .relative { position: relative; }
+.rd3 .inset-0 { inset: calc(var(--spacing) * 0); }
+.rd3 .inset-16 { inset: calc(var(--spacing) * 16); }
+.rd3 .z-10 { z-index: 10; }
+.rd3 .z-20 { z-index: 20; }
+.rd3 .z-30 { z-index: 30; }
+.rd3 .m-auto { margin: auto; }
+.rd3 .mx-auto { margin-inline: auto; }
+.rd3 .flex { display: flex; }
+.rd3 .aspect-square { aspect-ratio: 1 / 1; }
+.rd3 .size-12 { width: calc(var(--spacing) * 12); height: calc(var(--spacing) * 12); }
+.rd3 .size-16 { width: calc(var(--spacing) * 16); height: calc(var(--spacing) * 16); }
+.rd3 .size-fit { width: fit-content; height: fit-content; }
+.rd3 .max-w-\[22rem\] { max-width: 22rem; }
+@media (min-width: 40rem) {
+  .rd3 .sm\:max-w-sm { max-width: 24rem; }
+}
+.rd3 .scale-90 { scale: 90% 90%; }
+.rd3 .animate-spin { animation: var(--animate-spin); }
+.rd3 .items-center { align-items: center; }
+.rd3 .justify-center { justify-content: center; }
+.rd3 .rounded-full { border-radius: 3.40282e38px; }
+.rd3 .border { border-style: var(--tw-border-style); border-width: 1px; }
+.rd3 .border-t { border-top-style: var(--tw-border-style); border-top-width: 1px; }
+.rd3 .border-black\/20 { border-color: color-mix(in oklab, var(--color-black) 20%, transparent); }
+.rd3 .border-foreground\/5 { border-color: color-mix(in oklab, var(--foreground) 5%, transparent); }
+.rd3 .bg-muted { background-color: var(--muted); }
+.rd3 .bg-white { background-color: var(--color-white); }
+.rd3 .bg-linear-to-b {
+  --tw-gradient-position: to bottom in oklab;
+  background-image: linear-gradient(var(--tw-gradient-stops));
+}
+.rd3 .from-blue-500\/15 { --tw-gradient-from: color-mix(in oklab, var(--color-blue-500) 15%, transparent); --tw-gradient-stops: var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position, ), var(--tw-gradient-to) var(--tw-gradient-to-position, ); }
+.rd3 .from-lime-500\/15 { --tw-gradient-from: color-mix(in oklab, var(--color-lime-500) 15%, transparent); --tw-gradient-stops: var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position, ), var(--tw-gradient-to) var(--tw-gradient-to-position, ); }
+.rd3 .from-muted-foreground\/15 { --tw-gradient-from: color-mix(in oklab, var(--muted-foreground) 15%, transparent); --tw-gradient-stops: var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position, ), var(--tw-gradient-to) var(--tw-gradient-to-position, ); }
+.rd3 .to-transparent { --tw-gradient-to: transparent; --tw-gradient-stops: var(--tw-gradient-position), var(--tw-gradient-from) var(--tw-gradient-from-position, ), var(--tw-gradient-to) var(--tw-gradient-to-position, ); }
+.rd3 .to-25\% { --tw-gradient-to-position: 25%; }
+.rd3 .p-1 { padding: calc(var(--spacing) * 1); }
+.rd3 .opacity-0 { opacity: 0; }
+.rd3 .shadow-sm { box-shadow: 0 1px 3px 0 var(--tw-shadow-color, #0000001a), 0 1px 2px -1px var(--tw-shadow-color, #0000001a); }
+.rd3 .shadow-xl { box-shadow: 0 20px 25px -5px var(--tw-shadow-color, #0000001a), 0 8px 10px -6px var(--tw-shadow-color, #0000001a); }
+.rd3 .shadow-black\/5 { --tw-shadow-color: color-mix(in oklab, var(--color-black) 5%, transparent); }
+.rd3 .shadow-black-950\/10 { --tw-shadow-color: color-mix(in oklab, #000 10%, transparent); }
+.rd3 .duration-\[3\.5s\] { transition-duration: 3.5s; }
+/* le faisceau ne tourne que pendant un scan du réseau (et non plus au survol) */
+.rd3 .animate-spin { transition: opacity 0.6s ease; }
+.rd3.balaye .animate-spin { opacity: 1; }
+
+[data-theme="dark"] .rd3 .dark\:border-white\/25 { border-color: color-mix(in oklab, var(--color-white) 25%, transparent); }
+[data-theme="dark"] .rd3 .dark\:bg-background { background-color: var(--background); }
+[data-theme="dark"] .rd3 .dark\:bg-white\/5 { background-color: color-mix(in oklab, var(--color-white) 5%, transparent); }
+[data-theme="dark"] .rd3 .dark\:from-white\/5 { --tw-gradient-from: color-mix(in oklab, var(--color-white) 5%, transparent); }
+[data-theme="dark"] .rd3 .dark\:shadow-white\/15 { --tw-shadow-color: color-mix(in oklab, var(--color-white) 15%, transparent); }
+[data-theme="dark"] .rd3 .dark\:backdrop-blur-md { backdrop-filter: blur(var(--blur-md)); }
+
+/* translations : même mécanique que la référence */
+.rd3 .t-x { translate: var(--tw-translate-x) var(--tw-translate-y); }
+.rd3 .-translate-y-1\/2 { --tw-translate-y: -50%; translate: var(--tw-translate-x) var(--tw-translate-y); }
+
+/* tailles des glyphes dans les pastilles (*:size-5 et *:size-8) */
+.rd3 .glyphe-5 > * { width: calc(var(--spacing) * 5); height: calc(var(--spacing) * 5); }
+.rd3 .glyphe-8 > * { width: calc(var(--spacing) * 8); height: calc(var(--spacing) * 8); }
+
+/* ---- ajouts d'EdgesLab (hors référence) ---- */
+.rd3 .rd3-place { transform: translate(-50%, -50%); }
+.rd3 .rd3-point {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  transition: opacity 0.3s, box-shadow 0.3s;
+  animation: rd3-arrivee 0.45s cubic-bezier(0.23, 1, 0.32, 1);
+}
+@keyframes rd3-arrivee {
+  from {
+    opacity: 0;
+    scale: 0.9;
+  }
+}
+.rd3 .rd3-point.hors { opacity: 0.45; }
+.rd3 .rd3-point:hover,
+.rd3 .rd3-point.actif {
+  border-color: var(--ink-3);
+}
+.rd3 .rd3-point:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.rd3 .rd3-nom {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  z-index: 40;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--acrylique);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ink);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.15s, transform 0.15s;
+}
+.rd3 .rd3-point:hover .rd3-nom,
+.rd3 .rd3-point.actif .rd3-nom,
+.rd3 .rd3-point:focus-visible .rd3-nom {
+  opacity: 1;
+  transform: none;
+}
+.rd3 .rd3-type {
+  margin-left: 0.5rem;
+  color: var(--ink-3);
+}
+.rd3 .rd3-point svg {
+  display: block;
+  margin: auto;
+}
+.rd3 .rd3-point.hors svg {
+  filter: grayscale(1);
+}
+/* l'état se lit sur le cercle de la pastille, sans trop d'éclat : fin contour vert (connecté), fin
+   contour rouge qui respire doucement (détecté, en attente), pointillés éteints (hors ligne) */
+.rd3 .rd3-point.connecte {
+  border-color: color-mix(in srgb, var(--ok) 50%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 9%, transparent);
+}
+.rd3 .rd3-point.detecte {
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  animation: rd3-arrivee 0.45s cubic-bezier(0.23, 1, 0.32, 1), rd3-respire 3.2s ease-in-out 0.5s infinite;
+}
+@keyframes rd3-respire {
+  from, to { box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 5%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--danger) 13%, transparent); }
+}
+/* en attente (demande à rejoindre, code d'appairage) : cercle jaune qui clignote */
+.rd3 .rd3-point.attente {
+  border-color: color-mix(in srgb, var(--warn) 70%, transparent);
+  animation: rd3-arrivee 0.45s cubic-bezier(0.23, 1, 0.32, 1), rd3-clignote 1.5s ease-in-out 0.5s infinite;
+}
+@keyframes rd3-clignote {
+  from, to {
+    border-color: color-mix(in srgb, var(--warn) 80%, transparent);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--warn) 14%, transparent);
+  }
+  50% {
+    border-color: color-mix(in srgb, var(--warn) 20%, transparent);
+    box-shadow: 0 0 0 6px color-mix(in srgb, var(--warn) 3%, transparent);
+  }
+}
+.rd3 .rd3-point.hors { opacity: 0.45; }
+.rd3 .rd3-point:hover,
+.rd3 .rd3-point.actif {
+  border-color: var(--ink-3);
+}
+.rd3 .rd3-point:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.rd3 .rd3-nom {
+  position: absolute;
+  top: calc(100% + 0.4rem);
+  z-index: 40;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  border: 1px solid var(--hairline-strong);
+  background: var(--acrylique);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--ink);
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(-3px);
+  transition: opacity 0.15s, transform 0.15s;
+}
+.rd3 .rd3-point:hover .rd3-nom,
+.rd3 .rd3-point.actif .rd3-nom,
+.rd3 .rd3-point:focus-visible .rd3-nom {
+  opacity: 1;
+  transform: none;
+}
+.rd3 .rd3-type {
+  margin-left: 0.5rem;
+  color: var(--ink-3);
+}
+.rd3 .rd3-point svg {
+  display: block;
+  margin: auto;
+}
+.rd3 .rd3-point.hors svg {
+  filter: grayscale(1);
+}
+/* l'état se lit sur le cercle de la pastille, sans trop d'éclat : fin contour vert (connecté), fin
+   contour rouge qui respire doucement (détecté, en attente), pointillés éteints (hors ligne) */
+.rd3 .rd3-point.connecte {
+  border-color: color-mix(in srgb, var(--ok) 50%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 9%, transparent);
+}
+.rd3 .rd3-point.detecte,
+.rd3 .rd3-point.attente {
+  border-color: color-mix(in srgb, var(--danger) 50%, transparent);
+  animation: rd3-arrivee 0.45s cubic-bezier(0.23, 1, 0.32, 1), rd3-respire 3.2s ease-in-out 0.5s infinite;
+}
+@keyframes rd3-respire {
+  from, to { box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 5%, transparent); }
+  50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--danger) 13%, transparent); }
+}
+.rd3 .rd3-point.hors {
+  border-style: dashed;
+}
+
+/* le PC au centre est un bouton : un clic lance un scan */
+.rd3 .rd3-centre {
+  transition: transform 0.2s cubic-bezier(0.23, 1, 0.32, 1), box-shadow 0.3s;
+}
+.rd3 .rd3-centre:not(:disabled):hover {
+  transform: scale(1.04);
+}
+.rd3 .rd3-centre:not(:disabled):active {
+  transform: scale(0.97);
+}
+.rd3 .rd3-centre:disabled {
+  cursor: progress;
+}
+.rd3 .rd3-centre:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+/* fils : courbe douce en dégradé du PC vers l'appareil connecté, une comète la parcourt */
+.rd3 .rd3-fils {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 15;
+  pointer-events: none;
+  overflow: visible;
+}
+.rd3 .rd3-fil {
+  fill: none;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+}
+.rd3 .rd3-comete {
+  fill: none;
+  stroke: var(--ok);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-dasharray: 9 91;
+  stroke-dashoffset: 9;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ok) 70%, transparent));
+  animation: rd3-comete 2.8s cubic-bezier(0.45, 0, 0.35, 1) infinite;
+}
+@keyframes rd3-comete {
+  to { stroke-dashoffset: -100; }
+}
+.rd3 .rd3-fil-bout {
+  fill: var(--ok);
+  opacity: 0.9;
+}
+
+/* au repos, seule la moitié haute des cercles se voit ; la moitié basse se fond dans l'arrière-plan.
+   Seulement pendant le balayage du réseau (pas au survol), les cercles apparaissent en entier. */
+@property --rd-fin {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 62%;
+}
+.rd3 .rd3-disque {
+  --rd-fin: 62%;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(var(--rd-fin) - 30%), transparent var(--rd-fin));
+  mask-image: linear-gradient(to bottom, #000 calc(var(--rd-fin) - 30%), transparent var(--rd-fin));
+  transition: --rd-fin 0.7s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.rd3.balaye .rd3-disque {
+  --rd-fin: 160%;
+}
+.rd3 {
+  margin-top: 2.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rd3 .animate-spin,
+  .rd3 .rd3-point,
+  .rd3 .rd3-point {
+    animation: none;
+  }
+  .rd3 .rd3-comete {
+    animation: none;
+  }
+  .rd3 .rd3-disque {
+    transition: none;
+  }
+}

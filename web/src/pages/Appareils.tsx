@@ -81,6 +81,27 @@ export function Appareils() {
   const choisi = id ? appareils[id] : undefined;
   const ici = id ? `/appareils/${id}` : "/appareils";
 
+  if (ajouter)
+    return (
+      <>
+        <Barre
+          fil={
+            <>
+              <a href="/appareils" onClick={(e) => lien(e, "/appareils")}>
+                {t("Appareils")}
+              </a>
+              <ChevronRight size={22} strokeWidth={2} className="tres-faible" />
+            </>
+          }
+          titre={t("Ajouter un appareil")}
+        />
+        <div className="page">
+          <div className="contenu">
+            <Ajouter fermer={() => naviguer(ici)} />
+          </div>
+        </div>
+      </>
+    );
   return (
     <>
       {choisi ? (
@@ -107,7 +128,6 @@ export function Appareils() {
           )}
         </div>
       </div>
-      {ajouter && <Ajouter fermer={() => naviguer(ici)} />}
     </>
   );
 }

@@ -92,8 +92,87 @@ class Installations:
                 "empreinte": S.empreinte(cle_hote), "deja_ajoute": connu["nom"] if connu else None}
 
     # --- 2. connexion et détection --------------------------------------------------------------------
-    async def connecter(self, hote, adresse, port, utilisateur, cle_hote, mot_de_passe=None, via=None):
+    def _journal(self, suivi, ligne, genre="sortie", remplace=False):
+        """Ligne affichée en direct dans la fenêtre « Ajouter un appareil » et, si le bureau de l'appareil
+        l'accepte, dans un terminal ouvert sur son écran."""
+        if not suivi:
+            return
+        self.c.evenements.publier("journal", {"suivi": suivi, "ligne": ligne, "genre": genre, "remplace": remplace})
+
+    async def _lancer_terminal(self, conn, script_distant):
+        """Ouvre un terminal sur l'écran de l'appareil (bureau déjà ouvert) qui exécute « bash script_distant ».
+        Renvoie le nom du terminal, ou None si l'appareil n'a pas de bureau ou de terminal."""
+        script = ("export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 DISPLAY=:0; "
+                  "export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus; "
+                  "if command -v gnome-terminal >/dev/null 2>&1; then "
+                  f"nohup gnome-terminal -- bash {script_distant} >/dev/null 2>&1 & echo gnome-terminal; "
+                  "else for t in lxterminal xterm x-terminal-emulator; do command -v $t >/dev/null 2>&1 || continue; "
+                  f"nohup $t -e bash {script_distant} >/dev/null 2>&1 & echo $t; break; done; fi")
+        try:
+            code, sortie, _ = await commande(conn, script, delai=15)
+        except Exception:
+            return None
+        return sortie.strip() or None if code == 0 else None
+
+    async def _installer_dans_terminal(self, conn, adresse, port, utilisateur, cle_hote, j):
+        """Installe l'agent AVEC le script d'installation, dans un terminal visible sur l'écran de l'appareil :
+        le PC envoie le script et l'agent, le terminal les exécute (animation du script), puis le PC attend
+        que sa clé bridée fonctionne. Renvoie False si l'appareil n'a pas de terminal (on installe alors en silence)."""
+        installateur = self.agents / "install.sh"
+        code, sortie, _ = await commande(conn, "uname -sm; echo $HOME", delai=15)
+        champs = (sortie.split("\n") or [""])[0].split()
+        cible = BINAIRES.get(tuple(champs[:2])) if len(champs) >= 2 else None
+        binaire = self.agents / f"edgeslab-agent-{cible}" if cible else None
+        if not installateur.exists() or not binaire or not binaire.exists():
+            return False
+        commande_installer = (f"EDGESLAB_SANS_QUESTION=1 EDGESLAB_BINAIRE=/tmp/edgeslab-agent.bin bash /tmp/edgeslab-install.sh --installer --oui "
+                              f"--cle-pc {shlex.quote(self.cle_publique)}\n")
+        # « script » garde un vrai terminal (l'animation du script marche) et enregistre ce qu'il affiche
+        lance = ("#!/usr/bin/env bash\nrm -f /tmp/edgeslab-install.rc /tmp/edgeslab-install.log\n"
+                 "if command -v script >/dev/null 2>&1; then script -qefc 'bash /tmp/edgeslab-run.sh' /tmp/edgeslab-install.log; rc=$?\n"
+                 "else bash /tmp/edgeslab-run.sh; rc=$?; fi\n"
+                 "echo $rc > /tmp/edgeslab-install.rc\necho\n"
+                 "if [ $rc -eq 0 ]; then echo 'Terminé : cette fenêtre se ferme.'; sleep 4\n"
+                 "else read -r -p \"Échec de l'installation (code $rc). Entrée pour fermer. \" _; fi\n")
+        j("envoi du script d'installation et de l'agent dans /tmp", "commande")
+        async with conn.start_sftp_client() as sftp:
+            await sftp.put(str(binaire), "/tmp/edgeslab-agent.bin")
+            await sftp.put(str(installateur), "/tmp/edgeslab-install.sh")
+        await commande(conn, "cat > /tmp/edgeslab-run.sh", entree=commande_installer.encode(), delai=15)
+        await commande(conn, "cat > /tmp/edgeslab-lance.sh && chmod 755 /tmp/edgeslab-agent.bin", entree=lance.encode(), delai=15)
+        nom = await self._lancer_terminal(conn, "/tmp/edgeslab-lance.sh")
+        if not nom:
+            j("pas de terminal graphique sur l'appareil : installation sans fenêtre", "sortie")
+            return False
+        j(f"{nom} ouvert sur l'écran de l'appareil : l'installation s'y déroule", "ok")
+        j("attente de la fin de l'installation (5 minutes au plus) ; aucun mot de passe demandé", "commande")
+        fin = time.time() + 300
+        while time.time() < fin:
+            await asyncio.sleep(3)
+            _, rc, _ = await commande(conn, "cat /tmp/edgeslab-install.rc 2>/dev/null", delai=10)
+            if rc.strip() not in ("", "0"):
+                _, fin_log, _ = await commande(conn, "tail -n 6 /tmp/edgeslab-install.log 2>/dev/null | tr -d '\\033\\r'", delai=10)
+                raise ErreurAppareil(f"le script d'installation a échoué sur l'appareil (code {rc.strip()}) : {fin_log.strip()[-400:]}",
+                                     "installation")
+            try:
+                c2 = await S.connecter(adresse, port, utilisateur, cle_hote, cle_client=self.c.cle, mot_de_passe=None, tunnel=None)
+            except S.ErreurSSH:
+                continue
+            try:
+                code, sortie, _ = await commande(c2, "identite", delai=20)
+            finally:
+                c2.close()
+            if code == 0 and sortie.strip().startswith("{"):
+                j("agent installé et clé du PC autorisée", "ok")
+                return True
+        _, fin_log, _ = await commande(conn, "tail -n 6 /tmp/edgeslab-install.log 2>/dev/null | tr -d '\\033\\r'", delai=10)
+        raise ErreurAppareil("l'installation sur l'appareil n'a pas abouti en 5 minutes (regardez la fenêtre sur son écran) : "
+                             + fin_log.strip()[-400:], "installation")
+
+    async def connecter(self, hote, adresse, port, utilisateur, cle_hote, mot_de_passe=None, via=None, suivi=None):
         self._nettoyer()
+        j = lambda *a, **k: self._journal(suivi, *a, **k)  # noqa: E731
+        j(f"ssh {utilisateur}@{adresse}" + (f" -p {port}" if port != 22 else ""), "commande")
         tunnel = await self._tunnel(via, adresse, port)
         try:
             conn = await S.connecter(adresse, port, utilisateur, cle_hote, cle_client=self.c.cle,
@@ -104,7 +183,9 @@ class Installations:
             if e.code == "refuse" and not mot_de_passe:
                 raise ErreurAppareil("la clé du PC n'est pas autorisée sur cet appareil : entrez le mot de passe",
                                      "mot_de_passe") from e
+            j(str(e), "erreur")
             raise ErreurAppareil(str(e), e.code) from e
+        j("connexion établie, empreinte de l'appareil vérifiée", "ok")
         s = {"conn": conn, "tunnel": tunnel, "hote": hote, "adresse": adresse, "port": port, "utilisateur": utilisateur,
              "cle_hote": cle_hote, "via": via, "mot_de_passe": mot_de_passe or None,
              "version_ssh": conn.get_extra_info("server_version") or "", "expire": time.time() + DUREE_SESSION_S}
@@ -120,15 +201,22 @@ class Installations:
             else:
                 if not mot_de_passe:
                     raise ErreurAppareil("entrez le mot de passe de l'appareil", "mot_de_passe")
+                if suivi and not via and await self._installer_dans_terminal(conn, adresse, port, utilisateur, cle_hote, j):
+                    conn.close()   # installé avec le script : on repart avec la clé bridée, sans mot de passe
+                    return await self.connecter(hote, adresse, port, utilisateur, cle_hote, None, via, suivi)
                 s["mode"] = "mdp"
-                await self._copier_agent(s)
+                await self._copier_agent(s, j)
+                j("edgeslab-agent materiel", "commande")
                 code, sortie, erreurs = await commande(conn, f'"{AGENT_DISTANT}" materiel', delai=60)
                 if code != 0:
                     raise ErreurAppareil(f"l'agent ne démarre pas sur l'appareil : {erreurs.strip()[:300]}", "agent")
                 materiel = json.loads(sortie)
-        except Exception:
+        except Exception as e:
+            j(str(e), "erreur")
             conn.close()
             raise
+        j(f"matériel lu : {materiel.get('modele') or materiel.get('hote')}, {materiel.get('coeurs')} coeurs", "ok")
+        s["suivi"] = suivi
         s["materiel"] = materiel
         sid = secrets.token_urlsafe(12)
         self.sessions[sid] = s
@@ -136,8 +224,9 @@ class Installations:
         return {"session": sid, "materiel": materiel, "fiche": M.identifier(materiel), "moteurs": options,
                 "conseil": MO.conseil(materiel, options), "mode": s["mode"], "nom": materiel.get("hote") or hote}
 
-    async def _copier_agent(self, s):
+    async def _copier_agent(self, s, j=lambda *a, **k: None):
         conn = s["conn"]
+        j("uname -sm", "commande")
         code, sortie, _ = await commande(conn, 'uname -sm; echo "$HOME"', delai=15)
         lignes = sortie.split("\n")
         champs = lignes[0].split() if lignes else []
@@ -147,11 +236,24 @@ class Installations:
         binaire = self.agents / f"edgeslab-agent-{cible}"
         if not binaire.exists():
             raise ErreurAppareil(f"agent {cible} absent du PC (reconstruisez EdgesLab)", "agent")
+        j(lignes[0] if lignes else "?")
         s["home"] = lignes[1].strip() if len(lignes) > 1 else ""
         s["os"] = champs[0]
+        j('mkdir -p ~/.local/bin', "commande")
         await commande(conn, 'mkdir -p "$HOME/.local/bin"', delai=15)
+        taille = binaire.stat().st_size
+        j(f"envoi de l'agent EdgesLab ({binaire.name}, {taille / 1048576:.1f} Mo)", "commande")
+        dernier = [-1]
+
+        def progression(_src, _dst, fait, total):
+            pct = int(100 * fait / max(total, 1)) // 5 * 5
+            if pct != dernier[0]:
+                dernier[0] = pct
+                j("[" + "#" * (pct // 5) + "." * (20 - pct // 5) + f"] {pct} %", "barre", remplace=pct > 0)
+
         async with conn.start_sftp_client() as sftp:
-            await sftp.put(str(binaire), f"{s['home']}/.local/bin/edgeslab-agent.nouveau")
+            await sftp.put(str(binaire), f"{s['home']}/.local/bin/edgeslab-agent.nouveau", progress_handler=progression)
+        j("chmod +x puis essai : edgeslab-agent version", "commande")
         code, _, erreurs = await commande(
             conn, f'chmod 755 "{AGENT_DISTANT}.nouveau" && "{AGENT_DISTANT}.nouveau" version >/dev/null '
                   f'&& mv -f "{AGENT_DISTANT}.nouveau" "{AGENT_DISTANT}"', delai=30)
@@ -188,9 +290,13 @@ class Installations:
         try:
             if s["mode"] == "mdp":
                 await ctx.evenement({"type": "etape", "etape": "cle", "detail": "clé du PC limitée à EdgesLab"})
+                self._journal(s.get("suivi"), "autorisation de la clé du PC (bridée : ne lance que l'agent)", "commande")
                 await self._autoriser_cle(s)
+                self._journal(s.get("suivi"), "clé du PC autorisée", "ok")
                 await ctx.evenement({"type": "etape", "etape": "service"})
+                self._journal(s.get("suivi"), "installation du service au démarrage", "commande")
                 mode_service = await self._installer_service(s)
+                self._journal(s.get("suivi"), mode_service, "ok")
                 await ctx.evenement({"type": "etape", "etape": "service", "detail": mode_service})
             # à partir d'ici, plus de mot de passe : on vérifie que la clé bridée suffit
             s["mot_de_passe"] = None

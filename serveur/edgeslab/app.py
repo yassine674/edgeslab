@@ -8,9 +8,11 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
+import uvicorn
 
 from . import __version__
 from . import appairage as AP
+from .accueil import PORT_ACCUEIL, Accueil, application as accueil_application
 from . import assistant as AS
 from . import repartition as RP
 from . import estimation as E
@@ -59,8 +61,16 @@ async def cycle(app):
     etat.media = Media(etat.stockage, etat.concentrateur, etat.stock, etat.execution, etat.taches, DONNEES / "images",
                        MEDIA_OUTILS)
     etat.installations = Installations(etat.concentrateur, etat.stockage, etat.stock, AGENTS, etat.cle_publique)
+    etat.accueil = Accueil(DONNEES, AGENTS, etat.cle_publique, etat.evenements, etat.stockage, etat.concentrateur)
+    etat.concentrateur.pont = etat.accueil
+    serveur_accueil = uvicorn.Server(uvicorn.Config(accueil_application(etat.accueil, AGENTS), host="127.0.0.1",
+                                                    port=int(os.environ.get("EDGESLAB_PORT_ACCUEIL", PORT_ACCUEIL)),
+                                                    log_level="warning", ws_max_size=2 ** 20))
+    tache_accueil = asyncio.create_task(serveur_accueil.serve())
     etat.concentrateur.demarrer()   # le PC appelle chaque appareil déjà ajouté
     yield
+    serveur_accueil.should_exit = True
+    await tache_accueil
     await etat.concentrateur.arreter()
     await etat.catalogue.fermer()
     await etat.stock.fermer()
@@ -171,6 +181,35 @@ async def api_pc():
     return {"cle_publique": etat.cle_publique, "empreinte": S.empreinte(etat.cle_publique), "commande": commande}
 
 
+# --- accueil : les appareils appellent le PC (voir accueil.py) --------------------------------------
+@app.get("/api/accueil")
+async def api_accueil():
+    etat.accueil.nettoyer()
+    return etat.accueil.etat()
+
+
+@app.post("/api/accueil/url")
+async def api_accueil_url(corps: dict):
+    etat.accueil.regler_url(corps.get("url") or "")
+    return etat.accueil.etat()
+
+
+@app.post("/api/accueil/lien/regenerer")
+async def api_accueil_regenerer():
+    etat.accueil.regenerer()
+    return etat.accueil.etat()
+
+
+@app.post("/api/accueil/{id_}/accepter")
+async def api_accueil_accepter(id_: str):
+    return etat.accueil.accepter(id_)
+
+
+@app.post("/api/accueil/{id_}/refuser")
+async def api_accueil_refuser(id_: str):
+    return etat.accueil.refuser(id_)
+
+
 @app.post("/api/appareils/sonder")
 async def api_sonder(corps: dict):
     return await etat.installations.sonder(corps["hote"], int(corps.get("port") or 22), corps.get("via"))
@@ -180,7 +219,7 @@ async def api_sonder(corps: dict):
 async def api_connecter(corps: dict):
     return await etat.installations.connecter(
         corps["hote"], corps.get("adresse") or corps["hote"], int(corps.get("port") or 22), corps["utilisateur"],
-        corps["cle_hote"], corps.get("mot_de_passe"), corps.get("via"))
+        corps["cle_hote"], corps.get("mot_de_passe"), corps.get("via"), corps.get("suivi"))
 
 
 @app.post("/api/appareils/finaliser")

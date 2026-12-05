@@ -187,6 +187,14 @@ export async function demarrer() {
   ecouter();
 }
 
+const abonnesJournal = new Set<(l: { suivi: string; ligne: string; genre: string; remplace?: boolean }) => void>();
+export function suivreJournal(suivi: string, f: (l: { ligne: string; genre: string; remplace?: boolean }) => void) {
+  const g = (l: any) => l.suivi === suivi && f(l);
+  abonnesJournal.add(g);
+  return () => void abonnesJournal.delete(g);
+}
+
+let nbAttente = 0;
 let source: EventSource | null = null;
 function ecouter() {
   source?.close();
@@ -213,6 +221,12 @@ function ecouter() {
       const a = etat.appareils[appareil];
       if (a) etat = { ...etat, appareils: { ...etat.appareils, [appareil]: { ...a, mesure } } };
       notifier();
+    } else if (m.type === "attente") {
+      const liste = m.donnees as { nom: string }[];
+      if (liste.length > nbAttente) toast(`${liste[liste.length - 1].nom} demande à rejoindre EdgesLab : Appareils, Ajouter un appareil.`);
+      nbAttente = liste.length;
+    } else if (m.type === "journal") {
+      abonnesJournal.forEach((f) => f(m.donnees));
     } else if (m.type === "tache") {
       const t = m.donnees as Tache;
       maj({ taches: { ...etat.taches, [t.id]: t } });

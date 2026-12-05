@@ -34,6 +34,18 @@ Dernière mise à jour : 2026-12-01. **Version 1.4.1 : ajout d'un appareil par c
   ce qu'il a arrêté. Aucun autre processus n'est touché ; sudoers limité aux commandes exactes.
 - À essayer : Q4_K_M et Q8_0 sur la Jetson (non mesurés), vitesse du préremplissage (≈ 5 tokens/s).
 
+## Ajout d'un appareil par l'accueil du PC (2026-12-05, consigne du tuteur : pratique avant tout)
+- Une seule commande sur l'appareil, où qu'il soit : `curl -fsSL https://<pc>/i/<jeton> | bash`. Le PC sert le
+  script et l'agent. L'appareil **appelle** le PC (agent/pont.go), apparaît en attente (notification dans
+  EdgesLab), et l'utilisateur l'accepte. Plus de souci d'adresse IP ni de réseau local.
+- Le PC joint ensuite l'appareil par SSH à travers un WebSocket que l'appareil garde ouvert vers l'accueil
+  (serveur/edgeslab/accueil.py, port 127.0.0.1:8485 à publier avec Tailscale Funnel : `tailscale funnel --bg 8485`).
+  Seul l'accueil est publié, pas l'application.
+- Essayé de bout en bout sur la Jetson (serveur de test, tunnel inversé) : commande, inscription, acceptation,
+  appareil en ligne, commandes et mesures par le pont. Pas encore essayé par Funnel ni sur le Pi.
+- Prochaines étapes : voies de secours et panneau « Connexion » (direct, relais, iroh), téléchargement des
+  modèles directement sur l'appareil, vitesse du pont à mesurer.
+
 ## Version 1 : en cours
 
 - [x] Style plus sobre, moins collé à Windows 11 : barre latérale sans couleurs, bouton
@@ -161,6 +173,14 @@ Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
 - Comparer plusieurs moteurs (llama.cpp seulement).
 - Tailscale dans le produit en version 1.
 - Emojis, valeurs inventées (seulement mesuré, ou estimé marqué « ≈ »).
+
+## Ajouter un appareil : version avancée (en cours)
+
+- Fait : lien d'accueil long et secret (`/c/<jeton>`), `LIEN_ACCUEIL` dans agent/install.sh (une seule commande
+  curl depuis GitHub), code d'appairage affiché sur l'appareil et dans le radar, bouton « Générer un nouveau lien ».
+- À faire : accueil dans un processus séparé et sans pouvoir, ouvert seulement quand « Ajouter un appareil » est ouvert
+  ou qu'un appareil a perdu sa connexion ; modèle téléchargé directement par l'edge (SSH en secours) ;
+  panneau « Connexion » de dépannage avec routes de secours (LAN direct, relais, iroh) ; refonte du reste de la page.
 
 ## Remarques
 
