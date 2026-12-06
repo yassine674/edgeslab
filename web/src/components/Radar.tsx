@@ -2,8 +2,9 @@
 // (mêmes classes, mêmes arcs dégradés, même faisceau qui tourne, voir radar.css), avec les changements
 // demandés : cercle complet, centre sans logo, pastilles avec un motif d'appareil, fils de connexion.
 // Disque extérieur = Internet (boîte aux lettres), disque intérieur = réseau local.
-import { useMemo } from "react";
+import { useMemo, useSyncExternalStore } from "react";
 import "./radar.css";
+import * as SVG from "./glyphesSvg";
 
 export type Genre = "edge" | "pc" | "tel" | "serveur";
 export type EtatPoint = "detecte" | "attente" | "connecte" | "hors";
@@ -35,6 +36,7 @@ export function Degrades() {
         {g("gd-rack", [[0, "#505873"], [1, "#1a1e33"]], true)}
         {g("gd-fond-tel", [[0, "#2e3759"], [1, "#0f1225"]])}
         {g("gd-fond-pc", [[0, "#37446e"], [1, "#12162c"]])}
+        <g dangerouslySetInnerHTML={{ __html: SVG.DEFS }} />
         <linearGradient id="gd-reflet" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#fff" stopOpacity="0.28" />
           <stop offset="0.5" stopColor="#fff" stopOpacity="0" />
@@ -46,72 +48,22 @@ export function Degrades() {
 
 // Les quatre appareils sont de petites illustrations détaillées (viewBox 32 x 32) : carte edge vue de dessus,
 // téléphone, portable, baie de serveur. Couleurs propres à chaque type, filets clairs sur les bords.
-const FILET = { stroke: "#fff", strokeOpacity: 0.28, strokeWidth: 0.5 };
+
+// Les icônes alternent avec le thème pour contraster avec le fond : claires en thème sombre, sombres en thème clair.
+function themeActuel() {
+  return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+}
+function abonner(rappel: () => void) {
+  const o = new MutationObserver(rappel);
+  o.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  return () => o.disconnect();
+}
 
 export function Glyphe({ genre, taille = 32 }: { genre: Genre; taille?: number }) {
+  const variante = useSyncExternalStore(abonner, themeActuel) === "light" ? "sombre" : "clair";
   return (
     <svg width={taille} height={taille} viewBox="0 0 32 32" aria-hidden="true">
-      {genre === "edge" && (
-        <>
-          {[0, 1, 2, 3, 4].map((i) => (
-            <g key={i} stroke="#aab1cc" strokeOpacity={0.75} strokeWidth={1} strokeLinecap="round">
-              <path d={`M${10.4 + i * 2.8} 2.6V6M${10.4 + i * 2.8} 26V29.4`} />
-              <path d={`M2.6 ${10.4 + i * 2.8}H6M26 ${10.4 + i * 2.8}H29.4`} />
-            </g>
-          ))}
-          <rect x={6} y={6} width={20} height={20} rx={4.4} fill="url(#gd-plaque)" />
-          <rect x={6} y={6} width={20} height={20} rx={4.4} fill="url(#gd-reflet)" />
-          <rect x={6} y={6} width={20} height={20} rx={4.4} fill="none" {...FILET} />
-          <rect x={10.2} y={10.2} width={11.6} height={11.6} rx={2.4} fill="#0b0e1a" fillOpacity={0.55} stroke="#fff" strokeOpacity={0.22} strokeWidth={0.4} />
-          <rect x={12.6} y={12.6} width={6.8} height={6.8} rx={1.5} style={{ fill: "var(--accent)" }} fillOpacity={0.9} />
-          <rect x={12.6} y={12.6} width={6.8} height={6.8} rx={1.5} fill="url(#gd-reflet)" />
-          <circle cx={8.6} cy={8.6} r={0.5} fill="#fff" fillOpacity={0.5} />
-        </>
-      )}
-      {genre === "tel" && (
-        <>
-          <rect x={7.6} y={9} width={0.7} height={3} rx={0.35} fill="#6a7090" />
-          <rect x={23.7} y={11} width={0.7} height={5} rx={0.35} fill="#6a7090" />
-          <rect x={8} y={2} width={16} height={28} rx={4.6} fill="url(#gd-argent)" />
-          <rect x={8.9} y={2.9} width={14.2} height={26.2} rx={3.8} fill="#0b0e1a" />
-          <rect x={9.5} y={3.5} width={13} height={25} rx={3.3} fill="url(#gd-fond-tel)" />
-          <path d="M9.5 8 L22.5 3.5 V12 L9.5 22 Z" fill="#fff" fillOpacity={0.07} />
-          <rect x={13.6} y={5} width={4.8} height={1.4} rx={0.7} fill="#05070f" />
-          <rect x={13.2} y={26.4} width={5.6} height={0.8} rx={0.4} fill="#fff" fillOpacity={0.75} />
-        </>
-      )}
-      {genre === "pc" && (
-        <>
-          <rect x={5} y={4.6} width={22} height={15.2} rx={2.2} fill="url(#gd-metal)" />
-          <rect x={5} y={4.6} width={22} height={15.2} rx={2.2} fill="none" {...FILET} />
-          <rect x={6.3} y={5.9} width={19.4} height={12.6} rx={1.1} fill="url(#gd-fond-pc)" />
-          <rect x={8.2} y={7.7} width={10.2} height={7} rx={1} fill="#fff" fillOpacity={0.88} />
-          {[9.6, 11.1, 12.6].map((x) => (
-            <circle key={x} cx={x} cy={9.1} r={0.42} fill="#171b2d" fillOpacity={0.4} />
-          ))}
-          <rect x={9.6} y={11} width={5.4} height={0.8} rx={0.4} fill="#171b2d" fillOpacity={0.5} />
-          <rect x={9.6} y={12.7} width={7.2} height={0.8} rx={0.4} fill="#171b2d" fillOpacity={0.25} />
-          <rect x={11.4} y={16.6} width={9.2} height={1} rx={0.5} style={{ fill: "var(--accent)" }} fillOpacity={0.8} />
-          <path d="M2.6 21 H29.4 L28.1 24.2 a1.3 1.3 0 0 1-1.2 0.8 H5.1 a1.3 1.3 0 0 1-1.2-0.8 Z" fill="url(#gd-argent)" />
-          <rect x={13} y={21} width={6} height={1} rx={0.5} fill="#6b7498" fillOpacity={0.6} />
-        </>
-      )}
-      {genre === "serveur" && (
-        <>
-          {[3.6, 12.7, 21.8].map((y) => (
-            <g key={y}>
-              <rect x={3.5} y={y} width={25} height={6.6} rx={1.7} fill="url(#gd-rack)" />
-              <rect x={3.5} y={y} width={25} height={6.6} rx={1.7} fill="none" {...FILET} />
-              {[0, 1, 2, 3].map((i) => (
-                <rect key={i} x={5.4 + i * 3.3} y={y + 1.5} width={2.7} height={3.6} rx={0.6} fill="#0b0e1a" fillOpacity={0.65} stroke="#fff" strokeOpacity={0.14} strokeWidth={0.3} />
-              ))}
-              <path d={`M19.6 ${y + 2.2}h3M19.6 ${y + 3.3}h3M19.6 ${y + 4.4}h3`} stroke="#fff" strokeOpacity={0.22} strokeWidth={0.5} strokeLinecap="round" />
-              <circle cx={25} cy={y + 3.3} r={0.75} style={{ fill: "var(--accent)" }} />
-              <circle cx={26.9} cy={y + 3.3} r={0.75} fill="#fff" fillOpacity={0.45} />
-            </g>
-          ))}
-        </>
-      )}
+      <g dangerouslySetInnerHTML={{ __html: SVG.GLYPHES[variante][genre === "tel" ? "TEL" : genre === "pc" ? "PC" : genre === "serveur" ? "SERVEUR" : "EDGE"] }} />
     </svg>
   );
 }

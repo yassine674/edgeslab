@@ -187,6 +187,18 @@ PC (EdgesLab)  ──SSH, port 22──▶  appareil : sshd ──▶ agent ─�
 Il faut que SSH soit actif sur l'appareil (c'est le cas par défaut sur une Jetson ; sur une
 Raspberry Pi, il s'active à l'installation du système ou avec `sudo systemctl enable --now ssh`).
 
+**Depuis n'importe où, avec une seule commande** (l'appareil a besoin d'Internet, le PC publie son accueil) :
+
+1. Sur le PC, une fois : `sudo tailscale funnel --bg 8485`, puis, dans **Ajouter un appareil > Commande**,
+   collez l'adresse https. Copiez la ligne `LIEN_ACCUEIL="…"` dans `agent/install.sh` et publiez le script.
+2. Laissez la page **Ajouter un appareil** ouverte (sinon la porte d'inscription est fermée), puis sur l'appareil :
+   `curl -fsSL https://raw.githubusercontent.com/yassine674/edgeslab/master/agent/install.sh | bash`
+3. L'appareil apparaît sur le radar, en attente, avec le même code que dans son terminal : **Accepter**.
+
+Le lien est long et secret ; s'il fuit, **Générer un nouveau lien**. Les modèles sont téléchargés par
+l'appareil lui-même depuis Hugging Face s'il a Internet, sinon le PC les envoie par SSH. Appareil hors ligne :
+**Diagnostiquer la connexion** sur sa page.
+
 **Avec un code d'appairage** (le plus simple, l'appareil a besoin d'Internet) :
 
 1. Sur l'appareil : `curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh | bash -s -- --installer`

@@ -3,12 +3,13 @@
 //   2. Est-ce bien lui ?  empreinte SSH à vérifier, utilisateur et mot de passe (une seule fois)
 //   3. Matériel détecté   et choix du moteur d'inférence (recommandé d'office, modifiable)
 //   4. Installation       clé du PC, service, moteur envoyé puis ESSAYÉ sur l'appareil
-import { ArrowLeft, Check, ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, suivreJournal, suivreTache, useEtat } from "../api";
 import { Copier, Fait } from "../components/commun";
 import { useLangue } from "../i18n";
 import { naviguer, octets } from "../outils";
+import { Degrades, Glyphe, genreDe } from "../components/Radar";
 import { RadarAjout } from "./RadarAjout";
 
 const fr = (f: string, e: string) => (document.documentElement.lang === "en" ? e : f);
@@ -38,6 +39,8 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
   useLangue();
   const appareils = useEtat((e) => e.appareils);
   const [etape, setEtape] = useState(1);
+  const [voie, setVoie] = useState<"ssh" | "code">("ssh");
+  const [cible, setCible] = useState("");
   const [erreur, setErreur] = useState<string | null>(null);
   const [occupe, setOccupe] = useState(false);
   const [onglet, setOnglet] = useState<"adresse" | "commande" | "appareil">("adresse");
@@ -76,7 +79,6 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
   const [progression, setProgression] = useState<number | null>(null);
 
   const passerelles = Object.values(appareils).filter((a) => a.en_ligne);
-  const titres = [fr("Où est-il ?", "Where is it?"), fr("Est-ce bien lui ?", "Is it the right one?"), fr("Matériel et moteur", "Hardware and engine"), fr("Installation", "Installation")];
 
   const [suiviId] = useState(() => Math.random().toString(36).slice(2) + Date.now().toString(36));
   const [journal, setJournal] = useState<{ ligne: string; genre: string }[]>([]);
@@ -102,12 +104,19 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
     }
   }
 
-  const sonder = (adresse?: string) =>
-    agir(async () => {
-      const s = await api<Sonde>("/api/appareils/sonder", { corps: { hote: (adresse ?? hote).trim(), port, via: via || null } });
-      setSonde(s);
-      setEtape(2);
+  const sonder = (adresse?: string) => {
+    const hoteCible = (adresse ?? hote).trim();
+    setHote(hoteCible);
+    setCible(hoteCible);
+    setVoie("ssh");
+    setSonde(null);
+    setDetection(null);
+    setErreur(null);
+    setEtape(2);
+    return agir(async () => {
+      setSonde(await api<Sonde>("/api/appareils/sonder", { corps: { hote: hoteCible, port, via: via || null } }));
     });
+  };
 
   const connecter = () =>
     agir(async () => {
@@ -121,14 +130,21 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
       setEtape(3);
     });
 
-  const appairer = (adresse: string, code: string) =>
-    agir(async () => {
+  const appairer = (adresse: string, code: string) => {
+    setCible(adresse);
+    setVoie("code");
+    setSonde(null);
+    setDetection(null);
+    setErreur(null);
+    setEtape(2);
+    return agir(async () => {
       const d = await api<Detection>("/api/appairage", { corps: { adresse, code } });
       setDetection(d);
       setNom(d.nom);
       setVariante(d.moteurs.find((o) => o.recommande)?.variante ?? null);
       setEtape(3);
     });
+  };
 
   const installer = () =>
     agir(async () => {
@@ -153,13 +169,6 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
   }
 
   const optionChoisie = detection?.moteurs.find((o) => o.variante === variante);
-
-  const retourRadar = () => {
-    setErreur(null);
-    if (etape === 3 && detection) api(`/api/appareils/sessions/${detection.session}`, { methode: "DELETE" }).catch(() => {});
-    setDetection(null);
-    setEtape(1);
-  };
 
   const manuel = (
     <section className="aj-autres" aria-labelledby="aj-manuel">
@@ -205,49 +214,92 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
     </section>
   );
 
-  const titreEtape = titres[etape - 1];
 
-  if (etape === 1) {
-    return (
-      <div className="aj">
-        <RadarAjout occupe={occupe} ajouter={(a) => { setHote(a); sonder(a); }} appairer={appairer} accueil={accueil} repondre={repondre} />
-        {erreur && <div className="erreur-bloc">{erreur}</div>}
-        {manuel}
-      </div>
-    );
-  }
+  const echecInitial = !!erreur && etape === 2 && !sonde && !detection;
+  const dernierJournal = journal.length ? journal[journal.length - 1].ligne : "";
+  const genreCible = genreDe(`${detection?.fiche?.nom_carte ?? ""} ${detection?.materiel?.modele ?? ""} ${cible}`);
 
-  return (
-    <div className="aj focus">
-      <section className="aj-panneau" aria-labelledby="titre-ajout">
-        <header className="aj-tete">
-          {!(etape === 4 && !fin?.erreur) && (
-            <button className="btn fantome petit" disabled={occupe} onClick={retourRadar}>
-              <ArrowLeft size={14} /> {fr("Radar", "Radar")}
-            </button>
-          )}
-          <h2 id="titre-ajout">{titreEtape}</h2>
+  // état du fil entre le PC et l'appareil, et phrase courte sous le fil
+  const installe = etape === 4 && !!fin && !fin.erreur;
+  const filEtat: "attente" | "cours" | "ok" | "erreur" =
+    echecInitial || fin?.erreur ? "erreur" : detection ? "ok" : voie === "ssh" && sonde && !occupe ? "attente" : "cours";
+  const phrase = echecInitial
+    ? fr("Appareil injoignable", "Device unreachable")
+    : etape === 4
+      ? fin ? (fin.erreur ? fr("Installation interrompue", "Installation stopped") : fr("Appareil ajouté", "Device added")) : fr("Installation…", "Installing…")
+      : detection
+        ? fr("Connexion établie", "Connection established")
+        : voie === "code"
+          ? dernierJournal || fr("Vérification du code…", "Verifying the code…")
+          : !sonde
+            ? fr("Recherche de l'appareil…", "Looking for the device…")
+            : occupe
+              ? dernierJournal || fr("Connexion SSH…", "SSH connection…")
+              : fr("Empreinte vérifiée", "Fingerprint verified");
+  const etapes = [fr("Appareil", "Device"), fr("Empreinte", "Fingerprint"), fr("Connexion", "Connection"), fr("Moteur", "Engine"), fr("Installation", "Install")];
+  const actif = etape === 4 ? (installe ? 5 : 4) : detection ? 3 : voie === "code" ? 1 : sonde ? 2 : 0;
+
+  const quitterFenetre = () => {
+    if (etape === 3 && detection) api(`/api/appareils/sessions/${detection.session}`, { methode: "DELETE" }).catch(() => {});
+    setErreur(null);
+    setDetection(null);
+    setSonde(null);
+    setEtape(1);
+  };
+  useEffect(() => {
+    if (etape < 2) return;
+    const touche = (e: KeyboardEvent) => e.key === "Escape" && !(occupe && etape === 3) && quitterFenetre();
+    window.addEventListener("keydown", touche);
+    return () => window.removeEventListener("keydown", touche);
+  });
+
+  const fenetre = etape >= 2 && (
+    <div className="cx-voile" onMouseDown={(e) => e.target === e.currentTarget && quitterFenetre()}>
+      <Degrades />
+      <div className="cx" role="dialog" aria-modal="true" aria-labelledby="cx-titre">
+        <button className="cx-fermer" aria-label={fr("Fermer", "Close")} onClick={quitterFenetre}>
+          <X size={16} />
+        </button>
+        <header className="cx-tete">
+          <h2 id="cx-titre">{fr("Connexion", "Connection")}</h2>
+          <span className="cx-adresse">{detection ? `${nom || detection.nom} · ${cible}` : cible}</span>
         </header>
 
-        <div className="aj-corps">
-          {etape === 2 && sonde ? (
+        <div className={`cx-liaison ${filEtat}`}>
+          <span className="cx-noeud"><Glyphe genre="pc" taille={36} /></span>
+          <svg className="cx-fil" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">
+            <line className="cx-fil-base" x1="0" y1="4" x2="100" y2="4" vectorEffect="non-scaling-stroke" />
+            <line className="cx-fil-comete" x1="0" y1="4" x2="100" y2="4" pathLength={100} vectorEffect="non-scaling-stroke" />
+          </svg>
+          <span className="cx-noeud cx-appareil">{detection ? <Glyphe genre={genreCible} taille={36} /> : <span className="cx-inconnu" />}</span>
+        </div>
+        <p className="cx-phrase" role="status" aria-live="polite">{phrase}</p>
+        {sonde && !detection && etape === 2 && <p className="cx-empreinte mono">{sonde.empreinte}</p>}
+
+        <div className="cx-segments" aria-hidden="true">
+          {etapes.map((n, i) => (
+            <span key={n} className={i < actif ? "cx-fait" : i === actif ? "cx-actif" : ""}>
+              <i />
+              {n}
+            </span>
+          ))}
+        </div>
+
+        <div className="cx-corps">
+          {echecInitial && (
             <>
-              <div className="cadre" style={{ padding: "14px 16px", display: "grid", gap: 4 }}>
-                <span className="tres-faible petit">
-                  {fr("Empreinte SSH de", "SSH fingerprint of")} {sonde.hote}
-                </span>
-                <span className="mono" style={{ fontSize: 14.5, overflowWrap: "anywhere" }}>{sonde.empreinte}</span>
+              <div className="erreur-bloc">{erreur}</div>
+              <div className="cx-actions">
+                <button className="btn" onClick={quitterFenetre}>{fr("Fermer", "Close")}</button>
+                {voie === "ssh" && <button className="btn principal" disabled={occupe} onClick={() => sonder(cible)}>{fr("Réessayer", "Retry")}</button>}
               </div>
-              <details className="petit faible">
-                <summary style={{ cursor: "pointer" }}>{fr("Comparer avec l'appareil", "Compare with the device")}</summary>
-                <div className="code-bloc" style={{ marginTop: 6 }}>ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub</div>
-              </details>
-              {sonde.deja_ajoute && (
-                <div className="info-bloc">
-                  {fr(`Cet appareil est déjà ajouté (« ${sonde.deja_ajoute} ») : continuer le met à jour.`, `This device is already added ("${sonde.deja_ajoute}"): continuing updates it.`)}
-                </div>
-              )}
-              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1fr)", gap: 12 }}>
+            </>
+          )}
+
+          {etape === 2 && voie === "ssh" && sonde && !detection && !occupe && (
+            <>
+              {sonde.deja_ajoute && <div className="info-bloc">{fr(`Déjà ajouté (« ${sonde.deja_ajoute} ») : cela le met à jour.`, `Already added ("${sonde.deja_ajoute}"): this updates it.`)}</div>}
+              <div className="cx-champs">
                 <label>
                   {fr("Utilisateur", "User")}
                   <input className="champ" autoComplete="off" placeholder="jetson · pi" value={utilisateur} onChange={(e) => setUtilisateur(e.target.value)} autoFocus />
@@ -257,65 +309,100 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
                   <input className="champ" type="password" autoComplete="off" value={motDePasse} onChange={(e) => setMotDePasse(e.target.value)} onKeyDown={(e) => e.key === "Enter" && utilisateur.trim() && connecter()} />
                 </label>
               </div>
-              <p className="tres-faible petit">
-                {fr("Mot de passe utilisé une fois, jamais enregistré. Vide si l'agent est déjà installé.", "Password used once, never stored. Empty if the agent is already installed.")}
-              </p>
+              {erreur && <div className="erreur-bloc">{erreur}</div>}
+              <div className="cx-actions">
+                <span className="cx-note">{fr("Mot de passe utilisé une fois, jamais gardé.", "Password used once, never kept.")}</span>
+                <button className="btn principal" disabled={!utilisateur.trim()} onClick={connecter}>{fr("Se connecter", "Connect")}</button>
+              </div>
             </>
-          ) : etape === 3 && detection ? (
+          )}
+
+          {etape === 3 && detection && (
             <>
-              <DetectionMateriel m={detection.materiel} fiche={detection.fiche} />
-              <ChoixMoteur options={detection.moteurs} conseil={detection.conseil} choisi={variante} choisir={setVariante} />
-              <label>
-                {fr("Nom dans EdgesLab", "Name in EdgesLab")}
+              <PuceDetection m={detection.materiel} fiche={detection.fiche} />
+              <ChoixMoteur options={detection.moteurs} conseil={detection.conseil} choisi={variante} choisir={setVariante} titre={false} />
+              <label className="cx-nom">
+                {fr("Nom", "Name")}
                 <input className="champ" value={nom} onChange={(e) => setNom(e.target.value)} />
               </label>
+              {erreur && <div className="erreur-bloc">{erreur}</div>}
+              <div className="cx-actions">
+                <span />
+                <button className="btn principal" disabled={occupe || (!!variante && !optionChoisie?.possible)} onClick={installer}>
+                  {variante ? fr("Installer", "Install") : fr("Ajouter sans moteur", "Add without an engine")}
+                </button>
+              </div>
             </>
-          ) : (
-            <SuiviInstallation suivi={suivi} fin={fin} progression={progression} sansMoteur={!variante} />
           )}
-          {journal.length > 0 && etape >= 2 && (
-            <div className="terminal" role="log" aria-label={fr("Journal de l'installation", "Installation log")}>
-              {journal.map((l, i) => (
-                <div key={i} className={`t-${l.genre}`}>
-                  {l.genre === "commande" && <span className="t-ps">$ </span>}
-                  {l.genre === "ok" && <span className="t-ps">✓ </span>}
-                  {l.ligne}
-                </div>
-              ))}
-              {occupe && <span className="t-curseur" />}
-              <div ref={finJournal} />
-            </div>
-          )}
-          {erreur && <div className="erreur-bloc">{erreur}</div>}
-        </div>
 
-        {(
-          <footer className="aj-pied">
-            {etape === 2 ? (
-              <button className="btn principal" disabled={!utilisateur.trim() || occupe} onClick={connecter}>
-                {occupe && <LoaderCircle size={15} className="tourne" />} {occupe ? fr("Connexion et détection…", "Connecting and detecting…") : fr("Accepter et se connecter", "Accept and connect")}
-              </button>
-            ) : etape === 3 ? (
-              <button className="btn principal" disabled={occupe || (!!variante && !optionChoisie?.possible)} onClick={installer}>
-                {variante ? fr("Installer", "Install") : fr("Ajouter sans moteur", "Add without an engine")}
-              </button>
-            ) : !fin ? (
-              <>
-                <span className="petit tres-faible">{fr("L'installation continue même si vous quittez cette page.", "Installation continues even if you leave this page.")}</span>
-                <button className="btn" onClick={fermer}>{fr("Masquer", "Hide")}</button>
-              </>
-            ) : fin.appareil ? (
-              <button className="btn principal" onClick={() => naviguer(`/appareils/${fin.appareil}`)}>{fr("Voir l'appareil", "Open the device")}</button>
-            ) : (
-              <>
-                <button className="btn" onClick={fermer}>{fr("Fermer", "Close")}</button>
-                <button className="btn principal" onClick={recommencer}>{fr("Recommencer", "Start over")}</button>
-              </>
-            )}
-          </footer>
-        )}
-      </section>
+          {etape === 4 && (
+            <>
+              <SuiviInstallation suivi={suivi} fin={fin} progression={progression} sansMoteur={!variante} />
+              {fin?.erreur && journal.length > 0 && (
+                <details className="petit faible">
+                  <summary style={{ cursor: "pointer" }}>{fr("Détails techniques", "Technical details")}</summary>
+                  <div className="terminal" role="log" style={{ marginTop: 6 }}>
+                    {journal.map((l, i) => (
+                      <div key={i} className={`t-${l.genre}`}>{l.ligne}</div>
+                    ))}
+                  </div>
+                </details>
+              )}
+              <div className="cx-actions">
+                {!fin ? (
+                  <>
+                    <span className="cx-note">{fr("Continue même si vous fermez.", "Keeps going if you close.")}</span>
+                    <button className="btn" onClick={fermer}>{fr("Masquer", "Hide")}</button>
+                  </>
+                ) : fin.appareil ? (
+                  <>
+                    <span />
+                    <button className="btn principal" onClick={() => naviguer(`/appareils/${fin.appareil}`)}>{fr("Ouvrir l'appareil", "Open the device")}</button>
+                  </>
+                ) : (
+                  <>
+                    <button className="btn" onClick={fermer}>{fr("Fermer", "Close")}</button>
+                    <button className="btn principal" onClick={recommencer}>{fr("Recommencer", "Start over")}</button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
     </div>
+  );
+
+  return (
+    <div className="aj">
+      <RadarAjout occupe={occupe} ajouter={(a) => { setHote(a); sonder(a); }} appairer={appairer} accueil={accueil} repondre={repondre} />
+      {erreur && etape === 1 && <div className="erreur-bloc">{erreur}</div>}
+      {manuel}
+      {fenetre}
+    </div>
+  );
+}
+
+// fiche de l'appareil détecté : quelques puces, sans décor
+function PuceDetection({ m, fiche }: { m: any; fiche: any }) {
+  const gpu = m.gpu ?? {};
+  const puces: [string, string][] = [
+    [fr("Carte", "Board"), fiche?.nom_carte ?? m.modele ?? "–"],
+    [fr("Processeur", "Processor"), `${m.processeur || "–"} · ${m.coeurs ?? "?"} ${fr("cœurs", "cores")}`],
+    ["RAM", `${octets(m.ram_totale)}${m.swap_total > 0 ? ` + swap ${octets(m.swap_total)}` : ""}`],
+    ["GPU", `${gpu.nom || fr("aucun", "none")}${gpu.cuda ? ` · CUDA ${gpu.cuda}` : ""}`],
+    [fr("Système", "System"), `${m.systeme ?? "–"}${m.jetson?.l4t ? ` · L4T ${m.jetson.l4t}` : ""}`],
+    [fr("Disque libre", "Free disk"), octets(m.disque?.libre)],
+  ];
+  return (
+    <dl className="cx-puces">
+      {puces.map(([k, v]) => (
+        <div key={k}>
+          <dt>{k}</dt>
+          <dd>{v}</dd>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -375,10 +462,10 @@ export function DetectionMateriel({ m, fiche }: { m: any; fiche: any }) {
   );
 }
 
-export function ChoixMoteur({ options, conseil, choisi, choisir }: { options: OptionMoteur[]; conseil: string | null; choisi: string | null; choisir: (v: string) => void }) {
+export function ChoixMoteur({ options, conseil, choisi, choisir, titre = true }: { options: OptionMoteur[]; conseil: string | null; choisi: string | null; choisir: (v: string) => void; titre?: boolean }) {
   return (
     <div style={{ display: "grid", gap: 8 }}>
-      <div className="tres-faible petit">{fr("Moteur d'inférence", "Inference engine")}</div>
+      {titre && <div className="tres-faible petit">{fr("Moteur d'inférence", "Inference engine")}</div>}
       {options.map((o) => (
         <label key={o.variante} className={`option-moteur${choisi === o.variante ? " choisie" : ""}${o.possible ? "" : " impossible"}`}>
           <input type="radio" name="moteur" disabled={!o.possible} checked={choisi === o.variante} onChange={() => choisir(o.variante)} />
