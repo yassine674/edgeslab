@@ -54,9 +54,15 @@ class Stock:
         self.moteurs_dir.mkdir(parents=True, exist_ok=True)
         self.stockage = stockage
         self.outils = Path(outils_llama) if outils_llama else None
+        self.jeton_hf = None     # saisi dans « Comptes et clés » : ajouté seulement aux requêtes vers huggingface.co
         self._http = httpx.AsyncClient(timeout=httpx.Timeout(30, read=120), follow_redirects=True,
-                                       headers={"User-Agent": "edgeslab/0.1"})
+                                       headers={"User-Agent": "edgeslab/0.1"},
+                                       event_hooks={"request": [self._ajouter_jeton]})
         self.verrou_lourd = asyncio.Lock()  # une seule tâche lourde à la fois sur le PC
+
+    async def _ajouter_jeton(self, requete):
+        if self.jeton_hf and (requete.url.host == "huggingface.co" or requete.url.host.endswith(".huggingface.co")):
+            requete.headers["Authorization"] = f"Bearer {self.jeton_hf}"
 
     def chemin(self, modele, index=0):
         return self.modeles_dir / dossier_modele(modele["id"]) / Path(modele["fichiers"][index]).name

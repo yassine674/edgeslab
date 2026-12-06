@@ -94,3 +94,16 @@ def test_route_iroh_proposee_seulement_avec_un_ticket():
     avec = appareil("a", cx={"hote": "pont", "pont": "a", "utilisateur": "u", "iroh": "endpointabc"})
     iroh = [r for r in R.possibles(avec, [avec], {}) if r["type"] == "iroh"]
     assert iroh == [{"id": "iroh", "type": "iroh", "ticket": "endpointabc"}]
+
+
+def test_route_tailscale_proposee_avec_l_adresse_du_tailnet():
+    a = appareil("a", cx={"hote": "pont", "pont": "a", "utilisateur": "u", "tailscale": "100.88.14.3"})
+    ts = [r for r in R.possibles(a, [a], {}) if r["type"] == "tailscale"]
+    assert ts == [{"id": "tailscale", "type": "tailscale", "hote": "100.88.14.3", "port": 22}]
+    assert R.EXPOSITION["tailscale"] == R.EXPOSITION["iroh"] == 1     # pas d'adresse publique
+
+
+def test_auto_prefere_tailscale_a_internet_et_au_relais_si_vitesse_proche():
+    routes = [_r("pont", "pont"), _r("tailscale", "tailscale")]
+    m = {"pont": {"ok": True, "latence_ms": 60}, "tailscale": {"ok": True, "latence_ms": 65}}
+    assert R.classer(routes, m, "auto")[0]["id"] == "tailscale"

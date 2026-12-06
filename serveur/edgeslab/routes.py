@@ -5,13 +5,14 @@
 #   direct  le PC joint une adresse du réseau local de l'appareil
 #   via     à travers un autre appareil déjà joint (il voit la cible sur un de ses réseaux : ex. un câble RJ45)
 #   iroh    tunnel iroh, sans port public ni PC allumé côté accueil
+#   tailscale  SSH par le tailnet (adresse 100.x de l'appareil ; Tailscale installé en option sur le PC et l'appareil)
 #   pont    l'appareil appelle l'accueil du PC (Tailscale Funnel)
 # Ce module ne fait aucune entrée-sortie : il construit la liste des routes possibles à partir de ce que
 # l'application sait, et choisit selon la politique. Les mesures (latence, débit) viennent de appareils.py.
 import ipaddress
 
 # plus c'est petit, moins la route expose l'appareil et le PC (le pont passe par une adresse publique)
-EXPOSITION = {"direct": 0, "iroh": 1, "via": 2, "pont": 3}
+EXPOSITION = {"direct": 0, "iroh": 1, "tailscale": 1, "via": 2, "pont": 3}
 POLITIQUES = ("auto", "rapide", "sur")
 GAIN_BASCULE = 0.6        # on change de route si la nouvelle coûte moins de 60 % de l'actuelle
 PROCHE = 0.2              # en mode auto, deux routes à 20 % près sont à égalité : la moins exposée gagne
@@ -61,6 +62,8 @@ def possibles(a, appareils, voisins):
         if cx.get("via") and ip == cx.get("hote"):
             continue                     # adresse atteinte seulement à travers le relais : pas de route directe
         ajouter({"id": f"direct:{ip}", "type": "direct", "hote": ip, "port": port})
+    if cx.get("tailscale"):
+        ajouter({"id": "tailscale", "type": "tailscale", "hote": cx["tailscale"], "port": port})
     if cx.get("iroh"):
         ajouter({"id": "iroh", "type": "iroh", "ticket": cx["iroh"]})
     for autre in appareils:

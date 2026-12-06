@@ -288,7 +288,7 @@ class Concentrateur:
     async def sonder_route(self, id_, route):
         """Mesure une route sans établir de liaison. Renvoie et enregistre {ok, latence_ms | erreur}."""
         try:
-            if route["type"] == "direct":
+            if route["type"] in ("direct", "tailscale"):
                 ms = await self._banniere(lambda: asyncio.open_connection(route["hote"], route["port"]))
             elif route["type"] == "pont":
                 if not self.pont:
@@ -408,7 +408,7 @@ class Concentrateur:
                 raise
             self._tunnels[id(conn)] = tunnel
             return conn
-        elif route["type"] == "direct":
+        elif route["type"] in ("direct", "tailscale"):
             tunnel = None
         else:
             raise S.ErreurSSH("cette route n'est pas disponible pour l'instant", "injoignable")
@@ -531,12 +531,15 @@ class Concentrateur:
                     vus.add(ip)
         self.voisins[id_] = vus
 
-    def _retenir_ticket_iroh(self, id_, ticket):
-        """Garde le ticket iroh annoncé par l'appareil : il le rend joignable sans adresse publique."""
+    def _retenir_annonce(self, id_, cle, valeur):
+        """Garde ce que l'appareil annonce pour être joint autrement : ticket iroh, adresse Tailscale."""
         a = self.stockage.appareil(id_)
-        if not ticket or not a or not a.get("connexion") or a["connexion"].get("iroh") == ticket:
+        if not valeur or not a or not a.get("connexion") or a["connexion"].get(cle) == valeur:
             return
-        self.stockage.enregistrer_appareil(id_, connexion={**a["connexion"], "iroh": ticket})
+        self.stockage.enregistrer_appareil(id_, connexion={**a["connexion"], cle: valeur})
+
+    def _retenir_ticket_iroh(self, id_, ticket):
+        self._retenir_annonce(id_, "iroh", ticket)
 
     async def _veiller_routes(self, id_):
         """Tant que l'appareil est joint : met à jour ce que ses voisins voient, mesure toutes les routes et bascule
@@ -551,6 +554,11 @@ class Concentrateur:
                         self._retenir_ticket_iroh(id_, rep.get("ticket"))
                     except ErreurAppareil:
                         pass                       # agent sans route iroh (ancienne version, dumbpipe absent)
+                    try:
+                        rep = await commande_json(lien.conn, "tailscale", delai=8)
+                        self._retenir_annonce(id_, "tailscale", rep.get("ip"))
+                    except ErreurAppareil:
+                        pass                       # Tailscale n'est pas installé sur l'appareil (c'est une option)
                     await self._chercher_voisins(id_, lien)
                     await self.sonder_routes(id_)
                     vers = R.meilleure_route(self.routes_de(id_), self.mesures_routes.get(id_, {}), self.politique(id_),
@@ -587,6 +595,7 @@ class Concentrateur:
             self.stockage.enregistrer_appareil(
                 id_, materiel={**(bonjour.get("materiel") or {}), "reseau": bonjour.get("reseau") or {}}, vu=time.time())
             self._retenir_ticket_iroh(id_, bonjour.get("iroh"))
+            self._retenir_annonce(id_, "tailscale", bonjour.get("tailscale"))
             self.evenements.publier("appareil", self.etat(id_))
             while ligne := await processus.stdout.readline():
                 try:

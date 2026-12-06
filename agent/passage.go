@@ -23,6 +23,7 @@ package main
 //	autoriser-passage <ip> <port>  passerelle : ouvre le SSH d'un appareil branché derrière celui-ci
 //	fond                        miniature du fond d'écran de l'appareil
 //	iroh                        ticket du tunnel iroh (joindre l'appareil sans adresse publique)
+//	tailscale                   adresse de l'appareil dans le tailnet (si Tailscale est installé et connecté)
 //	voisins                     appareils vus sur ses réseaux (pour trouver ceux branchés derrière)
 //	sonder <ip> <port>          mesure le temps de connexion TCP vers une adresse privée (relais : le PC compare les routes)
 //	debit <Mo>                  envoie <Mo> Mo de données neutres sur la sortie (le PC en déduit le débit de la route)
@@ -172,6 +173,10 @@ func Passage(c *Config) int {
 	case "iroh":
 		// ticket du tunnel iroh de cet appareil (vide si dumbpipe n'est pas installé ou pas encore prêt)
 		repondre(map[string]any{"ticket": ticketEnregistre(c)})
+		return 0
+	case "tailscale":
+		// adresse de l'appareil dans le tailnet, si Tailscale est installé et connecté (sinon vide)
+		repondre(DetecterTailscale())
 		return 0
 	case "voisins":
 		// appareils vus par celui-ci sur ses réseaux (table ARP) : aide à trouver une Jetson

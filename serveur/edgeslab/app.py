@@ -3,6 +3,7 @@
 import asyncio
 import base64
 import os
+import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -16,6 +17,8 @@ from . import __version__
 from . import appairage as AP
 from .accueil import PORT_ACCUEIL, Accueil, application as accueil_application
 from . import assistant as AS
+from . import comptes as CO
+from .tailscale import ClientTailscale, ErreurTailscale
 from . import repartition as RP
 from . import estimation as E
 from . import optimisation as O
@@ -48,6 +51,11 @@ class Etat:
 etat = Etat()
 
 
+def _appliquer_jeton_hf(jeton):
+    etat.catalogue.definir_jeton_hf(jeton)
+    etat.stock.jeton_hf = jeton
+
+
 @asynccontextmanager
 async def cycle(app):
     etat.stockage = Stockage(DONNEES / "edgeslab.db")
@@ -57,6 +65,7 @@ async def cycle(app):
     etat.concentrateur = Concentrateur(etat.stockage, etat.evenements, etat.cle_pc, AGENTS, __version__)
     etat.catalogue = Catalogue(jeton_hf=os.environ.get("HF_TOKEN"))
     etat.stock = Stock(DONNEES, etat.stockage, OUTILS)
+    _appliquer_jeton_hf(etat.stockage.jeton_compte("huggingface") or os.environ.get("HF_TOKEN"))
     etat.taches = Taches(etat.stockage, etat.evenements)
     etat.execution = Execution(etat.stockage, etat.concentrateur, etat.stock, etat.taches)
     etat.essais = Essais(etat.stockage, etat.concentrateur, etat.execution)
@@ -327,6 +336,94 @@ async def api_routes_debit(id_: str, corps: dict):
     """Mesure le débit d'une route (quelques Mo envoyés par l'appareil)."""
     mbps = await etat.concentrateur.mesurer_debit(id_, str(corps.get("route", "")))
     return {"debit_mbps": mbps, **etat.concentrateur.etat_routes(id_)}
+
+
+# --- comptes et clés : services externes qui débloquent des options (rien n'est obligatoire) --------------------------
+def _carte_compte(service):
+    jeton = etat.stockage.jeton_compte(service)
+    return {"service": service, "titre": CO.SERVICES[service]["titre"], "aide": CO.SERVICES[service]["aide"],
+            "configure": bool(jeton), "fin": CO.fin(jeton)}
+
+
+@app.get("/api/comptes")
+async def api_comptes():
+    return {"comptes": [_carte_compte(s) for s in CO.SERVICES]}
+
+
+@app.put("/api/comptes/{service}")
+async def api_compte_enregistrer(service: str, corps: dict):
+    try:
+        jeton = CO.nettoyer(service, corps.get("jeton"))
+    except CO.ErreurCompte as e:
+        raise HTTPException(400, str(e)) from e
+    etat.stockage.enregistrer_compte(service, jeton, time.time())
+    if service == "huggingface":
+        _appliquer_jeton_hf(jeton)
+    return _carte_compte(service)
+
+
+@app.delete("/api/comptes/{service}")
+async def api_compte_retirer(service: str):
+    if service not in CO.SERVICES:
+        raise HTTPException(404, "service inconnu")
+    etat.stockage.retirer_compte(service)
+    if service == "huggingface":
+        _appliquer_jeton_hf(os.environ.get("HF_TOKEN"))
+    return _carte_compte(service)
+
+
+def _client_tailscale():
+    jeton = etat.stockage.jeton_compte("tailscale")
+    if not jeton:
+        raise HTTPException(409, "aucun jeton Tailscale : ajoutez-le dans « Comptes et clés »")
+    return ClientTailscale(jeton, transport=getattr(etat, "transport_tailscale", None))
+
+
+@app.post("/api/comptes/{service}/tester")
+async def api_compte_tester(service: str):
+    """Vérifie que le jeton est accepté par le service."""
+    if service not in CO.SERVICES:
+        raise HTTPException(404, "service inconnu")
+    if service == "tailscale":
+        try:
+            return {"ok": True, "detail": f"{len(await _client_tailscale().appareils())} appareil(s) dans le tailnet"}
+        except ErreurTailscale as e:
+            return {"ok": False, "detail": str(e)}
+    jeton = etat.stockage.jeton_compte(service)
+    if not jeton:
+        raise HTTPException(409, "aucun jeton enregistré")
+    try:
+        r = await etat.catalogue._http.get("https://huggingface.co/api/whoami-v2", headers={"Authorization": f"Bearer {jeton}"})
+    except httpx.HTTPError:
+        return {"ok": False, "detail": "Hugging Face injoignable"}
+    if r.status_code == 200:
+        return {"ok": True, "detail": f"connecté en tant que {r.json().get('name', '?')}"}
+    return {"ok": False, "detail": "jeton refusé par Hugging Face"}
+
+
+@app.get("/api/tailscale/appareils")
+async def api_tailscale_appareils():
+    """Appareils du tailnet, rapprochés des edges d'EdgesLab (par adresse Tailscale annoncée, sinon par nom)."""
+    try:
+        machines = await _client_tailscale().appareils()
+    except ErreurTailscale as e:
+        raise HTTPException(502, str(e)) from e
+    edges = etat.stockage.appareils()
+    for m in machines:
+        edge = next((a for a in edges if ((a.get("connexion") or {}).get("tailscale") == m["ip"] and m["ip"])
+                     or (a["nom"] or "").lower() == (m["nom"] or "").lower()), None)
+        m["edge"] = {"id": edge["id"], "nom": edge["nom"]} if edge else None
+    return {"appareils": machines}
+
+
+@app.post("/api/tailscale/cle")
+async def api_tailscale_cle():
+    """Clé d'appairage à usage unique (1 h) pour ajouter UN edge au tailnet avec l'option --tailscale du script."""
+    try:
+        cle = await _client_tailscale().creer_cle(3600)
+    except ErreurTailscale as e:
+        raise HTTPException(502, str(e)) from e
+    return {"cle": cle, "options": f"--tailscale --cle-tailscale {cle}", "expire_s": 3600}
 
 
 # --- interface de l'edge : le site de l'agent (127.0.0.1 de l'appareil) vu à travers la liaison existante ---------

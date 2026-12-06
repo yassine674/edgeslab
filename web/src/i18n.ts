@@ -196,6 +196,7 @@ const EN: Record<string, string> = {
   "Démarrage des appareils aides": "Starting helper devices",
   "Préparer": "Prepare",
   "Mesurer": "Measure",
+  "Comptes et clés": "Accounts and keys",
   "Résultats": "Results",
   "Mes modèles": "My models",
   "Catalogue": "Catalog",

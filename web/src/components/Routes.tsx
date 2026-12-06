@@ -10,7 +10,7 @@ const fr = (f: string, e: string) => (document.documentElement.lang === "en" ? e
 
 export type Route = {
   id: string;
-  type: "direct" | "via" | "pont" | "iroh";
+  type: "direct" | "via" | "pont" | "iroh" | "tailscale";
   hote?: string;
   via?: string;
   exposition: number;
@@ -24,6 +24,7 @@ export function libelleRoute(r: Pick<Route, "type" | "hote" | "via">, nom: (id: 
     case "direct": return fr(`Réseau local · ${r.hote}`, `Local network · ${r.hote}`);
     case "via": return fr(`À travers ${nom(r.via ?? "")} · ${r.hote}`, `Through ${nom(r.via ?? "")} · ${r.hote}`);
     case "pont": return fr("Internet · accueil du PC", "Internet · PC gateway");
+    case "tailscale": return `Tailscale · ${r.hote}`;
     default: return "Internet · iroh";
   }
 }
@@ -37,7 +38,7 @@ const SURETE = [
 
 function Icone({ type }: { type: Route["type"] }) {
   const p = { size: 16, strokeWidth: 1.7 };
-  return type === "direct" ? <Cable {...p} /> : type === "via" ? <Waypoints {...p} /> : type === "iroh" ? <Network {...p} /> : <Globe {...p} />;
+  return type === "direct" ? <Cable {...p} /> : type === "via" ? <Waypoints {...p} /> : type === "iroh" || type === "tailscale" ? <Network {...p} /> : <Globe {...p} />;
 }
 
 export function RoutesAppareil({ a }: { a: Appareil }) {

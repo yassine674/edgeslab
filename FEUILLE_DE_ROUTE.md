@@ -192,6 +192,9 @@ Reste, dans cet ordre :
 - [x] Plusieurs routes par appareil (direct, à travers un autre appareil, pont ; iroh à venir) : découverte sans
       configuration, classement auto/rapide/sûr/forcé, bascule avec hystérésis, fenêtre Connexion (v1.6.0, banc Docker
       `banc/lancer.sh` : tout passe).
+- [x] Tailscale + comptes (phase 2b) : route « tailscale » (agent `tailscale.go`, moteur de routes), page « Comptes et clés »
+      (Tailscale, Hugging Face), API Tailscale (appareils du tailnet, clé d'ajout), option `--tailscale` du script
+      d'installation. À essayer sur un vrai tailnet (aucun compte réel dans les tests : faux serveur HTTP).
 - [x] Interface de l'edge (phase 3) : site embarqué dans l'agent (`interface.go`, `discussions.go`, `interface/`), copie
       locale des discussions, vue depuis l'application (bouton « Ouvrir », accès réseau local en réglage), essai dans le
       banc. Reste : lancement automatique en plein écran sur l'écran de l'edge (kiosque), démarrage du modèle depuis

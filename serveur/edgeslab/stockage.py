@@ -9,6 +9,11 @@ from contextlib import contextmanager
 from pathlib import Path
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS comptes (                 -- clés d'accès saisies par l'utilisateur (Tailscale, Hugging Face...)
+    service TEXT PRIMARY KEY,
+    jeton TEXT NOT NULL,
+    maj REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS appareils (
     id TEXT PRIMARY KEY,
     nom TEXT NOT NULL,
@@ -105,6 +110,21 @@ class Stockage:
             # version 1.1 : détail de chaque observation (estimé, rapporté par llama.cpp, mesuré)
             if "detail" not in {r[1] for r in c.execute("PRAGMA table_info(observations)")}:
                 c.execute("ALTER TABLE observations ADD COLUMN detail TEXT")
+
+    # --- comptes et clés : le jeton ne sort jamais de cette base (l'interface n'en reçoit que la fin, masquée) ---
+    def jeton_compte(self, service):
+        r = self._un("SELECT jeton FROM comptes WHERE service=?", (service,))
+        return r["jeton"] if r else None
+
+    def comptes(self):
+        return {r["service"]: r["maj"] for r in self._tous("SELECT service, maj FROM comptes")}
+
+    def enregistrer_compte(self, service, jeton, t):
+        self._inserer("comptes", {"service": service, "jeton": jeton, "maj": t})
+
+    def retirer_compte(self, service):
+        with self._c() as c:
+            c.execute("DELETE FROM comptes WHERE service=?", (service,))
 
     @contextmanager
     def _c(self):

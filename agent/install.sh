@@ -32,6 +32,8 @@ PORTS_ECRAN="5900 5901 5917"
 CLE_PC="${EDGESLAB_CLE_PC:-}"
 ACTION=""
 OUI=false
+TAILSCALE=false                       # option : mettre aussi l'appareil dans un tailnet Tailscale (jamais par défaut)
+CLE_TAILSCALE="${EDGESLAB_CLE_TAILSCALE:-}"
 
 # --- apparence ------------------------------------------------------------------------------
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
@@ -503,6 +505,39 @@ ecrire_pont() {
   ok "Lien avec votre PC" "$PONT_URL"
 }
 
+# Tailscale : OPTION (--tailscale), jamais lancée au premier lancement. Tailscale occupe de la mémoire en plus sur
+# l'appareil : on ne l'installe que si l'utilisateur le demande. L'agent le détecte ensuite tout seul et EdgesLab
+# propose la route « Tailscale ».
+installer_tailscale() {
+  titre "Tailscale (option)"
+  if [ "$OS" != linux ]; then
+    attention "Installation automatique de Tailscale : Linux seulement" "https://tailscale.com/download"
+    return 0
+  fi
+  if ! command -v tailscale >/dev/null 2>&1; then
+    info "Tailscale occupe de la mémoire en plus" "à ne garder que si vous voulez cette route"
+    avoir_sudo || { attention "Droits administrateur nécessaires pour installer Tailscale" "relancez dans un terminal"; return 0; }
+    attendre "Installation de Tailscale (script officiel tailscale.com)" sh -c 'curl -fsSL https://tailscale.com/install.sh | sudo sh' \
+      || { attention "Installation de Tailscale impossible" "$(printf '%s' "$SORTIE" | tail -3)"; return 0; }
+  fi
+  ok "Tailscale installé" "$(tailscale version 2>/dev/null | head -1)"
+  if tailscale ip -4 >/dev/null 2>&1; then
+    ok "Déjà dans un tailnet" "$(tailscale ip -4 2>/dev/null | head -1)"
+  elif [ -n "$CLE_TAILSCALE" ]; then
+    avoir_sudo || { attention "Droits administrateur nécessaires pour connecter Tailscale"; return 0; }
+    attendre "Connexion au tailnet" sudo tailscale up --authkey "$CLE_TAILSCALE" \
+      || { attention "Connexion à Tailscale impossible" "clé expirée ou déjà utilisée ? Créez-en une dans EdgesLab (Comptes et clés)"; return 0; }
+    ok "Connecté au tailnet" "$(tailscale ip -4 2>/dev/null | head -1)"
+  else
+    info "Pour le connecter" "sudo tailscale up (un lien de connexion s'affiche), ou relancez avec --cle-tailscale"
+  fi
+}
+
+action_tailscale() {
+  installe || attention "L'agent EdgesLab n'est pas installé" "Tailscale seul est mis en place ; installez l'agent ensuite"
+  installer_tailscale
+}
+
 action_installer() {
   titre "Installation"
   info "Appareil" "$MODELE · $OS-$ARCH · ${RAM:-RAM inconnue}"
@@ -511,6 +546,7 @@ action_installer() {
   service_installer
   verifier_ssh || attention "À régler avant d'ajouter l'appareil" "SSH doit être actif"
   autoriser_cle_pc
+  ! $TAILSCALE || installer_tailscale
   if [ -n "$PONT_URL" ]; then
     titre "Dans EdgesLab (sur votre PC)"
     info "Cet appareil demande à rejoindre" "acceptez-le dans la notification, ou dans Ajouter un appareil"
@@ -606,6 +642,8 @@ Actions
 
 Options
   --cle-pc "CLÉ"       clé publique SSH du PC (affichée dans EdgesLab, Ajouter un appareil)
+  --tailscale          mettre aussi l'appareil dans un tailnet Tailscale (option : n'est jamais fait par défaut)
+  --cle-tailscale "CLÉ"  clé d'appairage Tailscale (créée dans EdgesLab, Comptes et clés) pour le connecter sans navigateur
   --oui                répondre oui aux questions
 EOF
 }
@@ -642,6 +680,8 @@ main() {
       --cle-pc) [ $# -ge 2 ] || echouer "--cle-pc demande la clé du PC"; CLE_PC="$2"; shift ;;
       --pont) [ $# -ge 2 ] || echouer "--pont demande l'adresse du PC"; PONT_URL="$2"; shift ;;
       --jeton) [ $# -ge 2 ] || echouer "--jeton demande le jeton du PC"; PONT_JETON="$2"; shift ;;
+      --tailscale) TAILSCALE=true ;;
+      --cle-tailscale) [ $# -ge 2 ] || echouer "--cle-tailscale demande la clé"; CLE_TAILSCALE="$2"; TAILSCALE=true; shift ;;
       --oui|-y) OUI=true ;;
       --aide|--help|-h) aide; exit 0 ;;
       *) echouer "Option inconnue" "$1 (voir --aide)" ;;
@@ -653,6 +693,7 @@ main() {
   [ -n "$LIEN_ACCUEIL" ] && [ -z "$PONT_URL" ] && lier_accueil
   banniere
   [ -n "$CLE_PC" ] && [ -z "$ACTION" ] && ACTION=installer
+  $TAILSCALE && [ -z "$ACTION" ] && ACTION=tailscale
 
   if [ -n "$ACTION" ]; then
     "action_$ACTION"

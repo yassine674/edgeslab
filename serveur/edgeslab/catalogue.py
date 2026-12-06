@@ -115,6 +115,14 @@ class Catalogue:
         self._cache = {}
         self._en_cours = {}
 
+    def definir_jeton_hf(self, jeton):
+        """Jeton Hugging Face saisi dans l'interface (None : le retirer)."""
+        if jeton:
+            self._http.headers["Authorization"] = f"Bearer {jeton}"
+        else:
+            self._http.headers.pop("Authorization", None)
+        self._cache.clear()
+
     def _lire_cache(self, cle):
         t = self._cache.get(cle)
         if t and time.monotonic() - t[0] < self.DUREE_CACHE_S:

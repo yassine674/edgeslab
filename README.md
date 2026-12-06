@@ -191,6 +191,7 @@ même sur toutes les routes (même clé du PC, même empreinte d'hôte vérifié
 |---|---|---|
 | Réseau local | le PC joint une adresse locale de l'appareil | rien d'ouvert |
 | À travers un appareil | un autre appareil déjà joint voit la cible (ex. la Jetson en RJ45 sur la Pi) | par un autre appareil |
+| Tailscale | SSH par le tailnet (adresse 100.x), si Tailscale est installé des deux côtés (option) | sans adresse publique |
 | iroh | tunnel chiffré (dumbpipe), sans port ouvert ni adresse publique | sans adresse publique |
 | Accueil du PC | l'appareil appelle l'accueil publié par Tailscale Funnel | adresse publique |
 
@@ -209,6 +210,19 @@ même sur toutes les routes (même clé du PC, même empreinte d'hôte vérifié
   jamais utilisée. Un relais ne passe jamais par la cible elle-même.
 - **Banc d'essai** : `banc/lancer.sh` monte PC, Pi et Jetson simulés dans Docker (la Jetson n'est branchée que sur
   la Pi) avec les vrais agents et rejoue la découverte, la liaison à travers le relais et les mesures.
+
+## Comptes et clés (facultatif)
+
+Page « Comptes et clés » : chaque personne y saisit SES clés, qui débloquent des options. Sans clé, tout le reste marche.
+Les clés restent dans la base du PC et ne sont jamais renvoyées au navigateur (4 derniers caractères seulement).
+
+- **Tailscale** (jeton d'API `tskey-api-…`) : liste des appareils du tailnet rapprochés des edges, et clé d'ajout à usage
+  unique (1 h) pour un edge. La route « Tailscale » apparaît toute seule quand un edge annonce son adresse 100.x.
+- **Hugging Face** (`hf_…`) : modèles à accès restreint et limites de téléchargement plus larges (remplace la variable `HF_TOKEN`).
+
+Tailscale sur un edge est une **option du script d'installation**, jamais lancée par défaut (il occupe de la mémoire) :
+`install.sh --tailscale [--cle-tailscale <clé>]`. L'agent détecte ensuite Tailscale tout seul. Funnel (adresse publique de
+l'accueil) reste à la charge de l'utilisateur : son propre Funnel ou son propre domaine.
 
 ## Interface de l'edge
 
