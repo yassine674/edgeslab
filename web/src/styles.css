@@ -3573,3 +3573,19 @@ textarea.champ {
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--ink-3) 18%, transparent), 0 0 0 14px color-mix(in srgb, var(--ink-3) 8%, transparent);
 }
 .cx-liaison.cours .cx-inconnu { background: var(--accent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent), 0 0 0 14px color-mix(in srgb, var(--accent) 9%, transparent); }
+
+/* connexion d'un appareil : routes, mesures, choix */
+.rt { display: grid; gap: 10px; padding: 4px 0 2px; }
+.rt-tete { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rt-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rt-ligne { display: grid; grid-template-columns: auto 1fr auto auto; gap: 12px; align-items: center; padding: 10px 12px;
+  border-radius: var(--r-lg); background: var(--card); border: 1px solid var(--hairline); }
+.rt-ligne.active { border-color: var(--accent); }
+.rt-ligne.panne { opacity: 0.72; }
+.rt-icone { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--raised-2); color: var(--ink-2); }
+.rt-ligne.ok .rt-icone { color: var(--ok); }
+.rt-ligne.panne .rt-icone { color: var(--danger); }
+.rt-texte { display: grid; gap: 1px; min-width: 0; }
+.rt-texte .petit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rt-actions { display: flex; gap: 6px; align-items: center; justify-content: flex-end; }
+@media (max-width: 720px) { .rt-ligne { grid-template-columns: auto 1fr; } .rt-ligne > .etiquette, .rt-actions { grid-column: 2; justify-self: start; } }

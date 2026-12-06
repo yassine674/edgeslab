@@ -23,6 +23,8 @@ package main
 //	autoriser-passage <ip> <port>  passerelle : ouvre le SSH d'un appareil branché derrière celui-ci
 //	fond                        miniature du fond d'écran de l'appareil
 //	voisins                     appareils vus sur ses réseaux (pour trouver ceux branchés derrière)
+//	sonder <ip> <port>          mesure le temps de connexion TCP vers une adresse privée (relais : le PC compare les routes)
+//	debit <Mo>                  envoie <Mo> Mo de données neutres sur la sortie (le PC en déduit le débit de la route)
 //	oublier-pc                  retire la clé du PC de ~/.ssh/authorized_keys (appareil oublié)
 //	identite | materiel | version | etat
 
@@ -143,6 +145,28 @@ func Passage(c *Config) int {
 	case "fond":
 		// fond d'écran de l'appareil, en miniature JPEG (base64)
 		repondre(fondEcran())
+		return 0
+	case "sonder":
+		// l'appareil sert de relais possible : il dit s'il voit cette adresse locale, et en combien de temps
+		port, err := strconv.Atoi(arg(2))
+		ip := net.ParseIP(arg(1))
+		if err != nil || port <= 0 || port > 65535 || ip == nil || ip.To4() == nil || !ip.IsPrivate() {
+			return echec(errors.New("usage : sonder <adresse IPv4 privée> <port>"))
+		}
+		if ms, err := sonderTCP(ip.String(), port, 3*time.Second); err != nil {
+			repondre(map[string]any{"ok": false, "erreur": "adresse injoignable depuis ce relais"})
+		} else {
+			repondre(map[string]any{"ok": true, "ms": ms})
+		}
+		return 0
+	case "debit":
+		mo, err := strconv.Atoi(arg(1))
+		if err != nil || mo < 1 || mo > 64 {
+			return echec(errors.New("usage : debit <Mo entre 1 et 64>"))
+		}
+		if err := ecrireDebit(os.Stdout, mo); err != nil {
+			return echec(err)
+		}
 		return 0
 	case "voisins":
 		// appareils vus par celui-ci sur ses réseaux (table ARP) : aide à trouver une Jetson
@@ -436,4 +460,26 @@ func voisins() []map[string]string {
 		}
 	}
 	return r
+}
+
+// sonderTCP renvoie le temps (ms) pour ouvrir une connexion TCP vers ip:port
+func sonderTCP(ip string, port int, delai time.Duration) (float64, error) {
+	debut := time.Now()
+	c, err := net.DialTimeout("tcp", net.JoinHostPort(ip, strconv.Itoa(port)), delai)
+	if err != nil {
+		return 0, err
+	}
+	_ = c.Close()
+	return float64(time.Since(debut).Microseconds()) / 1000, nil
+}
+
+// ecrireDebit écrit mo Mio d'octets nuls (données de mesure du débit d'une route)
+func ecrireDebit(w io.Writer, mo int) error {
+	bloc := make([]byte, 1<<20)
+	for i := 0; i < mo; i++ {
+		if _, err := w.Write(bloc); err != nil {
+			return err
+		}
+	}
+	return nil
 }

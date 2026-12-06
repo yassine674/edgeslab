@@ -296,6 +296,38 @@ async def api_bureau(id_: str):
     return await etat.concentrateur.appeler(id_, "bureau.etat", {}, delai=15)
 
 
+# --- routes : toutes les façons de joindre un appareil (voir routes.py) ---------------------------------
+@app.get("/api/appareils/{id_}/routes")
+async def api_routes(id_: str):
+    r = etat.concentrateur.etat_routes(id_)
+    if r is None:
+        raise HTTPException(404, "appareil inconnu")
+    return r
+
+
+@app.post("/api/appareils/{id_}/routes/politique")
+async def api_routes_politique(id_: str, corps: dict):
+    """Choix de l'utilisateur : « auto », « rapide », « sur » ou l'identifiant d'une route à forcer."""
+    etat.concentrateur.regler_politique(id_, str(corps.get("politique", "")))
+    return etat.concentrateur.etat_routes(id_)
+
+
+@app.post("/api/appareils/{id_}/routes/sonder")
+async def api_routes_sonder(id_: str):
+    """Mesure toutes les routes tout de suite (latence)."""
+    if not etat.stockage.appareil(id_):
+        raise HTTPException(404, "appareil inconnu")
+    await etat.concentrateur.sonder_routes(id_)
+    return etat.concentrateur.etat_routes(id_)
+
+
+@app.post("/api/appareils/{id_}/routes/debit")
+async def api_routes_debit(id_: str, corps: dict):
+    """Mesure le débit d'une route (quelques Mo envoyés par l'appareil)."""
+    mbps = await etat.concentrateur.mesurer_debit(id_, str(corps.get("route", "")))
+    return {"debit_mbps": mbps, **etat.concentrateur.etat_routes(id_)}
+
+
 @app.post("/api/appareils/{id_}/connexion/diagnostic")
 async def api_diagnostic_connexion(id_: str):
     """Dépannage d'un appareil hors ligne : teste chaque maillon et dit lequel casse. Ouvre aussi la porte

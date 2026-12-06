@@ -21,6 +21,7 @@ from urllib.parse import quote
 
 from . import diagnostic as D
 from . import materiel as M
+from . import routes as R
 from . import ssh as S
 
 HISTORIQUE_S = 15 * 60       # mesures gardées en mémoire par appareil (1 par seconde)
@@ -119,6 +120,12 @@ class Concentrateur:
         self.agents = Path(agents) if agents else None   # agents à jour, un par système
         self.version = version
         self.mises_a_jour = set()      # (appareil, version) déjà tentées
+        self.voisins = {}              # id -> adresses vues par cet appareil sur ses réseaux (relais possibles)
+        self.mesures_routes = {}       # id -> {id de route -> {ok, latence_ms, debit_mbps, t, erreur}}
+        self.route_active = {}         # id -> id de la route de la liaison en cours
+        self._changer = {}             # id -> route vers laquelle basculer (la liaison est coupée pour ça)
+        self.veilleurs = {}            # id -> tâche qui mesure les routes pendant que l'appareil est joint
+        self.journal_routes = {}       # id -> dernières bascules [{t, de, vers, raison}]
 
     # --- état pour l'interface ------------------------------------------------------------
     def etat(self, id_):
@@ -142,7 +149,8 @@ class Concentrateur:
             "modeles_locaux": lien.modeles if lien else [],
             "mesure": derniere, "liaison": self._liaison(a),
             "connexion": {"hote": cx.get("hote"), "utilisateur": cx.get("utilisateur"), "port": cx.get("port", 22),
-                          "via": cx.get("via"), "empreinte": S.empreinte(cx["cle_hote"]) if cx.get("cle_hote") else None},
+                          "via": cx.get("via"), "empreinte": S.empreinte(cx["cle_hote"]) if cx.get("cle_hote") else None,
+                          "route": self.route_active.get(id_), "politique": cx.get("politique") or "auto"},
             "probleme": None if lien else (self.problemes.get(id_) if cx else {
                 "code": "ancien", "message": "ajouté avec l'ancienne version d'EdgesLab : retirez-le puis ajoutez-le à nouveau"}),
             "activite": self.activites.get(id_),
@@ -158,6 +166,11 @@ class Concentrateur:
         cx = a.get("connexion") or {}
         if not cx:
             return None
+        active = self.route_active.get(a["id"])
+        if active:
+            r = next((r for r in self.routes_de(a["id"]) if r["id"] == active), None)
+            if r:
+                return {"type": r["type"], "via": r.get("via"), "adresse": r.get("hote"), "route": active}
         if cx.get("via"):
             return {"type": "passerelle", "via": cx["via"], "adresse": cx.get("hote")}
         return {"type": "local", "adresse": cx.get("hote")}
@@ -182,32 +195,167 @@ class Concentrateur:
                 self.surveiller(a["id"])
 
     async def arreter(self):
-        for t in list(self.surveillances.values()):
+        taches = list(self.surveillances.values()) + list(self.veilleurs.values())
+        for t in taches:
             t.cancel()
-        await asyncio.gather(*self.surveillances.values(), return_exceptions=True)
+        await asyncio.gather(*taches, return_exceptions=True)
         self.surveillances.clear()
+        self.veilleurs.clear()
 
     def surveiller(self, id_):
         t = self.surveillances.get(id_)
         if t is None or t.done():
             self.surveillances[id_] = asyncio.create_task(self._maintenir(id_))
+        v = self.veilleurs.get(id_)
+        if v is None or v.done():
+            self.veilleurs[id_] = asyncio.create_task(self._veiller_routes(id_))
 
     def _probleme(self, id_, code, message):
         self.problemes[id_] = {"code": code, "message": message, "t": time.time()}
         self.evenements.publier("appareil", self.etat(id_))
 
-    async def tunnel_vers(self, via, hote, port=22):
-        """Connexion à travers un appareil passerelle (ex. la Jetson branchée sur la Pi).
-        La passerelle autorise d'abord la clé du PC à rejoindre CE port SSH (et lui seul),
-        puis le PC ouvre une nouvelle connexion vers elle, qui porte cette autorisation."""
-        passerelle = self.liens.get(via)
+    # --- routes : toutes les façons de joindre un appareil (voir routes.py) -------------------------------
+    def routes_de(self, id_):
+        a = self.stockage.appareil(id_)
+        if not a:
+            return []
+        return R.possibles(a, self.stockage.appareils(), {i: v for i, v in self.voisins.items()})
+
+    def _noter_route(self, id_, route_id, **mesure):
+        m = self.mesures_routes.setdefault(id_, {})
+        ancienne = m.get(route_id) or {}
+        # un échec garde la dernière latence connue (utile à l'affichage) mais la route n'est plus valide
+        m[route_id] = {**{k: v for k, v in ancienne.items() if k in ("latence_ms", "debit_mbps")}, **mesure, "t": time.time()}
+
+    def politique(self, id_):
+        a = self.stockage.appareil(id_) or {}
+        return R.politique_valide((a.get("connexion") or {}).get("politique"), [r["id"] for r in self.routes_de(id_)])
+
+    def regler_politique(self, id_, politique):
+        a = self.stockage.appareil(id_)
+        if not a or not a.get("connexion"):
+            raise ErreurAppareil("appareil inconnu", "inconnu")
+        if politique not in R.POLITIQUES and politique not in [r["id"] for r in self.routes_de(id_)]:
+            raise ErreurAppareil("route inconnue", "inconnu")
+        self.stockage.enregistrer_appareil(id_, connexion={**a["connexion"], "politique": politique})
+        self._reveil_routes(id_)
+        self.evenements.publier("appareil", self.etat(id_))
+
+    def _reveil_routes(self, id_):
+        """Demande une réévaluation immédiate des routes (changement de politique, route forcée)."""
+        if lien := self.liens.get(id_):
+            m = self.mesures_routes.get(id_, {})
+            vers = R.meilleure_route(self.routes_de(id_), m, self.politique(id_), self.route_active.get(id_))
+            if vers:
+                self._basculer(id_, lien, vers, "politique")
+
+    def _basculer(self, id_, lien, vers, raison):
+        """Coupe la liaison : _maintenir la rétablit tout de suite par la route demandée."""
+        de = self.route_active.get(id_)
+        self._changer[id_] = vers
+        self.journal_routes.setdefault(id_, []).append({"t": time.time(), "de": de, "vers": vers, "raison": raison})
+        del self.journal_routes[id_][:-20]
+        lien.conn.close()
+
+    def etat_routes(self, id_):
+        a = self.stockage.appareil(id_)
+        if not a:
+            return None
+        m = self.mesures_routes.get(id_, {})
+        pol = self.politique(id_)
+        routes = R.classer(self.routes_de(id_), m, pol)
+        active = self.route_active.get(id_)
+        return {"politique": pol, "active": active, "journal": self.journal_routes.get(id_, [])[-8:],
+                "routes": [{**r, "exposition": R.EXPOSITION.get(r["type"], 9), "mesure": m.get(r["id"]),
+                            "active": r["id"] == active, "rang": i} for i, r in enumerate(routes)]}
+
+    async def _banniere(self, ouvrir, delai=4):
+        """Latence d'un chemin : temps pour que le serveur SSH au bout envoie sa bannière (sans s'authentifier)."""
+        t0 = time.monotonic()
+        lecteur, ecrivain = await asyncio.wait_for(ouvrir(), delai)
+        try:
+            ligne = await asyncio.wait_for(lecteur.readline(), delai)
+        finally:
+            ecrivain.close()
+        if not ligne.startswith(b"SSH-"):
+            raise OSError("pas de serveur SSH au bout du chemin")
+        return (time.monotonic() - t0) * 1000
+
+    async def sonder_route(self, id_, route):
+        """Mesure une route sans établir de liaison. Renvoie et enregistre {ok, latence_ms | erreur}."""
+        try:
+            if route["type"] == "direct":
+                ms = await self._banniere(lambda: asyncio.open_connection(route["hote"], route["port"]))
+            elif route["type"] == "pont":
+                if not self.pont:
+                    raise OSError("l'accueil du PC n'est pas démarré")
+                adresse, port, serveur = await self.pont.ouvrir(route["pont"], delai=5)
+                try:
+                    ms = await self._banniere(lambda: asyncio.open_connection(adresse, port))
+                finally:
+                    serveur.close()
+            elif route["type"] == "via":
+                passerelle = self.liens.get(route["via"])
+                if not passerelle:
+                    raise OSError("l'appareil relais n'est pas connecté")
+                rep = await commande_json(passerelle.conn, f"sonder {route['hote']} {int(route['port'])}", delai=10)
+                if not rep.get("ok"):
+                    raise OSError(rep.get("erreur") or "le relais ne voit pas l'appareil")
+                m_relais = (self.mesures_routes.get(route["via"], {}).get(self.route_active.get(route["via"]) or "") or {})
+                ms = float(rep["ms"]) + float(m_relais.get("latence_ms") or 0)
+            else:
+                raise OSError("route non disponible pour l'instant")
+        except (OSError, asyncio.TimeoutError, ErreurAppareil, S.ErreurSSH) as e:
+            self._noter_route(id_, route["id"], ok=False, erreur=str(e) or type(e).__name__)
+        else:
+            self._noter_route(id_, route["id"], ok=True, latence_ms=round(ms, 1), erreur=None)
+        return self.mesures_routes[id_][route["id"]]
+
+    async def sonder_routes(self, id_):
+        routes = self.routes_de(id_)
+        await asyncio.gather(*(self.sonder_route(id_, r) for r in routes))
+        self.evenements.publier("appareil", self.etat(id_))
+
+    async def mesurer_debit(self, id_, route_id, mo=8):
+        """Débit d'une route : l'appareil envoie `mo` Mo, le PC mesure (on ouvre une liaison de test par cette route)."""
+        a = self.stockage.appareil(id_)
+        route = next((r for r in self.routes_de(id_) if r["id"] == route_id), None)
+        if not a or not route:
+            raise ErreurAppareil("route inconnue", "inconnu")
+        try:
+            conn = await self.connexion_route(a["connexion"], route, interdits={id_})
+        except S.ErreurSSH as e:
+            self._noter_route(id_, route_id, ok=False, erreur=str(e))
+            raise ErreurAppareil(str(e), "injoignable") from e
+        try:
+            t0 = time.monotonic()
+            r = await asyncio.wait_for(conn.run(f"debit {int(mo)}", encoding=None, check=False), timeout=120)
+            octets = len(r.stdout or b"")
+        finally:
+            self.fermer_connexion(conn)
+        duree = max(time.monotonic() - t0, 1e-3)
+        if r.exit_status != 0 or octets < mo * (1 << 20) * 0.9:
+            raise ErreurAppareil("l'appareil n'a pas envoyé les données de mesure", "agent")
+        mbps = round(octets * 8 / duree / 1e6, 1)
+        self._noter_route(id_, route_id, ok=True, debit_mbps=mbps)
+        self.evenements.publier("appareil", self.etat(id_))
+        return mbps
+
+    async def tunnel_vers(self, via, hote, port=22, interdits=frozenset()):
+        """Connexion à travers un appareil relais (ex. la Jetson branchée sur la Pi).
+        Le relais autorise d'abord la clé du PC à rejoindre CE port SSH (et lui seul),
+        puis le PC ouvre une nouvelle connexion vers lui, qui porte cette autorisation."""
         a = self.stockage.appareil(via)
-        if not passerelle or not a:
-            raise S.ErreurSSH("l'appareil passerelle n'est pas connecté", "passerelle")
+        if via in interdits or not a or not a.get("connexion"):
+            raise S.ErreurSSH("l'appareil relais n'est pas utilisable", "passerelle")
+        passerelle = self.liens.get(via)
+        if not passerelle:
+            raise S.ErreurSSH("l'appareil relais n'est pas connecté", "passerelle")
         code, _, erreurs = await commande(passerelle.conn, f"autoriser-passage {hote} {int(port)}", delai=20)
         if code != 0:
-            raise S.ErreurSSH(f"la passerelle refuse le passage : {erreurs.strip()[:200]}", "passerelle")
-        return await self.connexion_ssh(a["connexion"])
+            raise S.ErreurSSH(f"le relais refuse le passage : {erreurs.strip()[:200]}", "passerelle")
+        conn, _ = await self.joindre(via, interdits=interdits)
+        return conn
 
     def reveiller(self, id_):
         """Un appareil vient d'ouvrir une connexion vers le PC : on se reconnecte tout de suite."""
@@ -222,13 +370,12 @@ class Concentrateur:
         except asyncio.TimeoutError:
             pass
 
-    async def connexion_ssh(self, cx, hote=None):
-        """Connexion SSH par la clé du PC (à travers l'appareil passerelle si besoin, ou par le pont d'un appareil
-        qui appelle le PC)."""
-        if cx.get("pont"):
+    async def connexion_route(self, cx, route, interdits=frozenset()):
+        """Connexion SSH par la clé du PC en suivant une route précise."""
+        if route["type"] == "pont":
             if not self.pont:
                 raise S.ErreurSSH("l'accueil du PC n'est pas démarré", "injoignable")
-            adresse, port, serveur = await self.pont.ouvrir(cx["pont"])
+            adresse, port, serveur = await self.pont.ouvrir(route["pont"])
             try:
                 conn = await S.connecter(adresse, port, cx["utilisateur"], cx["cle_hote"], cle_client=self.cle)
             except S.ErreurSSH:
@@ -236,9 +383,14 @@ class Concentrateur:
                 raise
             self._tunnels[id(conn)] = serveur
             return conn
-        tunnel = await self.tunnel_vers(cx["via"], hote or cx["hote"], cx.get("port", 22)) if cx.get("via") else None
+        if route["type"] == "via":
+            tunnel = await self.tunnel_vers(route["via"], route["hote"], route.get("port", 22), interdits)
+        elif route["type"] == "direct":
+            tunnel = None
+        else:
+            raise S.ErreurSSH("cette route n'est pas disponible pour l'instant", "injoignable")
         try:
-            conn = await S.connecter(hote or cx["hote"], cx.get("port", 22), cx["utilisateur"], cx["cle_hote"],
+            conn = await S.connecter(route["hote"], route.get("port", 22), cx["utilisateur"], cx["cle_hote"],
                                      cle_client=self.cle, tunnel=tunnel)
         except S.ErreurSSH:
             if tunnel:
@@ -247,6 +399,40 @@ class Concentrateur:
         if tunnel:
             self._tunnels[id(conn)] = tunnel
         return conn
+
+    async def joindre(self, id_, interdits=frozenset()):
+        """Se connecte à un appareil enregistré par la meilleure route disponible (essaie les suivantes en cas
+        d'échec). Renvoie (connexion, route). Un autre appareil à une adresse apprise (empreinte différente) n'est
+        pas une panne : la route est écartée ; l'erreur de la route d'origine reste prioritaire."""
+        a = self.stockage.appareil(id_)
+        cx = (a or {}).get("connexion") or {}
+        routes = [r for r in self.routes_de(id_) if not (r["type"] == "via" and r["via"] in interdits | {id_})]
+        ordre = R.classer(routes, self.mesures_routes.get(id_, {}), self.politique(id_))
+        base = routes[0] if routes else None      # la route enregistrée à l'ajout
+        erreurs = []
+        for r in ordre:
+            try:
+                conn = await self.connexion_route(cx, r, interdits | {id_})
+            except S.ErreurSSH as e:
+                self._noter_route(id_, r["id"], ok=False, erreur=str(e))
+                erreurs.append((r is base, e))
+                continue
+            self._noter_route(id_, r["id"], ok=True)
+            return conn, r
+        if not erreurs:
+            raise S.ErreurSSH("aucune route pour joindre cet appareil", "injoignable")
+        prioritaires = [e for est_base, e in erreurs if est_base and e.code in ("empreinte", "refuse")]
+        raise (prioritaires or [e for _, e in erreurs])[0]
+
+    async def connexion_ssh(self, cx, hote=None):
+        """Connexion pour un appareil pas encore enregistré (ajout) : une seule route, celle qu'on demande."""
+        if cx.get("pont"):
+            route = {"id": "pont", "type": "pont", "pont": cx["pont"]}
+        elif cx.get("via"):
+            route = {"id": "via", "type": "via", "via": cx["via"], "hote": hote or cx["hote"], "port": cx.get("port", 22)}
+        else:
+            route = {"id": "direct", "type": "direct", "hote": hote or cx["hote"], "port": cx.get("port", 22)}
+        return await self.connexion_route(cx, route)
 
     def fermer_connexion(self, conn):
         conn.close()
@@ -261,11 +447,24 @@ class Concentrateur:
                 return
             cx = a["connexion"]
             try:
-                conn = await self.connexion_ssh(cx)
+                if vers := self._changer.pop(id_, None):
+                    # bascule demandée : on essaie d'abord cette route, les autres ensuite
+                    route = next((r for r in self.routes_de(id_) if r["id"] == vers), None)
+                    conn = None
+                    if route:
+                        try:
+                            conn, choisie = await self.connexion_route(cx, route, {id_}), route
+                            self._noter_route(id_, vers, ok=True)
+                        except S.ErreurSSH as e:
+                            self._noter_route(id_, vers, ok=False, erreur=str(e))
+                    if conn is None:
+                        conn, choisie = await self.joindre(id_)
+                else:
+                    conn, choisie = await self.joindre(id_)
             except S.ErreurSSH as e:
                 echecs += 1
                 # l'appareil a peut-être changé d'adresse : on le cherche par son nom (mDNS)
-                if e.code == "injoignable" and echecs % 3 == 0 and cx.get("nom_mdns"):
+                if e.code == "injoignable" and echecs % 3 == 0 and cx.get("nom_mdns") and cx.get("hote") not in (None, "pont"):
                     ip = await S.resoudre(cx["nom_mdns"])
                     if ip and ip != cx["hote"]:
                         try:
@@ -274,7 +473,7 @@ class Concentrateur:
                         except S.ErreurSSH:
                             conn = None
                         if conn:
-                            await self._servir(id_, conn)
+                            await self._servir(id_, conn, {"id": f"direct:{ip}", "type": "direct", "hote": ip, "port": cx.get("port", 22)})
                             attente, echecs = 2, 0
                             continue
                 self._probleme(id_, e.code, str(e))
@@ -282,13 +481,52 @@ class Concentrateur:
                 attente = min(attente * 2, 30)
                 continue
             debut = time.time()
-            await self._servir(id_, conn)
-            if time.time() - debut > 60:
+            await self._servir(id_, conn, choisie)
+            if time.time() - debut > 60 or id_ in self._changer:
                 attente, echecs = 2, 0
+            if id_ in self._changer:
+                continue                  # bascule voulue : on se reconnecte sans attendre
             await self._dormir(id_, attente)
             attente = min(attente * 2, 30)
 
-    async def _servir(self, id_, conn):
+    async def _chercher_voisins(self, id_, lien):
+        """Quels autres appareils cet appareil voit-il sur ses réseaux ? On lui demande de tester, une par une, les
+        adresses locales que les autres ont annoncées (aucun balayage du réseau) : ceux qu'il voit sont des cibles
+        qu'il peut relayer."""
+        vus = set()
+        for autre in self.stockage.appareils():
+            if autre["id"] == id_ or not autre.get("connexion"):
+                continue
+            for ip in R.adresses_locales(autre):
+                if ip in R.adresses_locales({"materiel": (self.stockage.appareil(id_) or {}).get("materiel")}):
+                    continue                       # c'est une adresse de l'appareil lui-même
+                try:
+                    rep = await commande_json(lien.conn, f"sonder {ip} {int((autre['connexion'] or {}).get('port') or 22)}", delai=8)
+                except ErreurAppareil:
+                    continue
+                if rep.get("ok"):
+                    vus.add(ip)
+        self.voisins[id_] = vus
+
+    async def _veiller_routes(self, id_):
+        """Tant que l'appareil est joint : met à jour ce que ses voisins voient, mesure toutes les routes et bascule
+        quand une autre devient nettement meilleure (voir routes.meilleure_route)."""
+        await asyncio.sleep(5)
+        while True:
+            lien = self.liens.get(id_)
+            if lien:
+                try:
+                    await self._chercher_voisins(id_, lien)
+                    await self.sonder_routes(id_)
+                    vers = R.meilleure_route(self.routes_de(id_), self.mesures_routes.get(id_, {}), self.politique(id_),
+                                             self.route_active.get(id_))
+                    if vers and self.liens.get(id_) is lien:
+                        self._basculer(id_, lien, vers, "meilleure route")
+                except (ErreurAppareil, OSError, asyncio.TimeoutError):
+                    pass
+            await asyncio.sleep(30)
+
+    async def _servir(self, id_, conn, route=None):
         """Une liaison : bonjour, puis lecture des messages jusqu'à la coupure."""
         lien = None
         try:
@@ -309,7 +547,10 @@ class Concentrateur:
             lien = Lien(id_, conn, processus, bonjour, conn.get_extra_info("peername", ("", 0))[0])
             self.liens[id_] = lien
             self.problemes.pop(id_, None)
-            self.stockage.enregistrer_appareil(id_, materiel=bonjour.get("materiel") or {}, vu=time.time())
+            if route:
+                self.route_active[id_] = route["id"]
+            self.stockage.enregistrer_appareil(
+                id_, materiel={**(bonjour.get("materiel") or {}), "reseau": bonjour.get("reseau") or {}}, vu=time.time())
             self.evenements.publier("appareil", self.etat(id_))
             while ligne := await processus.stdout.readline():
                 try:
@@ -324,6 +565,7 @@ class Concentrateur:
         finally:
             if lien and self.liens.get(id_) is lien:
                 del self.liens[id_]
+                self.route_active.pop(id_, None)
                 self.stockage.enregistrer_appareil(id_, vu=time.time())
                 for f in lien.attentes.values():
                     if not f.done():

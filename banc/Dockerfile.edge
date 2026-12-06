@@ -1,0 +1,8 @@
+# Appareil simulé : un Linux avec SSH et le vrai agent EdgesLab, installé par le vrai install.sh
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends openssh-server procps iproute2 iputils-ping ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -m -s /bin/bash edge && usermod -p '*' edge && mkdir -p /run/sshd \
+    && printf 'UsePAM no\nPasswordAuthentication no\nPermitRootLogin no\n' >> /etc/ssh/sshd_config
+COPY entree.sh /entree.sh
+CMD ["/entree.sh"]

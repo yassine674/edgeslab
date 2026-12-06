@@ -19,7 +19,7 @@
 # entier avant d'exécuter la moindre commande.
 set -euo pipefail
 
-VERSION_SCRIPT="1.5.0"
+VERSION_SCRIPT="1.6.0"
 DEPOT="${EDGESLAB_DEPOT:-yassine674/edgeslab}"
 BIN_DIR="$HOME/.local/bin"
 AGENT="$BIN_DIR/edgeslab-agent"
@@ -45,7 +45,7 @@ fi
 PONT_URL=""; PONT_JETON=""; CODE_APPAIRAGE=""
 # Lien de l'accueil de votre PC (EdgesLab > Ajouter un appareil > « Lien pour GitHub »). Une fois collé ici
 # et le script publié sur GitHub, une seule commande suffit sur n'importe quel appareil. Laisser vide sinon.
-LIEN_ACCUEIL="https://hp-elitebook-840-g5.tail3db437.ts.net/c/tOo1mC3YUqLKmIqURqZ0U-WTr_DE3xjG8xjBQsu9"
+LIEN_ACCUEIL="${EDGESLAB_LIEN_ACCUEIL-https://hp-elitebook-840-g5.tail3db437.ts.net/c/tOo1mC3YUqLKmIqURqZ0U-WTr_DE3xjG8xjBQsu9}"   # EDGESLAB_LIEN_ACCUEIL= (vide) : sans accueil (essais)
 INTERACTIF=false
 if [ -r /dev/tty ] && [ -w /dev/tty ] && (exec </dev/tty) 2>/dev/null; then
   INTERACTIF=true

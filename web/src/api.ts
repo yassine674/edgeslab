@@ -50,10 +50,10 @@ export type Appareil = {
   };
   modeles_locaux: { chemin: string; taille: number }[];
   mesure: Mesure | null;
-  liaison: { type: "local" | "passerelle" | "distant"; via?: string; adresse?: string } | null;
+  liaison: { type: "local" | "passerelle" | "distant" | "direct" | "via" | "pont" | "iroh"; via?: string; adresse?: string; route?: string } | null;
   activite: { type: string; libelle: string; tache: string; depuis: number } | null;
   moteur_choisi: { variante: string; acceleration: string; titre?: string; ok: boolean; sortie?: string; diagnostic?: { explication: string; commande: string | null } | null } | null;
-  connexion: { hote: string; utilisateur: string; port: number; via: string | null; empreinte: string | null } | null;
+  connexion: { hote: string; utilisateur: string; port: number; via: string | null; empreinte: string | null; route?: string | null; politique?: string } | null;
   probleme: { code: string; message: string; t?: number } | null;
   installes?: string[];
   observations?: any[];

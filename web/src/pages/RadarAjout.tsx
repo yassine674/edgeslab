@@ -66,10 +66,10 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
     for (const a of Object.values(appareils)) {
       l.push({
         cle: `a:${a.id}`, id: a.id, nom: a.nom, action: "ouvrir",
-        sous: a.fiche?.nom_carte || a.materiel?.modele || "",
+        sous: [a.fiche?.nom_carte || a.materiel?.modele || "", a.connexion?.route?.startsWith("via:") ? fr(`à travers ${appareils[a.connexion.route.split(":")[1]]?.nom ?? "un relais"}`, `through ${appareils[a.connexion.route.split(":")[1]]?.nom ?? "a relay"}`) : ""].filter(Boolean).join(" · "),
         genre: genreDe(`${a.nom} ${a.fiche?.nom_carte ?? ""} ${a.materiel?.modele ?? ""} ${a.materiel?.carte ?? ""}`),
         etat: a.en_ligne ? "connecte" : "hors",
-        lien: a.connexion?.hote === "pont" ? "internet" : "local",
+        lien: /^(pont|iroh)/.test(a.connexion?.route ?? (a.connexion?.hote === "pont" ? "pont" : "")) ? "internet" : "local",
       });
     }
     for (const x of accueil?.attente ?? []) {

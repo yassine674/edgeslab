@@ -182,6 +182,30 @@ PC (EdgesLab)  ──SSH, port 22──▶  appareil : sshd ──▶ agent ─�
 - **Mise à jour** : si l'agent d'un appareil est plus ancien que celui du PC, le PC envoie le
   nouveau à la connexion ; il est essayé avant de remplacer l'ancien.
 
+## Routes : plusieurs chemins vers un appareil
+
+Un appareil n'a pas un chemin, mais plusieurs, et EdgesLab choisit le meilleur. La liaison SSH est la
+même sur toutes les routes (même clé du PC, même empreinte d'hôte vérifiée) : seul le chemin change.
+
+| Route | Chemin | Exposition |
+|---|---|---|
+| Réseau local | le PC joint une adresse locale de l'appareil | rien d'ouvert |
+| À travers un appareil | un autre appareil déjà joint voit la cible (ex. la Jetson en RJ45 sur la Pi) | par un autre appareil |
+| iroh | tunnel chiffré, sans port public (à venir) | sans adresse publique |
+| Accueil du PC | l'appareil appelle l'accueil publié par Tailscale Funnel | adresse publique |
+
+- **Aucune configuration de montage** : chaque appareil joint teste les adresses locales que les autres annoncent
+  (`sonder`, une connexion TCP chacune, aucun balayage). S'il en voit une, il devient un relais possible.
+- **Choix** (fiche de l'appareil > Connexion) : *Automatique* (la plus rapide, la moins exposée à égalité à 20 %),
+  *La plus rapide*, *La plus sûre* (la moins exposée), ou une route forcée. Chaque route montre sa latence, son
+  débit (bouton « Débit »), son niveau d'exposition et, si elle est en panne, la raison.
+- **Bascule** : toutes les 30 s le PC mesure les routes ; il ne change que pour un vrai gain (60 % du coût) ou si
+  la route utilisée tombe, et revient à la meilleure dès qu'elle remarche. Les derniers changements sont notés.
+- **Sécurité** : une autre machine à une adresse apprise présente une autre empreinte SSH : la route est écartée,
+  jamais utilisée. Un relais ne passe jamais par la cible elle-même.
+- **Banc d'essai** : `banc/lancer.sh` monte PC, Pi et Jetson simulés dans Docker (la Jetson n'est branchée que sur
+  la Pi) avec les vrais agents et rejoue la découverte, la liaison à travers le relais et les mesures.
+
 ## Ajouter un appareil
 
 Il faut que SSH soit actif sur l'appareil (c'est le cas par défaut sur une Jetson ; sur une
@@ -264,7 +288,7 @@ d'Internet, et seulement pour chercher et télécharger de nouveaux modèles ou 
 (`.github/workflows/agent.yml`) :
 
 ```bash
-git tag v1.5.0 && git push origin v1.5.0
+git tag v1.6.0 && git push origin v1.6.0
 ```
 
 ## Développement
@@ -295,4 +319,4 @@ Aucune mesure n'a encore été faite sur la Raspberry Pi ni sur la Jetson.
 
 ## Plus tard (version avancée)
 
-- Appareils hors du réseau local (Headscale).
+- Route iroh (tunnel sans adresse publique) : voir `FEUILLE_DE_ROUTE.md`.

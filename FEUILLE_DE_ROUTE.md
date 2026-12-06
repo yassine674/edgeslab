@@ -2,7 +2,7 @@
 
 Fichier de suivi du projet : ce qui est fait, ce qui est promis, ce qu'on ne fait pas, et les
 remarques. À relire au début de chaque session de travail et à mettre à jour à chaque étape.
-Dernière mise à jour : 2026-12-06. **Version 1.5.0 : « Ajouter un appareil » refait (radar, lien d'accueil secret, commande GitHub, téléchargement direct des modèles, diagnostic de connexion).**
+Dernière mise à jour : 2026-12-06. **Version 1.6.0 : routes multiples (banc d'essai réseau, fenêtre Connexion). Version 1.5.0 : « Ajouter un appareil » refait (radar, lien d'accueil secret, commande GitHub, téléchargement direct des modèles, diagnostic de connexion).**
 
 ## Version 1 : fait
 
@@ -181,6 +181,33 @@ Ordre proposé par Claude, du plus utile pour le stage au plus lourd :
 - À faire : accueil dans un processus séparé et sans pouvoir, ouvert seulement quand « Ajouter un appareil » est ouvert
   ou qu'un appareil a perdu sa connexion ; modèle téléchargé directement par l'edge (SSH en secours) ;
   panneau « Connexion » de dépannage avec routes de secours (LAN direct, relais, iroh) ; refonte du reste de la page.
+
+Plan général du travail restant (phases, ordre, décisions) : `carriere/plans/2026-12-06-plan-general.md`.
+
+## Hors du réseau local : à terminer à 100 % (consigne de Yassine, 2026-12-06 : pas de « suffisant », on finit)
+
+Fait : accueil par Funnel, lien secret, code d'appairage, porte fermée hors de la page Ajouter, pont WebSocket, diagnostic.
+Reste, dans cet ordre :
+- [ ] Essai réel Funnel + Raspberry Pi (commande GitHub) et Jetson (Yassine, 2026-12-07).
+- [x] Plusieurs routes par appareil (direct, à travers un autre appareil, pont ; iroh à venir) : découverte sans
+      configuration, classement auto/rapide/sûr/forcé, bascule avec hystérésis, fenêtre Connexion (v1.6.0, banc Docker
+      `banc/lancer.sh` : tout passe).
+- [ ] Route de secours iroh (dumbpipe sur l'appareil, ticket envoyé à l'inscription) : le PC ne publie rien.
+- [x] Mesure du débit et de la latence de chaque route (fenêtre Connexion).
+- [ ] Accueil dans un processus séparé et sans pouvoir, ouvert seulement quand c'est utile.
+- [ ] Nettoyage : clé de test sur la Jetson (Yassine).
+
+## Intelligence de l'application (à cadrer avec Yassine, 2026-12-06)
+
+Existant : assistant de choix de modèle, diagnostic à règles, estimation recalée. À ajouter, du plus fondé au plus lourd :
+- [ ] Modèle de performance « roofline » : vitesse de génération prédite = bande passante / octets lus par token ;
+      l'écart avec le mesuré donne l'efficacité de l'appareil et cible le diagnostic.
+- [ ] Diagnostic causal à preuves : cause racine, preuves chiffrées, correction, gain attendu (via le roofline).
+- [ ] Auto-optimiseur : recherche des réglages (quantification, contexte, couches GPU, cœurs, lot, cache) sous la
+      contrainte de mémoire estimée, puis mesures réelles bornées.
+- [ ] Détection d'anomalies sur l'historique des mesures (dégradation thermique, régression après mise à jour).
+- [ ] Assistant en langage naturel qui explique les constats (ne décide pas) ; tourne sur l'edge, jamais sur le PC.
+- [ ] llm-modelfit : y reporter le calibrage llama.cpp d'EdgesLab (dépôt séparé, v0.3.0).
 
 ## Remarques
 

@@ -1,0 +1,30 @@
+# Banc d'essai réseau : le montage réel de Yassine, sans matériel.
+#
+#   PC ---- lan ---- pi ---- rj45 ---- jet
+#
+# Le PC ne voit que la Pi (réseau « lan »). La Jetson n'est branchée que sur la Pi (réseau « rj45 », sans accès
+# extérieur) : elle n'est joignable qu'À TRAVERS la Pi. Lancer : ./banc/lancer.sh
+services:
+  pi:
+    build: {context: ., dockerfile: Dockerfile.edge}
+    hostname: pi
+    volumes: ["../agent/dist/edgeslab-agent-linux-amd64:/agent:ro", "../agent/install.sh:/install.sh:ro", "./cles:/cles:ro"]
+    networks:
+      lan: {ipv4_address: 172.30.1.20}
+      rj45: {ipv4_address: 172.30.2.20}
+  jet:
+    build: {context: ., dockerfile: Dockerfile.edge}
+    hostname: jet
+    volumes: ["../agent/dist/edgeslab-agent-linux-amd64:/agent:ro", "../agent/install.sh:/install.sh:ro", "./cles:/cles:ro"]
+    networks:
+      rj45: {ipv4_address: 172.30.2.30}
+  pc:
+    image: python:3.12-slim
+    working_dir: /banc
+    volumes: ["../serveur:/serveur:ro", ".:/banc", "./cles:/cles"]
+    command: sleep infinity
+    networks:
+      lan: {ipv4_address: 172.30.1.10}
+networks:
+  lan: {ipam: {config: [{subnet: 172.30.1.0/24}]}}
+  rj45: {internal: true, ipam: {config: [{subnet: 172.30.2.0/24}]}}

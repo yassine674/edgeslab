@@ -30,6 +30,7 @@ import {
   type Appareil,
 } from "../api";
 import { Barre, Fait } from "../components/commun";
+import { RoutesAppareil } from "../components/Routes";
 import { Constats, compteConstats } from "../components/Constats";
 import {
   Depliable,
@@ -318,9 +319,11 @@ function FicheAppareil({ a }: { a: Appareil }) {
   const modeles = a.modeles_locaux ?? [];
   const tailleModeles = modeles.reduce((s, x) => s + (x.taille || 0), 0);
   const liaison =
-    a.liaison?.type === "passerelle"
+    a.liaison?.type === "passerelle" || a.liaison?.type === "via"
       ? `${t("via")} ${appareils[a.liaison.via!]?.nom ?? a.liaison.adresse}`
-      : fr("réseau local", "local network");
+      : a.liaison?.type === "pont" || a.liaison?.type === "iroh"
+        ? fr("Internet", "Internet")
+        : fr("réseau local", "local network");
   const accel =
     a.acceleration === "cpu"
       ? fr("processeur seul", "CPU only")
@@ -498,6 +501,8 @@ function FicheAppareil({ a }: { a: Appareil }) {
           <EtatTache x={enCours} />
         </a>
       )}
+
+      <RoutesAppareil a={a} />
 
       <Groupe titre={fr("En direct", "Live")}>
         {a.en_ligne && <Sante a={a} />}

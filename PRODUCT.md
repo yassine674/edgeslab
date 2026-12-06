@@ -16,7 +16,7 @@ Primary: the author (engineering intern working on "Efficient AI": local LLMs on
 EdgesLab finds, optimizes, runs and measures local LLMs on edge devices. The PC hosts the application and stores all data; each edge only runs a tiny agent (~9 MB RAM measured) so the model gets the memory. Success: pick a model, see per-device compatibility before downloading, accept or edit the automatic optimization (quantization, context, KV cache type, GPU layers, threads, micro-batch), run it, chat and test with live metrics, and compare results in a detailed dashboard.
 
 ## Positioning
-Optimization grounded in the device itself: the agent detects the hardware (physical cores, GPU and CUDA/Vulkan, glibc, RAM available now), the PC estimates memory with the author's own formulas (llm_modelfit) plus what llama.cpp really reserves, proposes settings per objective (fastest, least memory, least energy, balanced), and then measures to confirm. Heavy work (quantizing new versions, measuring quality by perplexity) runs on the PC, never on the edges.
+Optimization grounded in the device itself: the agent detects the hardware (physical cores, GPU and CUDA/Vulkan, glibc, RAM available now), the PC estimates memory with the project's own formulas (KV cache, buffers, calibrated on what llama.cpp really reserves) plus what llama.cpp really reserves, proposes settings per objective (fastest, least memory, least energy, balanced), and then measures to confirm. Heavy work (quantizing new versions, measuring quality by perplexity) runs on the PC, never on the edges.
 
 ## Operating Context
 - PC (Linux laptop, 14 GB RAM) runs Docker; EdgesLab is opened through its desktop app (or a browser on the PC).
