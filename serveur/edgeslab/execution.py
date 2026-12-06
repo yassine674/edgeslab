@@ -314,7 +314,7 @@ class Execution:
         return {"acceleration": accel, "couches_gpu": moteur.get("couches_gpu"), "vitesse_estimee": vitesse,
                 "reparti": reparti}
 
-    async def generer(self, appareil_id, corps, sur_morceau=None):
+    async def generer(self, appareil_id, corps, sur_morceau=None, discussion=None):
         """Envoie une requête de chat à llama-server sur l'appareil ; renvoie texte + mesures
         (avec le diagnostic de ce qui a pu freiner la réponse)."""
         lien = self.c.liens.get(appareil_id)
@@ -322,7 +322,7 @@ class Execution:
         texte, raisonnement, timings, fin = [], [], {}, {}
         premier = None
         try:
-            async for msg in self._flux(appareil_id, corps):
+            async for msg in self._flux(appareil_id, corps, discussion):
                 if msg.get("type") == "flux":
                     d = msg.get("donnees") or {}
                     if d.get("timings"):
@@ -368,8 +368,11 @@ class Execution:
             mesures["joules_par_token"] = mesures["puissance_moyenne_w"] / mesures["ecriture_tokens_s"]
         return {"texte": "".join(texte), "raisonnement": "".join(raisonnement), "mesures": mesures}
 
-    def _flux(self, appareil_id, corps):
-        return self.c.appeler_flux(appareil_id, "generer", {"corps": {**corps, "stream": True}}, delai_silence=300)
+    def _flux(self, appareil_id, corps, discussion=None):
+        params = {"corps": {**corps, "stream": True}}
+        if discussion:
+            params["discussion"] = discussion     # l'appareil garde une copie locale de la discussion
+        return self.c.appeler_flux(appareil_id, "generer", params, delai_silence=300)
 
     def lancer_reponse(self, discussion_id, contenu, image=None):
         d = self.stockage.discussion(discussion_id)
@@ -397,7 +400,8 @@ class Execution:
             try:
                 r = await self.generer(d["appareil"], {"messages": messages, "temperature": reglages.get("temperature", 0.7),
                                                        "max_tokens": reglages.get("max_tokens", 1024),
-                                                       "cache_prompt": True}, morceau)
+                                                       "cache_prompt": True}, morceau,
+                                      discussion={"id": discussion_id, "titre": self.stockage.discussion(discussion_id)["titre"]})
             finally:
                 self.c.definir_activite(d["appareil"])
             r["mesures"]["chargement_s"] = dem.get("chargement_s")

@@ -57,8 +57,11 @@ class Lien:
 
     async def envoyer(self, message):
         async with self.verrou:
-            self.processus.stdin.write((json.dumps(message) + "\n").encode())
-            await self.processus.stdin.drain()
+            try:
+                self.processus.stdin.write((json.dumps(message) + "\n").encode())
+                await self.processus.stdin.drain()
+            except (OSError, ConnectionError) as e:      # liaison coupée entre-temps (changement de route, coupure)
+                raise ErreurAppareil("la liaison avec l'appareil vient de se couper", "hors_ligne") from e
 
 
 async def commande(conn, demande, entree=None, delai=120):

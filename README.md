@@ -210,6 +210,21 @@ même sur toutes les routes (même clé du PC, même empreinte d'hôte vérifié
 - **Banc d'essai** : `banc/lancer.sh` monte PC, Pi et Jetson simulés dans Docker (la Jetson n'est branchée que sur
   la Pi) avec les vrais agents et rejoue la découverte, la liaison à travers le relais et les mesures.
 
+## Interface de l'edge
+
+Chaque agent sert un petit site web (embarqué dans le binaire) pour voir et mener des discussions avec le modèle qui
+tourne sur l'appareil, **même quand le PC est éteint** :
+
+- l'appareil garde une copie de ses discussions (`~/.local/share/edgeslab/discussions/`, un fichier JSON chacune) : celles
+  menées depuis EdgesLab y sont recopiées au passage, celles menées depuis l'interface de l'edge y sont écrites ;
+- elle n'écoute que `127.0.0.1:7865` (devant l'appareil, ou par SSH) ; l'accès depuis le réseau local est un réglage par
+  appareil (fiche de l'appareil > « Accessible depuis le réseau local »), éteint par défaut ; le nom d'hôte et l'origine de
+  chaque requête sont vérifiés ;
+- depuis EdgesLab, le bouton « Ouvrir » (fiche de l'appareil) la montre à travers la liaison déjà établie (SSH, quelle que
+  soit la route : réseau local, relais, iroh) : aucun port n'est ouvert sur l'appareil ;
+- pour envoyer un message, un modèle doit être chargé sur l'appareil (EdgesLab le démarre) ; sans modèle, l'interface
+  affiche les discussions mais refuse l'envoi avec un message clair.
+
 ## Ajouter un appareil
 
 Il faut que SSH soit actif sur l'appareil (c'est le cas par défaut sur une Jetson ; sur une

@@ -1,12 +1,13 @@
 # serveur EdgesLab (sur le PC, dans Docker) : API pour l'interface web (seulement sur ce PC),
 # et liaison avec les appareils, que le PC appelle lui-même par SSH (voir appareils.py).
 import asyncio
+import base64
 import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 import httpx
 import uvicorn
@@ -326,6 +327,69 @@ async def api_routes_debit(id_: str, corps: dict):
     """Mesure le débit d'une route (quelques Mo envoyés par l'appareil)."""
     mbps = await etat.concentrateur.mesurer_debit(id_, str(corps.get("route", "")))
     return {"debit_mbps": mbps, **etat.concentrateur.etat_routes(id_)}
+
+
+# --- interface de l'edge : le site de l'agent (127.0.0.1 de l'appareil) vu à travers la liaison existante ---------
+@app.get("/api/appareils/{id_}/interface")
+async def api_interface_racine(id_: str):
+    return RedirectResponse(f"/api/appareils/{id_}/interface/")
+
+
+@app.api_route("/api/appareils/{id_}/interface/{chemin:path}", methods=["GET", "POST", "DELETE"])
+async def api_interface(id_: str, chemin: str, requete: Request):
+    """Rejoue la requête sur l'interface de l'edge (aucun port ouvert : tout passe par la liaison SSH de l'agent)."""
+    if not etat.stockage.appareil(id_):
+        raise HTTPException(404, "appareil inconnu")
+    corps = (await requete.body())[:1 << 20].decode("utf-8", "replace")
+    cible = "/" + chemin + (f"?{requete.url.query}" if requete.url.query else "")
+    flux = etat.concentrateur.appeler_flux(id_, "interface.http", {"methode": requete.method, "chemin": cible, "corps": corps},
+                                           delai_silence=300)
+    entete = None
+    try:
+        async for msg in flux:
+            d = msg.get("donnees") or {}
+            if msg.get("type") == "flux" and "statut" in d:
+                entete = d
+                break
+    except ErreurAppareil as e:
+        await flux.aclose()
+        raise HTTPException(502 if e.code != "hors_ligne" else 503, str(e)) from e
+    if entete is None:
+        await flux.aclose()
+        raise HTTPException(502, "l'interface de l'edge n'a pas répondu")
+
+    async def morceaux():
+        try:
+            async for msg in flux:
+                if octets := (msg.get("donnees") or {}).get("octets"):
+                    yield base64.b64decode(octets)
+        except ErreurAppareil:
+            return
+        finally:
+            await flux.aclose()
+
+    entetes = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if entete.get("csp"):
+        entetes["Content-Security-Policy"] = entete["csp"]
+    return StreamingResponse(morceaux(), status_code=int(entete.get("statut") or 200),
+                             media_type=(entete.get("type_contenu") or "application/octet-stream"), headers=entetes)
+
+
+@app.get("/api/appareils/{id_}/interface-reglage")
+async def api_interface_reglage(id_: str):
+    """Réglage de l'interface de l'edge : port et accès depuis le réseau local (éteint par défaut)."""
+    try:
+        return await etat.concentrateur.appeler(id_, "interface.etat", delai=10)
+    except ErreurAppareil as e:
+        raise HTTPException(503, str(e)) from e
+
+
+@app.post("/api/appareils/{id_}/interface-reglage")
+async def api_interface_regler(id_: str, corps: dict):
+    try:
+        return await etat.concentrateur.appeler(id_, "interface.regler", {"lan": bool(corps.get("lan"))}, delai=15)
+    except ErreurAppareil as e:
+        raise HTTPException(503, str(e)) from e
 
 
 @app.post("/api/appareils/{id_}/connexion/diagnostic")

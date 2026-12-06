@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Interface de l'edge</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="cadre">
+  <aside class="lateral">
+    <header class="marque">
+      <span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>
+      <div><div class="nom" id="nom">Edge</div><div class="sous" id="sous-nom">interface locale</div></div>
+    </header>
+    <button class="nouveau" id="nouveau">Nouvelle discussion</button>
+    <nav class="liste" id="liste" aria-label="Discussions"></nav>
+    <footer class="etat" id="etat" aria-live="polite"></footer>
+  </aside>
+  <main class="principal">
+    <div class="fil" id="fil" role="log" aria-live="polite"></div>
+    <form class="saisie" id="formulaire" autocomplete="off">
+      <textarea id="texte" rows="1" placeholder="Écrire au modèle de cet appareil…" aria-label="Message"></textarea>
+      <button type="submit" id="envoyer">Envoyer</button>
+    </form>
+  </main>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

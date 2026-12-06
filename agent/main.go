@@ -148,6 +148,7 @@ func main() {
 	a := NouvelAgent(c)
 	go a.Pont(context.Background())
 	go Iroh(context.Background(), c)
+	a.LancerInterface()
 	if err := a.Servir(); err != nil {
 		log.Fatal(err)
 	}

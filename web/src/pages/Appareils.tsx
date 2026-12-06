@@ -31,6 +31,7 @@ import {
 } from "../api";
 import { Barre, Fait } from "../components/commun";
 import { RoutesAppareil } from "../components/Routes";
+import { InterfaceEdge } from "../components/InterfaceEdge";
 import { Constats, compteConstats } from "../components/Constats";
 import {
   Depliable,
@@ -702,6 +703,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
             </button>
           }
         />
+        <InterfaceEdge a={a} />
       </Groupe>
 
       <Groupe titre={fr("Inférence", "Inference")}>

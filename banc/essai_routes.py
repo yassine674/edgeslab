@@ -5,6 +5,7 @@
 Jetson ajoutée avec son adresse RJ45 seulement, sans qu'on dise « passe par la Pi » : EdgesLab doit trouver tout seul
 que la Pi la voit, la joindre à travers elle, mesurer les deux routes et afficher la route utilisée."""
 import asyncio
+import base64
 import json
 import sys
 import tempfile
@@ -95,6 +96,33 @@ async def principal():
         mbps = await c.mesurer_debit(pi["id"], "iroh")
         verifier(mbps > 0.1, f"débit par iroh : {mbps} Mbit/s")
         c.regler_politique(pi["id"], "auto")
+
+        print("6. interface de l'edge, vue depuis le PC à travers la liaison (aucun port ouvert sur la Pi)")
+        await asyncio.sleep(3)
+        verifier(await attendre(lambda: pi["id"] in c.liens, 40), "la liaison avec la Pi est rétablie après la bascule de route")
+        async def http(methode, chemin, corps=""):
+            statut, octets = None, b""
+            async for msg in c.appeler_flux(pi["id"], "interface.http", {"methode": methode, "chemin": chemin, "corps": corps}):
+                d = msg.get("donnees") or {}
+                if "statut" in d:
+                    statut = d["statut"]
+                if d.get("octets"):
+                    octets += base64.b64decode(d["octets"])
+            return statut, octets
+        st_, page = await http("GET", "/")
+        verifier(st_ == 200 and b"Interface de l'edge" in page, f"la page de l'interface est servie ({st_}, {len(page)} octets)")
+        st_, brut = await http("GET", "/api/etat")
+        etat_edge = json.loads(brut)
+        verifier(st_ == 200 and etat_edge["moteur"]["etat"] == "arret" and etat_edge["interface"]["lan"] is False,
+                 f"état lu sur l'appareil : moteur {etat_edge['moteur']['etat']}, accès réseau local éteint")
+        st_, brut = await http("GET", "/api/discussions")
+        verifier(st_ == 200 and json.loads(brut)["discussions"] == [], "aucune discussion au départ")
+        st_, brut = await http("POST", "/api/chat", json.dumps({"message": "bonjour"}))
+        verifier(st_ == 409, f"envoyer sans modèle chargé est refusé proprement ({st_})")
+        rep = await c.appeler(pi["id"], "interface.regler", {"lan": True})
+        verifier(rep["lan"] is True, "l'accès réseau local peut être allumé")
+        await c.appeler(pi["id"], "interface.regler", {"lan": False})
+        verifier((await c.appeler(pi["id"], "interface.etat"))["lan"] is False, "… et éteint")
     finally:
         await c.arreter()
     print("\nRÉSULTAT :", "TOUT PASSE" if not echecs else f"{len(echecs)} échec(s)")

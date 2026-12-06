@@ -192,6 +192,10 @@ Reste, dans cet ordre :
 - [x] Plusieurs routes par appareil (direct, à travers un autre appareil, pont ; iroh à venir) : découverte sans
       configuration, classement auto/rapide/sûr/forcé, bascule avec hystérésis, fenêtre Connexion (v1.6.0, banc Docker
       `banc/lancer.sh` : tout passe).
+- [x] Interface de l'edge (phase 3) : site embarqué dans l'agent (`interface.go`, `discussions.go`, `interface/`), copie
+      locale des discussions, vue depuis l'application (bouton « Ouvrir », accès réseau local en réglage), essai dans le
+      banc. Reste : lancement automatique en plein écran sur l'écran de l'edge (kiosque), démarrage du modèle depuis
+      l'interface de l'edge.
 - [x] Route iroh : agent (`iroh.go`, installation vérifiée de dumbpipe, commande `iroh`), PC (`iroh.py`), ticket annoncé et
       mémorisé, essai de bout en bout dans le banc (mesure, liaison complète, débit).
 - [ ] Route de secours iroh (dumbpipe sur l'appareil, ticket envoyé à l'inscription) : le PC ne publie rien.

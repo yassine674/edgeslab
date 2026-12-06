@@ -38,12 +38,14 @@ type Agent struct {
 	annuler  map[string]context.CancelFunc
 	verrou   sync.Mutex
 	ecran    *exec.Cmd // serveur d'écran lancé pour un partage, arrêté à la fin
+	disc     *StockDiscussions
+	iface    *Interface
 	session  net.Conn
 	sessionM sync.Mutex
 }
 
 func NouvelAgent(c *Config) *Agent {
-	return &Agent{c: c, capteurs: NouveauxCapteurs(), moteur: &Moteur{Etat: "arret"}, rpc: &ServeurRPC{}, annuler: map[string]context.CancelFunc{}}
+	return &Agent{c: c, capteurs: NouveauxCapteurs(), moteur: &Moteur{Etat: "arret"}, rpc: &ServeurRPC{}, annuler: map[string]context.CancelFunc{}, disc: NouveauStockDiscussions(c)}
 }
 
 func jsonEncode(v any) ([]byte, error) { return json.Marshal(v) }
@@ -242,6 +244,23 @@ func (a *Agent) executer(parent context.Context, msg map[string]any) {
 	case "rpc.etat":
 		reponse = a.etatRPC()
 		delete(reponse, "type")
+	case "interface.http":
+		err = a.interfaceHTTP(ctx, req, p)
+		if err == nil {
+			return // "fin" déjà envoyé
+		}
+	case "interface.etat":
+		reponse = map[string]any{"ok": true}
+		if a.iface != nil {
+			reponse = a.iface.Etat()
+		}
+	case "interface.regler":
+		lan, _ := p["lan"].(bool)
+		if a.iface == nil {
+			err = errors.New("l'interface de l'edge n'est pas démarrée")
+		} else if err = a.iface.RegLAN(lan); err == nil {
+			reponse = a.iface.Etat()
+		}
 	case "generer":
 		err = a.generer(ctx, req, p)
 		if err == nil {

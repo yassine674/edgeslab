@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"os"
@@ -413,29 +414,29 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 		"distants": distants, "port": port}, nil
 }
 
-// relaie une requête de chat à llama-server et renvoie chaque morceau du flux au PC
-func (a *Agent) generer(ctx context.Context, req string, p map[string]any) error {
+// chatLlama envoie une requête de chat en flux à llama-server et appelle surDonnees pour chaque morceau reçu.
+// Renvoie le délai avant le premier contenu et la durée totale (secondes).
+func (a *Agent) chatLlama(ctx context.Context, corps any, surDonnees func(map[string]any)) (premier, duree float64, err error) {
 	a.moteur.mu.Lock()
 	port, etat := a.moteur.Port, a.moteur.Etat
 	a.moteur.mu.Unlock()
 	if etat != "pret" {
-		return errors.New("le moteur n'est pas prêt")
+		return 0, 0, errors.New("le moteur n'est pas prêt")
 	}
-	corps, _ := jsonEncode(p["corps"])
+	brut, _ := jsonEncode(corps)
 	r, _ := http.NewRequestWithContext(ctx, "POST", fmt.Sprintf("http://127.0.0.1:%d/v1/chat/completions", port),
-		strings.NewReader(string(corps)))
+		strings.NewReader(string(brut)))
 	r.Header.Set("Content-Type", "application/json")
 	debut := time.Now()
 	rep, err := (&http.Client{}).Do(r)
 	if err != nil {
-		return err
+		return 0, 0, err
 	}
 	defer rep.Body.Close()
 	if rep.StatusCode != 200 {
 		b, _ := io.ReadAll(io.LimitReader(rep.Body, 2000))
-		return fmt.Errorf("llama-server a répondu %d : %s", rep.StatusCode, string(b))
+		return 0, 0, fmt.Errorf("llama-server a répondu %d : %s", rep.StatusCode, string(b))
 	}
-	var premier float64
 	s := bufio.NewScanner(rep.Body)
 	s.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for s.Scan() {
@@ -454,12 +455,54 @@ func (a *Agent) generer(ctx context.Context, req string, p map[string]any) error
 		if premier == 0 && aDuContenu(donnees) {
 			premier = time.Since(debut).Seconds()
 		}
-		a.envoyer(map[string]any{"type": "flux", "req": req, "donnees": donnees})
+		surDonnees(donnees)
 	}
 	if err := s.Err(); err != nil {
+		return 0, 0, err
+	}
+	return premier, time.Since(debut).Seconds(), nil
+}
+
+// contenuDuMorceau : le texte de réponse d'un morceau de flux (sans le raisonnement)
+func contenuDuMorceau(d map[string]any) string {
+	var b strings.Builder
+	choix, _ := d["choices"].([]any)
+	for _, c := range choix {
+		cm, _ := c.(map[string]any)
+		delta, _ := cm["delta"].(map[string]any)
+		if s, _ := delta["content"].(string); s != "" {
+			b.WriteString(s)
+		}
+	}
+	return b.String()
+}
+
+// relaie une requête de chat à llama-server et renvoie chaque morceau du flux au PC ; garde une copie de la
+// discussion sur l'appareil quand le PC en indique l'identifiant
+func (a *Agent) generer(ctx context.Context, req string, p map[string]any) error {
+	var reponse strings.Builder
+	premier, duree, err := a.chatLlama(ctx, p["corps"], func(d map[string]any) {
+		reponse.WriteString(contenuDuMorceau(d))
+		a.envoyer(map[string]any{"type": "flux", "req": req, "donnees": d})
+	})
+	if err != nil {
 		return err
 	}
-	a.envoyer(map[string]any{"type": "fin", "req": req, "ttft_s": premier, "duree_s": time.Since(debut).Seconds()})
+	if disc, ok := p["discussion"].(map[string]any); ok {
+		id, _ := disc["id"].(string)
+		titre, _ := disc["titre"].(string)
+		corps, _ := p["corps"].(map[string]any)
+		msgs, _ := corps["messages"].([]any)
+		a.moteur.mu.Lock()
+		modele := a.moteur.Modele
+		a.moteur.mu.Unlock()
+		if id != "" {
+			if err := a.disc.EnregistrerEchange(id, titre, filepath.Base(modele), "pc", msgs, reponse.String()); err != nil {
+				log.Printf("copie de la discussion impossible : %v", err)
+			}
+		}
+	}
+	a.envoyer(map[string]any{"type": "fin", "req": req, "ttft_s": premier, "duree_s": duree})
 	return nil
 }
 
