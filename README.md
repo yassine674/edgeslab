@@ -66,8 +66,17 @@ edge, d'autres edges du même réseau prêtent leur mémoire (mode RPC de llama.
 - Les couches sont réparties au prorata de la mémoire utilisable de chaque appareil : `-ngl` donne
   aux aides leurs couches, `-ts` les partage entre elles, le reste reste sur le principal avec les
   embeddings et la sortie. Le plan (couches et mémoire ≈ par appareil) est affiché avant de lancer.
+- Une barre montre les couches de chaque appareil ; un curseur par frontière permet de s'écarter de la
+  répartition recommandée (le trait pointillé), avec mémoire et verdict recalculés en direct. Un
+  appareil qui dépasse sa mémoire bloque le lancement.
+- Vitesse prédite : chaque token relit les poids de chaque appareil (bande passante × rendement), plus
+  un aller-retour réseau par aide, mesuré par le principal lui-même vers l'adresse locale de l'aide.
+  Si le réseau pèse plus de la moitié du temps par token, l'interface le dit.
 - Même version de llama.cpp exigée sur tous les appareils (le protocole RPC change d'une version à
-  l'autre) ; les aides doivent être joignables directement (pas derrière une passerelle).
+  l'autre). Le principal doit joindre l'aide sur une adresse du réseau local qu'elle annonce.
+- Seul le découpage par couches (pipeline) est géré. Le parallélisme tensoriel (chaque couche coupée
+  entre appareils) n'est pas implémenté : il impose une synchronisation par couche, trop coûteuse
+  sur un réseau.
 - Sécurité : le serveur RPC n'a pas de mot de passe. Il n'écoute que sur l'adresse réseau local de
   l'aide, sur un port tiré au hasard, et seulement pendant la discussion. Rien n'est ouvert sur le PC.
 - Mesuré sur deux appareils simulés limités à 260 Mo de RAM chacun, avec un modèle de 291 Mo

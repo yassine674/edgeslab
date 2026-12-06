@@ -14,8 +14,68 @@ const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 type Plan = {
   possible: boolean;
   couches: number;
-  appareils: { id: string; nom: string; role: string; couches: number; memoire: number; utilisable: number; verdict: string; mesure?: number }[];
+  manuel: boolean;
+  vitesse: null | { tokens_s: number | null; calcul_ms: number; reseau_ms: number; reseau_mesure: boolean; part_reseau: number; reseau_domine: boolean };
+  appareils: { id: string; nom: string; role: string; couches: number; recommande: number; memoire: number; utilisable: number; verdict: string; mesure?: number }[];
 };
+
+// Barre de répartition : un segment par appareil, largeur = couches ; un curseur par frontière entre deux appareils voisins.
+function BarreRepartition({ plan, couches, changer }: { plan: Plan; couches: number[]; changer: (c: number[] | null) => void }) {
+  const L = plan.couches;
+  const rec = plan.appareils.map((x) => x.recommande);
+  const frontieres = couches.slice(0, -1).map((_, i) => couches.slice(0, i + 1).reduce((a, b) => a + b, 0));
+  const frontRec = rec.slice(0, -1).map((_, i) => rec.slice(0, i + 1).reduce((a, b) => a + b, 0));
+  function deplacer(i: number, valeur: number) {
+    const f = [...frontieres];
+    f[i] = Math.max(i ? f[i - 1] : 0, Math.min(valeur, i < f.length - 1 ? f[i + 1] : L));
+    const n = [f[0], ...f.slice(1).map((x, k) => x - f[k]), L - f[f.length - 1]];
+    changer(n);
+  }
+  return (
+    <div className="rp-barre" role="group" aria-label={fr("Répartition des couches", "Layer split")}>
+      <div className="rp-segments">
+        {plan.appareils.map((x, i) => (
+          <div key={x.id} className={`rp-seg v-${x.verdict}`} style={{ flexGrow: Math.max(couches[i], 0.0001) }} title={`${x.nom} : ${couches[i]}`}>
+            {couches[i] > 0 && <span className="rp-nom">{x.nom}</span>}
+            <span className="rp-n num">{couches[i]}</span>
+          </div>
+        ))}
+        {frontRec.map((f, i) => (
+          <span key={i} className="rp-rec" style={{ left: `${(f / L) * 100}%` }} aria-hidden />
+        ))}
+      </div>
+      {frontieres.map((f, i) => (
+        <label key={i} className="rp-curseur">
+          <span className="petit faible">{plan.appareils[i].nom} → {plan.appareils[i + 1].nom}</span>
+          <input type="range" min={0} max={L} step={1} value={f} onChange={(e) => deplacer(i, Number(e.target.value))}
+                 aria-label={`${plan.appareils[i].nom} / ${plan.appareils[i + 1].nom}`} />
+        </label>
+      ))}
+      <span className="rp-pied petit">
+        <span className="tres-faible">{fr("Le trait marque la répartition recommandée (selon la mémoire de chacun).", "The tick marks the recommended split (based on each device's memory).")}</span>
+        {plan.manuel && <button className="btn" onClick={() => changer(null)}>{fr("Revenir à la recommandée", "Back to recommended")}</button>}
+      </span>
+    </div>
+  );
+}
+
+// Vitesse prédite : calcul de chaque étape + trajets réseau mesurés par le principal ; alerte si le réseau domine.
+function VitesseRepartition({ v }: { v: Plan["vitesse"] }) {
+  if (!v || v.tokens_s === null) return <p className="tres-faible petit" style={{ margin: 0 }}>{fr("Vitesse prédite indisponible : bande passante mémoire inconnue sur un des appareils.", "Predicted speed unavailable: memory bandwidth unknown on one of the devices.")}</p>;
+  return (
+    <div className="rp-vitesse">
+      <span><b className="num">≈ {v.tokens_s.toLocaleString(langueActuelle())}</b> {fr("tokens/s prédits", "tokens/s predicted")}</span>
+      <span className="faible petit num">
+        {fr("calcul", "compute")} {v.calcul_ms} ms · {fr("réseau", "network")} {v.reseau_mesure ? `${v.reseau_ms} ms` : "?"} {fr("par token", "per token")}
+      </span>
+      {v.reseau_domine && (
+        <span className="petit erreur-texte">
+          {fr("Le réseau pèse plus de la moitié du temps par token : ajouter un appareil ou déplacer des couches vers un lien plus lent ralentira encore.", "The network takes over half of each token's time: adding a device or moving layers across a slower link will slow things down further.")}
+        </span>
+      )}
+    </div>
+  );
+}
 
 export function Repartition({ depot, principal, formats, format: formatPropose, contexte, typeKv, objectif }: {
   depot: string; principal: Appareil; formats: string[]; format?: string; contexte: number; typeKv?: string; objectif: string;
@@ -28,17 +88,31 @@ export function Repartition({ depot, principal, formats, format: formatPropose, 
   const [format, setFormat] = useState(formatPropose ?? formats.find((f) => f.startsWith("Q4_K_M")) ?? formats[0] ?? "");
   const [res, setRes] = useState<{ problemes: string[]; plan: Plan } | null>(null);
   const [tache, setTache] = useState<string | null>(null);
+  // null = répartition recommandée ; sinon les couches choisies au curseur (un nombre par appareil, principal en premier)
+  const [couches, setCouches] = useState<number[] | null>(null);
 
   useEffect(() => {
     if (formatPropose) setFormat(formatPropose);
   }, [formatPropose]);
+  useEffect(() => setCouches(null), [aides.join(","), format, contexte, typeKv, principal.id]);
   useEffect(() => {
-    setRes(null);
-    if (!aides.length || !format) return;
-    api<any>("/api/repartition", { corps: { depot, format, principal: principal.id, aides, contexte, type_kv: typeKv } })
-      .then(setRes)
-      .catch((e) => toast(e.message, "erreur"));
-  }, [aides.join(","), format, contexte, typeKv, principal.id]);
+    if (!aides.length || !format) return setRes(null);
+    let actuel = true;
+    // pendant qu'on déplace un curseur, on attend la fin du geste avant de redemander le plan
+    const delai = setTimeout(() => {
+      api<any>("/api/repartition", { corps: { depot, format, principal: principal.id, aides, contexte, type_kv: typeKv, couches } })
+        .then((r) => actuel && setRes(r))
+        .catch((e) => {
+          if (!actuel) return;
+          toast(e.message, "erreur");
+          setCouches(null);
+        });
+    }, couches ? 150 : 0);
+    return () => {
+      actuel = false;
+      clearTimeout(delai);
+    };
+  }, [aides.join(","), format, contexte, typeKv, principal.id, couches?.join(",")]);
 
   const idModele = `${depot}:${format}`;
   const prep = tache ? taches[tache] : null;
@@ -54,7 +128,7 @@ export function Repartition({ depot, principal, formats, format: formatPropose, 
 
   async function creer() {
     try {
-      const d = await api<any>("/api/discussions", { corps: { appareil: principal.id, modele: idModele, reglages: { objectif, contexte, aides } } });
+      const d = await api<any>("/api/discussions", { corps: { appareil: principal.id, modele: idModele, reglages: { objectif, contexte, aides, ...(couches ? { couches } : {}) } } });
       naviguer(`/discuter/${d.id}`);
     } catch (e: any) {
       toast(e.message, "erreur");
@@ -115,6 +189,7 @@ export function Repartition({ depot, principal, formats, format: formatPropose, 
             {res.problemes.map((x) => (
               <p key={x} className="petit erreur-texte" style={{ margin: 0 }}>{x}</p>
             ))}
+            <BarreRepartition plan={res.plan} couches={couches ?? res.plan.appareils.map((x) => x.couches)} changer={setCouches} />
             <table className="donnees">
               <thead>
                 <tr>
@@ -137,7 +212,14 @@ export function Repartition({ depot, principal, formats, format: formatPropose, 
                 ))}
               </tbody>
             </table>
-            {!res.plan.possible && <p className="petit erreur-texte" style={{ margin: 0 }}>{fr("Même réparti sur ces appareils, le modèle ne tient pas : ajoutez un aide ou prenez une version plus légère.", "Even split across these devices, the model does not fit: add a helper or pick a lighter version.")}</p>}
+            <VitesseRepartition v={res.plan.vitesse} />
+            {!res.plan.possible && (
+              <p className="petit erreur-texte" style={{ margin: 0 }}>
+                {res.plan.manuel
+                  ? fr("Avec cette répartition, un appareil dépasse sa mémoire : déplacez un curseur ou revenez à la recommandée.", "With this split a device runs out of memory: move a slider or go back to the recommended one.")
+                  : fr("Même réparti sur ces appareils, le modèle ne tient pas : ajoutez un aide ou prenez une version plus légère.", "Even split across these devices, the model does not fit: add a helper or pick a lighter version.")}
+              </p>
+            )}
           </>
         )}
         {aides.length > 0 && (

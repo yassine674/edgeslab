@@ -14,6 +14,7 @@ from . import estimation as E
 
 MIO = 1024 ** 2
 SURCOUT_AIDE = 30 * MIO     # processus ggml-rpc-server (mesuré : 25 à 30 Mio sur le PC)
+PART_RESEAU_ALERTE = 0.5    # au-delà, le réseau pèse plus que le calcul : ajouter un appareil ralentit
 REMPLISSAGE = 0.85          # même marge que le verdict « tient » d'un seul appareil
 
 
@@ -40,7 +41,8 @@ def profil(e):
     """Mémoire utilisable d'un appareil (même budget que pour un seul appareil)."""
     mat, mesure = e.get("materiel") or {}, e.get("mesure") or {}
     utilisable = E.budget(mat.get("ram_totale") or 0, mesure.get("ram_disponible") or mat.get("ram_disponible") or 0)["utilisable"]
-    return {"id": e["id"], "nom": e["nom"], "utilisable": utilisable}
+    return {"id": e["id"], "nom": e["nom"], "utilisable": utilisable,
+            "bande_passante_go_s": (e.get("fiche") or {}).get("bande_passante_go_s"), "rendement": e.get("rendement")}
 
 
 def verifier(principal, aides):
@@ -54,9 +56,6 @@ def verifier(principal, aides):
             problemes.append(f"{e['nom']} est hors ligne")
         elif not (e.get("moteur_choisi") or {}).get("ok"):
             problemes.append(f"{e['nom']} n'a pas de moteur llama.cpp installé")
-    for e in aides:
-        if (e.get("connexion") or {}).get("via"):
-            problemes.append(f"{e['nom']} est derrière une passerelle : le principal ne peut pas le joindre directement")
     builds = {e["nom"]: build_moteur(e) for e in tous}
     if None in builds.values():
         inconnus = [n for n, b in builds.items() if b is None]
@@ -67,9 +66,12 @@ def verifier(principal, aides):
     return problemes
 
 
-def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=True, compat=None):
-    """appareils : [{id, nom, utilisable}], le principal en premier.
-    -> couches par appareil, -ngl et -ts pour llama-server, mémoire ≈ par appareil, verdicts."""
+def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=True, compat=None, manuel=None, rtt_ms=None):
+    """appareils : [{id, nom, utilisable, bande_passante_go_s?, rendement?}], le principal en premier.
+    manuel : couches voulues par appareil (même ordre, somme = nombre de couches) à la place de la répartition
+    recommandée, qui est toujours calculée et renvoyée (« recommande »).
+    rtt_ms : latence aller-retour mesurée du principal vers chaque aide (même ordre que les aides).
+    -> couches par appareil, -ngl et -ts pour llama-server, mémoire ≈ par appareil, verdicts, vitesse prédite."""
     L = arch["num_layers"]
     est = E.estimer(arch, poids_octets, contexte, type_kv, type_kv, micro_lot, flash, "cpu", 0, compat)
     nb_param = arch.get("nb_param") or 0
@@ -81,29 +83,62 @@ def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=
     capacites = [max(0.0, REMPLISSAGE * a["utilisable"] - f) for a, f in zip(appareils, fixes)]
     maxi = [int(c // par_couche) for c in capacites]
 
-    couches = [0] * len(appareils)
+    recommande = [0] * len(appareils)
     if sum(maxi) >= L:
         total = sum(capacites)
         voulu = [L * c / total for c in capacites]
-        couches = [min(m, int(v)) for m, v in zip(maxi, voulu)]
+        recommande = [min(m, int(v)) for m, v in zip(maxi, voulu)]
         # les couches qui restent vont là où il reste le plus de place
-        while sum(couches) < L:
-            i = max((j for j in range(len(couches)) if couches[j] < maxi[j]), key=lambda j: voulu[j] - couches[j])
-            couches[i] += 1
-        possible = True
+        while sum(recommande) < L:
+            i = max((j for j in range(len(recommande)) if recommande[j] < maxi[j]), key=lambda j: voulu[j] - recommande[j])
+            recommande[i] += 1
+
+    if manuel is not None:
+        if len(manuel) != len(appareils) or any(not isinstance(x, int) or isinstance(x, bool) or x < 0 for x in manuel):
+            raise ErreurRepartition("répartition manuelle invalide : un nombre de couches par appareil")
+        if sum(manuel) != L:
+            raise ErreurRepartition(f"la somme des couches doit faire {L} (elle fait {sum(manuel)})")
+        couches = list(manuel)
     else:
-        possible = False
+        couches = recommande
 
     lignes = []
     for i, a in enumerate(appareils):
         memoire = int(fixes[i] + couches[i] * par_couche)
         b = {"utilisable": a["utilisable"]}
         lignes.append({"id": a["id"], "nom": a["nom"], "role": "principal" if i == 0 else "aide", "couches": couches[i],
-                       "memoire": memoire, "utilisable": a["utilisable"],
-                       "verdict": E.verdict(memoire, b) if possible else "trop_gros"})
+                       "recommande": recommande[i], "memoire": memoire, "utilisable": a["utilisable"],
+                       "maxi": maxi[i], "verdict": E.verdict(memoire, b)})
+    possible = all(x["verdict"] != "trop_gros" for x in lignes) if manuel is not None else sum(maxi) >= L
+    if not possible and manuel is None:
+        for x in lignes:
+            x["verdict"] = "trop_gros"
     aides = couches[1:]
-    return {"possible": possible, "couches": L, "ngl": sum(aides), "ts": aides,
-            "total": sum(x["memoire"] for x in lignes), "seul": est["total"], "appareils": lignes}
+    return {"possible": possible, "couches": L, "ngl": sum(aides), "ts": aides, "manuel": manuel is not None,
+            "total": sum(x["memoire"] for x in lignes), "seul": est["total"], "appareils": lignes,
+            "vitesse": vitesse(appareils, couches, par_couche, rtt_ms)}
+
+
+def vitesse(appareils, couches, octets_par_couche, rtt_ms=None):
+    """Vitesse d'écriture prédite d'un modèle réparti en pipeline (une couche après l'autre, d'un appareil à l'autre).
+    Chaque token relit les poids de chaque appareil : temps = octets lus / (bande passante × rendement), puis un
+    aller-retour réseau par aide. Renvoie None si une bande passante manque. L'écart au mesuré dit si le réseau pèse."""
+    etapes, calcul_ms = [], 0.0
+    for a, n in zip(appareils, couches):
+        bp, rend = a.get("bande_passante_go_s"), a.get("rendement") or 0.45
+        if not bp:
+            return None
+        ms = n * octets_par_couche / (bp * 1e9 * rend) * 1000
+        etapes.append({"id": a["id"], "ms": round(ms, 1)})
+        calcul_ms += ms
+    reseau_ms, connu = 0.0, rtt_ms is not None
+    if connu:
+        reseau_ms = sum(float(r) for r, n in zip(rtt_ms, couches[1:]) if n)
+    total = calcul_ms + reseau_ms
+    part = reseau_ms / total if total else 0.0
+    return {"tokens_s": round(1000 / total, 2) if total else None, "calcul_ms": round(calcul_ms, 1),
+            "reseau_ms": round(reseau_ms, 1), "reseau_mesure": connu, "part_reseau": round(part, 2),
+            "reseau_domine": connu and part > PART_RESEAU_ALERTE, "etapes": etapes}
 
 
 def arguments(args, adresses, p):

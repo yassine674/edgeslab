@@ -721,9 +721,24 @@ async def api_repartition(corps: dict):
         if not v or not fiche.get("architecture"):
             raise HTTPException(404, "version introuvable")
         arch, taille = fiche["architecture"], v["taille_octets"]
-    p = RP.plan(arch, taille, int(corps.get("contexte") or 4096), corps.get("type_kv") or "q8_0",
-                [RP.profil(e) for e in [principal] + aides], compat=principal.get("compat"))
-    return {"problemes": RP.verifier(principal, aides), "plan": p}
+    problemes = RP.verifier(principal, aides)
+    # le principal mesure lui-même le trajet vers chaque aide : c'est celui que prendront les tenseurs
+    rtt, joignables = [], True
+    for e in aides:
+        j = await etat.concentrateur.joindre_depuis(principal["id"], e["id"]) if principal.get("en_ligne") and e.get("en_ligne") else None
+        if j:
+            rtt.append(j["ms"])
+        else:
+            joignables = False
+            if principal.get("en_ligne") and e.get("en_ligne"):
+                problemes.append(f"{principal['nom']} ne joint {e['nom']} sur aucune adresse du réseau local")
+    try:
+        p = RP.plan(arch, taille, int(corps.get("contexte") or 4096), corps.get("type_kv") or "q8_0",
+                    [RP.profil(e) for e in [principal] + aides], compat=principal.get("compat"),
+                    manuel=corps.get("couches"), rtt_ms=rtt if joignables and aides else None)
+    except RP.ErreurRepartition as e:
+        raise HTTPException(422, str(e))
+    return {"problemes": problemes, "plan": p}
 
 
 @app.post("/api/assistant")

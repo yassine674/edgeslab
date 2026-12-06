@@ -531,6 +531,23 @@ class Concentrateur:
                     vus.add(ip)
         self.voisins[id_] = vus
 
+    async def joindre_depuis(self, principal_id, aide_id):
+        """Adresse locale de l'aide que le principal atteint, avec le temps aller-retour mesuré par le principal
+        lui-même (c'est ce trajet que prendront les tenseurs). {ip, ms} ou None si aucune adresse n'est joignable."""
+        aide = self.stockage.appareil(aide_id)
+        lien = self.liens.get(principal_id)
+        if not aide or not lien:
+            return None
+        port = int((aide.get("connexion") or {}).get("port") or 22)
+        for ip in R.adresses_locales(aide):
+            try:
+                rep = await commande_json(lien.conn, f"sonder {ip} {port}", delai=8)
+            except ErreurAppareil:
+                continue
+            if rep.get("ok"):
+                return {"ip": ip, "ms": float(rep.get("ms") or 0)}
+        return None
+
     def _retenir_annonce(self, id_, cle, valeur):
         """Garde ce que l'appareil annonce pour être joint autrement : ticket iroh, adresse Tailscale."""
         a = self.stockage.appareil(id_)

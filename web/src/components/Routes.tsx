@@ -29,6 +29,13 @@ export function libelleRoute(r: Pick<Route, "type" | "hote" | "via">, nom: (id: 
   }
 }
 
+const GROUPES: { cle: string; types: Route["type"][]; titre: () => string }[] = [
+  { cle: "local", types: ["direct"], titre: () => fr("Sur le réseau local", "On the local network") },
+  { cle: "chiffre", types: ["tailscale", "iroh"], titre: () => fr("Chiffré, sans adresse publique", "Encrypted, no public address") },
+  { cle: "relais", types: ["via"], titre: () => fr("À travers un autre appareil", "Through another device") },
+  { cle: "internet", types: ["pont"], titre: () => fr("Par internet (adresse publique)", "Over the internet (public address)") },
+];
+
 const SURETE = [
   [fr("Rien d'ouvert", "Nothing exposed"), "ok"],
   [fr("Sans adresse publique", "No public address"), "ok"],
@@ -96,40 +103,63 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
               <RefreshCw size={13} className={occupe === "sonder" ? "tourne" : undefined} /> {fr("Mesurer", "Measure")}
             </button>
           </div>
-          <ul className="rt-liste">
-            {e.routes.map((r) => {
-              const m = r.mesure;
-              const etat = !m ? "inconnue" : m.ok ? "ok" : "panne";
+          <div className="rt-liste" role="radiogroup" aria-label={fr("Routes vers l'appareil", "Routes to the device")}>
+            {GROUPES.map((g) => {
+              const lignes = e.routes.filter((r) => g.types.includes(r.type));
+              if (!lignes.length) return null;
               return (
-                <li key={r.id} className={`rt-ligne ${etat}${r.active ? " active" : ""}`}>
-                  <span className="rt-icone"><Icone type={r.type} /></span>
-                  <span className="rt-texte">
-                    <span className="gras">{libelleRoute(r, nom)}</span>
-                    <span className="petit tres-faible">
-                      {etat === "ok"
-                        ? [m?.latence_ms != null ? `${m.latence_ms} ms` : null, m?.debit_mbps ? `${m.debit_mbps} Mbit/s` : null].filter(Boolean).join(" · ")
-                        : etat === "panne"
-                          ? m?.erreur ?? fr("injoignable", "unreachable")
-                          : fr("pas encore mesurée", "not measured yet")}
-                    </span>
-                  </span>
-                  <span className={`etiquette ${SURETE[r.exposition][1]}`}>{SURETE[r.exposition][0]}</span>
-                  <span className="rt-actions">
-                    {r.active ? (
-                      <span className="etiquette accent">{fr("Utilisée", "In use")}</span>
-                    ) : (
-                      <button className="btn petit fantome" disabled={occupe !== null || etat === "panne"} onClick={() => agir("u" + r.id, "politique", { politique: r.id })}>{fr("Utiliser", "Use")}</button>
-                    )}
-                    {etat === "ok" && (
-                      <button className="btn petit fantome" disabled={occupe !== null} onClick={() => agir("d" + r.id, "debit", { route: r.id })}>
-                        {occupe === "d" + r.id ? fr("Mesure…", "Measuring…") : fr("Débit", "Speed")}
-                      </button>
-                    )}
-                  </span>
-                </li>
+                <div key={g.cle} className="rt-groupe">
+                  <div className="rt-grp">{g.titre()}</div>
+                  {lignes.map((r) => {
+                    const m = r.mesure;
+                    const etat = !m ? "inconnue" : m.ok ? "ok" : "panne";
+                    const meilleure = !r.active && etat === "ok" && e.routes[0]?.id === r.id;
+                    return (
+                      <div key={r.id} className={`rt-ligne ${etat}${r.active ? " on" : ""}`}>
+                        <button
+                          role="radio"
+                          aria-checked={r.active}
+                          className="rt-radio"
+                          disabled={occupe !== null || etat === "panne" || r.active}
+                          title={r.active ? fr("Route utilisée", "Route in use") : fr("Utiliser cette route", "Use this route")}
+                          aria-label={libelleRoute(r, nom)}
+                          onClick={() => agir("u" + r.id, "politique", { politique: r.id })}
+                        />
+                        <span className="rt-icone"><Icone type={r.type} /></span>
+                        <span className="rt-texte">
+                          <span className="gras">{libelleRoute(r, nom)}</span>
+                          <span className="petit tres-faible">
+                            {etat === "panne" ? m?.erreur ?? fr("injoignable", "unreachable") : SURETE[r.exposition][0]}
+                          </span>
+                        </span>
+                        <span className="rt-lat">
+                          {etat === "ok" && m?.latence_ms != null ? (
+                            <>
+                              <span className="mono">{m.latence_ms} ms</span>
+                              <span className="rt-barre"><i style={{ width: `${Math.max(6, 100 - Math.min(94, m.latence_ms))}%` }} /></span>
+                            </>
+                          ) : etat === "inconnue" ? <span className="petit tres-faible">{fr("pas mesurée", "not measured")}</span> : null}
+                        </span>
+                        <span className="rt-debit">
+                          {etat === "ok" && m?.debit_mbps ? (
+                            <span className="mono">{m.debit_mbps} Mbit/s</span>
+                          ) : etat === "ok" ? (
+                            <button className="rt-lien" disabled={occupe !== null} onClick={() => agir("d" + r.id, "debit", { route: r.id })}>
+                              {occupe === "d" + r.id ? fr("Mesure…", "Measuring…") : fr("Mesurer le débit", "Measure speed")}
+                            </button>
+                          ) : <span className="petit tres-faible">—</span>}
+                        </span>
+                        <span className="rt-tag">
+                          {r.active ? <span className="etiquette ok">{fr("En service", "In use")}</span>
+                            : meilleure ? <span className="etiquette accent">{fr("Recommandée", "Recommended")}</span> : null}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               );
             })}
-          </ul>
+          </div>
           {e.journal.length > 0 && (
             <p className="petit tres-faible" style={{ margin: "8px 0 0" }}>
               {fr("Dernier changement : ", "Last change: ")}

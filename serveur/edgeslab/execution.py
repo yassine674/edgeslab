@@ -236,13 +236,16 @@ class Execution:
         if problemes:
             raise ErreurAppareil("répartition impossible : " + " ; ".join(problemes), "repartition")
         profils = [RP.profil(e) for e in etats]
-        p = RP.plan(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], profils, r["micro_lot"],
-                    r["flash"], etats[0].get("compat"))
+        try:
+            p = RP.plan(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], profils, r["micro_lot"],
+                        r["flash"], etats[0].get("compat"), manuel=r.get("couches"))
+        except RP.ErreurRepartition as e:
+            raise ErreurAppareil(str(e), "repartition")
         if not p["possible"]:
             raise ErreurAppareil("même réparti sur ces appareils, le modèle ne tient pas en mémoire", "trop_gros")
         lien = self.c.liens.get(appareil_id)
         deja = self.repartitions.get(appareil_id)
-        if deja and deja["aides"] == aides and deja["base"] == args and lien and lien.moteur.get("etat") == "pret" \
+        if deja and deja["aides"] == aides and deja["base"] == args and deja["plan"]["ts"] == p["ts"] and lien and lien.moteur.get("etat") == "pret" \
                 and lien.moteur.get("modele") == modele_id:
             return {"deja": True, "reglages": r, "chargement_s": lien.moteur.get("chargement_s"),
                     "memoire_octets": lien.moteur.get("memoire_octets"), "tampons": lien.moteur.get("tampons"),
@@ -258,9 +261,10 @@ class Execution:
             for e, ligne in zip(etats[1:], p["appareils"][1:]):
                 if not ligne["couches"]:
                     continue
-                ip = RP.adresse_ip((e.get("connexion") or {}).get("hote") or "")
-                if not ip:
-                    raise ErreurAppareil(f"adresse de {e['nom']} introuvable", "repartition")
+                j = await self.c.joindre_depuis(appareil_id, e["id"])
+                if not j:
+                    raise ErreurAppareil(f"{etats[0]['nom']} ne joint {e['nom']} sur aucune adresse du réseau local", "repartition")
+                ip = j["ip"]
                 rep = await self.c.appeler(e["id"], "rpc.demarrer", {
                     "variante": (e.get("moteur_choisi") or {}).get("variante"), "hote": ip,
                     "threads": (e["materiel"] or {}).get("coeurs_physiques") or (e["materiel"] or {}).get("coeurs")}, delai=60)
