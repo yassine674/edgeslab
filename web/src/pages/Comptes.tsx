@@ -25,25 +25,33 @@ const AIDES: Record<string, [string, string, string]> = {
 };
 
 export function Comptes() {
+  return (
+    <>
+      <Barre titre={fr("Comptes et clés", "Accounts and keys")} />
+      <div className="page">
+        <div className="contenu">
+          <ComptesContenu />
+        </div>
+      </div>
+    </>
+  );
+}
+
+export function ComptesContenu() {
   const [comptes, setComptes] = useState<Compte[] | null>(null);
   const charger = useCallback(() => api<{ comptes: Compte[] }>("/api/comptes").then((r) => setComptes(r.comptes), () => {}), []);
   useEffect(() => { charger(); }, [charger]);
 
   return (
     <>
-      <Barre titre={fr("Comptes et clés", "Accounts and keys")} />
-      <div className="page">
-        <div className="contenu">
-          <p className="petit tres-faible" style={{ margin: "0 0 18px", maxWidth: 640 }}>
-            {fr(
-              "Facultatif. Chaque clé active des options en plus ; sans elle, tout le reste marche. Elles restent sur ce PC : elles ne sont jamais renvoyées au navigateur, seuls les 4 derniers caractères sont affichés.",
-              "Optional. Each key turns on extra options; everything else works without it. Keys stay on this PC: they are never sent back to the browser, only the last 4 characters are shown.",
-            )}
-          </p>
-          {comptes?.map((c) => <CarteCompte key={c.service} c={c} apres={charger} />)}
-          {comptes?.find((c) => c.service === "tailscale")?.configure && <TailnetListe />}
-        </div>
-      </div>
+      <p className="petit tres-faible" style={{ margin: "0 0 18px", maxWidth: 640 }}>
+        {fr(
+          "Facultatif. Chaque clé active des options en plus ; sans elle, tout le reste marche. Elles restent sur ce PC : elles ne sont jamais renvoyées au navigateur, seuls les 4 derniers caractères sont affichés.",
+          "Optional. Each key turns on extra options; everything else works without it. Keys stay on this PC: they are never sent back to the browser, only the last 4 characters are shown.",
+        )}
+      </p>
+      {comptes?.map((c) => <CarteCompte key={c.service} c={c} apres={charger} />)}
+      {comptes?.find((c) => c.service === "tailscale")?.configure && <TailnetListe />}
     </>
   );
 }

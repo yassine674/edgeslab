@@ -4,6 +4,7 @@ import asyncio
 import base64
 import os
 import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -18,6 +19,8 @@ from . import appairage as AP
 from .accueil import PORT_ACCUEIL, Accueil, application as accueil_application
 from . import assistant as AS
 from . import comptes as CO
+from . import repartiteur as RT
+from . import routes as R_ROUTES
 from .tailscale import ClientTailscale, ErreurTailscale
 from . import repartition as RP
 from . import estimation as E
@@ -336,6 +339,87 @@ async def api_routes_debit(id_: str, corps: dict):
     """Mesure le débit d'une route (quelques Mo envoyés par l'appareil)."""
     mbps = await etat.concentrateur.mesurer_debit(id_, str(corps.get("route", "")))
     return {"debit_mbps": mbps, **etat.concentrateur.etat_routes(id_)}
+
+
+# --- groupes d'edges (mode « repartir ») ----------------------------------------------------------------------------
+
+def _groupe_vue(g, modele=None, forcer=None):
+    """Un groupe avec l'état de ses edges ; avec un modèle, le classement que le répartiteur appliquerait maintenant."""
+    vue = {**g, "membres_detail": []}
+    detail = {}
+    if modele and etat.stockage.modele(modele):
+        detail = {c["id"]: c for c in etat.execution.candidats_groupe(g["id"], modele, forcer)}
+        vue["classement"] = [c["id"] for c in sorted(detail.values(), key=lambda c: (c["rang"] is None, c["rang"] or 0))]
+    for id_ in g["membres"]:
+        e = etat.concentrateur.etat(id_)
+        if not e:
+            continue
+        vue["membres_detail"].append({"id": id_, "nom": e["nom"], "en_ligne": bool(e.get("en_ligne")),
+                                      "modele": (e.get("moteur") or {}).get("modele") if (e.get("moteur") or {}).get("etat") == "pret" else None,
+                                      "file": etat.execution.file.get(id_, 0), **({"cout": detail[id_]["cout"], "rang": detail[id_]["rang"],
+                                                                                    "exclu": detail[id_]["exclu"], "vitesse": detail[id_]["vitesse"]} if id_ in detail else {})})
+    return vue
+
+
+@app.get("/api/groupes")
+async def api_groupes():
+    return [_groupe_vue(g) for g in etat.stockage.groupes()]
+
+
+@app.get("/api/groupes/{id_}")
+async def api_groupe(id_: str, modele: str | None = None):
+    g = etat.stockage.groupe(id_)
+    if not g:
+        raise HTTPException(404, "groupe introuvable")
+    return _groupe_vue(g, modele)
+
+
+@app.post("/api/groupes")
+async def api_creer_groupe(corps: dict):
+    try:
+        v = RT.valider(corps, {a["id"] for a in etat.concentrateur.etats()})
+    except RT.ErreurGroupe as e:
+        raise HTTPException(422, str(e))
+    id_ = uuid.uuid4().hex[:10]
+    etat.stockage.enregistrer_groupe(id_, **v)
+    return _groupe_vue(etat.stockage.groupe(id_))
+
+
+@app.put("/api/groupes/{id_}")
+async def api_modifier_groupe(id_: str, corps: dict):
+    if not etat.stockage.groupe(id_):
+        raise HTTPException(404, "groupe introuvable")
+    try:
+        v = RT.valider(corps, {a["id"] for a in etat.concentrateur.etats()})
+    except RT.ErreurGroupe as e:
+        raise HTTPException(422, str(e))
+    etat.stockage.enregistrer_groupe(id_, **v)
+    return _groupe_vue(etat.stockage.groupe(id_))
+
+
+@app.delete("/api/groupes/{id_}")
+async def api_supprimer_groupe(id_: str):
+    etat.stockage.supprimer_groupe(id_)
+    return {"ok": True}
+
+
+# --- paramètres de l'application (page Paramètres) -----------------------------------------------------------------
+
+@app.get("/api/parametres")
+async def api_parametres():
+    return {"politique_defaut": etat.stockage.reglage("politique_defaut", "auto"), "politiques": list(R_ROUTES.POLITIQUES),
+            "dossier_donnees": str(DONNEES), "dossier_stock": str(etat.stock.racine), "version": __version__}
+
+
+@app.put("/api/parametres")
+async def api_parametres_regler(corps: dict):
+    if "politique_defaut" in corps:
+        if corps["politique_defaut"] not in R_ROUTES.POLITIQUES:
+            raise HTTPException(422, "politique inconnue (auto, rapide ou sur)")
+        etat.stockage.definir_reglage("politique_defaut", corps["politique_defaut"])
+        for a in etat.concentrateur.etats():
+            etat.concentrateur._reveil_routes(a["id"])
+    return await api_parametres()
 
 
 # --- comptes et clés : services externes qui débloquent des options (rien n'est obligatoire) --------------------------
@@ -879,7 +963,16 @@ async def api_discussions(appareil: str | None = None):
 async def api_creer_discussion(corps: dict):
     if not etat.stockage.modele(corps.get("modele", "")):
         raise HTTPException(404, "modèle absent du stock du PC")
-    id_ = etat.stockage.creer_discussion(corps["appareil"], corps["modele"], corps.get("reglages") or {})
+    reglages = corps.get("reglages") or {}
+    appareil = corps.get("appareil")
+    if corps.get("groupe"):
+        # discussion servie par un groupe : l'edge est choisi à chaque réponse, « appareil » suit le dernier choisi
+        g = etat.stockage.groupe(corps["groupe"])
+        if not g:
+            raise HTTPException(404, "groupe introuvable")
+        reglages = {**reglages, "groupe": g["id"]}
+        appareil = next((c["id"] for c in etat.execution.candidats_groupe(g["id"], corps["modele"]) if not c["exclu"]), g["membres"][0])
+    id_ = etat.stockage.creer_discussion(appareil, corps["modele"], reglages)
     return etat.stockage.discussion(id_)
 
 
@@ -888,7 +981,7 @@ async def api_discussion(id_: str):
     d = etat.stockage.discussion(id_)
     if not d:
         raise HTTPException(404, "discussion introuvable")
-    en_cours = [t for t in etat.stockage.taches(d["appareil"], "discussion", 10)
+    en_cours = [t for t in etat.stockage.taches(None if (d["reglages"] or {}).get("groupe") else d["appareil"], "discussion", 10)
                 if t["etat"] == "en_cours" and (t["parametres"] or {}).get("discussion") == id_]
     d["tache_en_cours"] = en_cours[0]["id"] if en_cours else None
     return d

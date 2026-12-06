@@ -83,6 +83,30 @@ edge, d'autres edges du même réseau prêtent leur mémoire (mode RPC de llama.
   (Gemma 3 270M Q8_0) : 2,3 tokens/s sur un seul (swap, modèle relu depuis le disque),
   28,8 à 30,3 tokens/s réparti sur les deux.
 
+## Groupes d'edges : répartir les requêtes
+
+Appareils > « Groupes d'edges » : plusieurs edges qui portent chacun le modèle en entier forment un groupe
+(`serveur/edgeslab/repartiteur.py`). À ne pas confondre avec « Répartir sur plusieurs appareils » ci-dessus, qui
+coupe un seul modèle entre plusieurs edges.
+
+- Dans Discuter, le groupe apparaît dans la liste des appareils. À chaque réponse, le PC choisit l'edge qui
+  l'écrira : coût = requêtes déjà en cours sur l'edge, plus une si le modèle n'y est pas encore chargé ;
+  à coût égal, le plus rapide gagne. Les edges hors ligne, trop petits pour le modèle ou aides d'un modèle
+  découpé sont écartés.
+- L'edge qui a répondu est affiché sur chaque réponse. Le sélecteur « Auto » en haut de la discussion permet
+  d'en forcer un.
+- Si l'edge choisi tombe avant le premier mot, la requête repart sur un autre edge du groupe ; une fois du texte
+  affiché, l'erreur est montrée (on ne recommence pas une réponse à moitié écrite).
+- Limite : la file est comptée par le PC. Les requêtes envoyées directement à un edge (depuis son interface
+  locale) ne comptent pas. Seul le mode « répartir » existe ; le découpage se règle dans Modèles > Optimiser.
+
+## Paramètres
+
+Barre latérale, en bas à gauche : Paramètres. Cinq sections : Comptes et clés (Tailscale, Hugging Face, facultatif),
+Apparence et langue, Réseau (politique de route par défaut ; chaque edge peut avoir la sienne), Modèles et stockage
+(emplacements des données sur le PC, à changer avec `EDGESLAB_DONNEES`), À propos. Pas de compte utilisateur :
+EdgesLab est une application locale et les clés ne servent qu'à débloquer des options.
+
 ## Diagnostic : ce qui freine un appareil
 
 Après chaque réponse, chaque test, et en direct sur la page de l'appareil (« Santé de

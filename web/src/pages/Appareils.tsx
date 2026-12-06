@@ -57,6 +57,7 @@ import {
   octets,
   useRoute,
 } from "../outils";
+import { GroupesEdges } from "../components/Groupes";
 import { EtatTache, libelleTache, lienTache } from "./Accueil";
 import {
   Ajouter,
@@ -145,6 +146,7 @@ function VueTuiles({ liste, taches }: { liste: Appareil[]; taches: any }) {
         ))}
         <TuileAjouter href="/appareils?ajouter=1" />
       </div>
+      <GroupesEdges appareils={liste} />
       <Groupe titre={fr("Réseau", "Network")}>
         <Rangee
           icone={<Network size={20} strokeWidth={1.6} />}

@@ -11,6 +11,7 @@ from pathlib import Path
 from . import diagnostic as D
 from . import estimation as E
 from . import optimisation as O
+from . import repartiteur as RT
 from . import repartition as RP
 from .appareils import ErreurAppareil
 from .stock import dossier_modele
@@ -57,6 +58,7 @@ def resume_mesures(mesures, debut, fin):
     return r
 
 
+
 def detail_observation(estimation, rapporte, mesuree, acceleration):
     """Ce qu'on garde de chaque lancement pour recaler l'estimation : l'estimation par composant,
     les tampons rapportés par llama.cpp (s'il les a écrits), et le surcoût du moteur qui en découle
@@ -78,6 +80,7 @@ class Execution:
         self.stock = stock
         self.taches = taches
         self.repartitions = {}   # principal -> {aides, base (arguments sans RPC), plan}
+        self.file = {}           # id appareil -> réponses de discussion en cours (attente, chargement ou écriture)
 
     # --- modèle présent sur l'appareil ? -----------------------------------------------------
     def present(self, appareil_id, modele):
@@ -378,40 +381,110 @@ class Execution:
             params["discussion"] = discussion     # l'appareil garde une copie locale de la discussion
         return self.c.appeler_flux(appareil_id, "generer", params, delai_silence=300)
 
+    def candidats_groupe(self, groupe_id, modele_id, forcer=None):
+        """Edges du groupe classés pour servir une requête avec ce modèle (voir repartiteur.py)."""
+        g = self.stockage.groupe(groupe_id)
+        modele = self.stockage.modele(modele_id)
+        if not g or not modele:
+            raise ErreurAppareil("groupe ou modèle introuvable", "introuvable")
+        aides = {a for r in self.repartitions.values() for a in r["aides"]}
+        liste = []
+        for id_ in g["membres"]:
+            e = self.c.etat(id_)
+            if not e:
+                continue
+            lien = self.c.liens.get(id_)
+            moteur = (lien.moteur if lien else None) or {}
+            try:
+                self.reglages_complets(id_, modele, {})
+                tient = True
+            except ErreurAppareil:
+                tient = False
+            activite = self.c.activites.get(id_)
+            occupe = 1 if activite and activite["type"] != "discussion" else 0     # un test en cours compte comme une requête
+            liste.append({"id": id_, "nom": e["nom"], "en_ligne": bool(e.get("en_ligne")), "tient": tient, "aide": id_ in aides,
+                          "charge": moteur.get("etat") == "pret" and moteur.get("modele") == modele_id,
+                          "file": self.file.get(id_, 0) + occupe,
+                          "vitesse": E.vitesse_estimee(modele["taille_octets"], (e.get("fiche") or {}).get("bande_passante_go_s"),
+                                                       e.get("rendement") or O.RENDEMENT_DEFAUT.get(e.get("acceleration"), 0.45),
+                                                       modele["format"], (e.get("moteur_choisi") or {}).get("compat"))})
+        return RT.classer(liste, forcer)
+
+    def _ordre(self, d, groupe_id, exclus):
+        """Edges à essayer pour cette discussion, dans l'ordre : ceux du groupe classés par le répartiteur (sauf ceux déjà
+        essayés), ou l'appareil de la discussion."""
+        if not groupe_id:
+            return [d["appareil"]] if d["appareil"] not in exclus else []
+        r = self.stockage.discussion(d["id"])["reglages"] or {}
+        return [c["id"] for c in self.candidats_groupe(groupe_id, d["modele"], r.get("forcer")) if not c["exclu"] and c["id"] not in exclus]
+
     def lancer_reponse(self, discussion_id, contenu, image=None):
         d = self.stockage.discussion(discussion_id)
         if not d:
             raise ErreurAppareil("discussion introuvable", "introuvable")
+        groupe_id = (d["reglages"] or {}).get("groupe")
+        premier = self._ordre(d, groupe_id, [])      # refuse tout de suite si aucun edge ne peut répondre
+        if not premier:
+            raise ErreurAppareil("aucun edge du groupe ne peut répondre (hors ligne, trop petit ou occupé à découper un modèle)", "hors_ligne")
         self.stockage.ajouter_message(discussion_id, "user", contenu, {"image": bool(image)} if image else None)
         if not d["titre"]:
             self.stockage.modifier_discussion(discussion_id, titre=contenu.strip().splitlines()[0][:60])
 
         async def travail(ctx):
             reglages = d["reglages"] or {}
-            dem = await self.demarrer(ctx, d["appareil"], d["modele"], reglages)
-            if dem.get("reglages") and dem["reglages"] != reglages:
-                self.stockage.modifier_discussion(discussion_id, reglages={**reglages, **dem["reglages"]})
-            historique = self.stockage.discussion(discussion_id)["messages"]
-            messages = [{"role": m["role"], "content": m["contenu"]} for m in historique if m["role"] in ("user", "assistant")]
-            if image and messages:
-                messages[-1]["content"] = [{"type": "text", "text": contenu},
-                                           {"type": "image_url", "image_url": {"url": image}}]
-            await ctx.evenement({"type": "etape", "etape": "generation"})
-            self.c.definir_activite(d["appareil"], "discussion", discussion_id, ctx.id)
+            essayes = []
+            while True:
+                # le choix et la réservation dans la file se font sans attente entre les deux : des requêtes
+                # simultanées voient chacune la file telle que les précédentes l'ont laissée
+                ordre = self._ordre(d, groupe_id, essayes)
+                if not ordre:
+                    raise ErreurAppareil("aucun edge du groupe ne peut répondre", "hors_ligne")
+                appareil = ordre[0]
+                essayes.append(appareil)
+                self.file[appareil] = self.file.get(appareil, 0) + 1
+                recu = False
+                try:
+                    if groupe_id:
+                        self.stockage.modifier_discussion(discussion_id, appareil=appareil)
+                        await ctx.evenement({"type": "appareil", "id": appareil, "nom": (self.c.etat(appareil) or {}).get("nom"),
+                                             "reprise": len(essayes) > 1})
+                    dem = await self.demarrer(ctx, appareil, d["modele"], reglages)
+                    if dem.get("reglages") and dem["reglages"] != reglages:
+                        reglages = {**reglages, **dem["reglages"]}
+                        self.stockage.modifier_discussion(discussion_id, reglages=reglages)
+                    historique = self.stockage.discussion(discussion_id)["messages"]
+                    messages = [{"role": m["role"], "content": m["contenu"]} for m in historique if m["role"] in ("user", "assistant")]
+                    if image and messages:
+                        messages[-1]["content"] = [{"type": "text", "text": contenu},
+                                                   {"type": "image_url", "image_url": {"url": image}}]
+                    await ctx.evenement({"type": "etape", "etape": "generation"})
+                    self.c.definir_activite(appareil, "discussion", discussion_id, ctx.id)
 
-            async def morceau(m, p):
-                await ctx.evenement({"type": "token", "texte": m, "pense": p})
-            try:
-                r = await self.generer(d["appareil"], {"messages": messages, "temperature": reglages.get("temperature", 0.7),
-                                                       "max_tokens": reglages.get("max_tokens", 1024),
-                                                       "cache_prompt": True}, morceau,
-                                      discussion={"id": discussion_id, "titre": self.stockage.discussion(discussion_id)["titre"]})
-            finally:
-                self.c.definir_activite(d["appareil"])
+                    async def morceau(m, p):
+                        nonlocal recu
+                        recu = True
+                        await ctx.evenement({"type": "token", "texte": m, "pense": p})
+                    try:
+                        r = await self.generer(appareil, {"messages": messages, "temperature": reglages.get("temperature", 0.7),
+                                                          "max_tokens": reglages.get("max_tokens", 1024),
+                                                          "cache_prompt": True}, morceau,
+                                               discussion={"id": discussion_id, "titre": self.stockage.discussion(discussion_id)["titre"]})
+                    finally:
+                        self.c.definir_activite(appareil)
+                    break
+                except ErreurAppareil:
+                    # un autre edge du groupe peut reprendre, tant que rien n'a été écrit à l'écran
+                    if recu or not groupe_id or not self._ordre(d, groupe_id, essayes):
+                        raise
+                    journal.warning("edge %s en échec, reprise sur un autre edge du groupe", appareil)
+                finally:
+                    self.file[appareil] = max(0, self.file.get(appareil, 1) - 1)
             r["mesures"]["chargement_s"] = dem.get("chargement_s")
+            if groupe_id:
+                r["mesures"]["appareil"] = {"id": appareil, "nom": (self.c.etat(appareil) or {}).get("nom")}
             id_msg = self.stockage.ajouter_message(discussion_id, "assistant", r["texte"],
                                                    {**r["mesures"], "raisonnement": r["raisonnement"] or None})
             return {"message": id_msg, "mesures": r["mesures"]}
 
-        return self.taches.lancer("discussion", travail, appareil=d["appareil"], modele=d["modele"],
+        return self.taches.lancer("discussion", travail, appareil=premier[0], modele=d["modele"],
                                   parametres={"discussion": discussion_id})

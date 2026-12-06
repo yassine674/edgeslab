@@ -200,6 +200,8 @@ Reste, dans cet ordre :
       banc. Reste : lancement automatique en plein écran sur l'écran de l'edge (kiosque), démarrage du modèle depuis
       l'interface de l'edge.
 - [x] Répartition sur plusieurs edges (phase 4) : barre de couches avec un curseur par frontière (recommandée en repère), mémoire et verdict en direct, vitesse prédite (roofline par appareil + trajet réseau mesuré par le principal), alerte quand le réseau domine, adresse de l'aide choisie parmi ses adresses locales joignables. Reste à tester sur Jetson + Pi réelles (builds llama.cpp à aligner : Jetson b5050, Pi b12852). Parallélisme tensoriel non implémenté (documenté).
+- [x] Groupes d'edges (phase 5) : table `groupes`, répartiteur (`repartiteur.py`, file la plus courte + modèle chargé, départage par vitesse), reprise sur un autre edge avant le premier token, edge forçable, edge choisi affiché sur chaque réponse, gestion dans Appareils, groupe proposé dans Discuter. Testé avec des edges simulés (charges simultanées, panne) ; pas encore sur de vrais llama-server.
+- [x] Page Paramètres : comptes et clés, apparence et langue, politique de route par défaut, emplacements, à propos.
 - [x] Route iroh : agent (`iroh.go`, installation vérifiée de dumbpipe, commande `iroh`), PC (`iroh.py`), ticket annoncé et
       mémorisé, essai de bout en bout dans le banc (mesure, liaison complète, débit).
 - [ ] Route de secours iroh (dumbpipe sur l'appareil, ticket envoyé à l'inscription) : le PC ne publie rien.

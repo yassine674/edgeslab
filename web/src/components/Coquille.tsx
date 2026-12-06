@@ -1,7 +1,7 @@
-import { Boxes, ChartSpline, Cpu, FlaskConical, House, Image, KeyRound, Languages, MessageSquare, Moon, Plus, Sun } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Boxes, ChartSpline, Cpu, FlaskConical, House, Image, MessageSquare, Plus, Settings } from "lucide-react";
+import { type ReactNode } from "react";
 import { useEtat } from "../api";
-import { changerLangue, t, useLangue } from "../i18n";
+import { t } from "../i18n";
 import { etatEdge, libelleEtat, lien, nomModele, useRoute } from "../outils";
 import { BarreRam } from "./graphiques";
 import { MarqueAppareil } from "./commun";
@@ -30,27 +30,7 @@ const NAV: { groupe?: string; liens: { chemin: string; nom: string; icone: typeo
       { chemin: "/resultats", nom: "Résultats", icone: ChartSpline },
     ],
   },
-  {
-    groupe: "Réglages",
-    liens: [{ chemin: "/comptes", nom: "Comptes et clés", icone: KeyRound }],
-  },
 ];
-
-function useTheme(): [string, (t: string) => void] {
-  const [theme, setTheme] = useState(document.documentElement.dataset.theme || "dark");
-  return [
-    theme,
-    (x: string) => {
-      document.documentElement.dataset.theme = x;
-      try {
-        localStorage.setItem("edgeslab.theme", x);
-      } catch {
-        /* rien */
-      }
-      setTheme(x);
-    },
-  ];
-}
 
 export function Coquille({ children }: { children: ReactNode }) {
   const { chemin, parties } = useRoute();
@@ -58,8 +38,6 @@ export function Coquille({ children }: { children: ReactNode }) {
   const taches = useEtat((e) => e.taches);
   const connecte = useEtat((e) => e.connecte);
   const version = useEtat((e) => e.version);
-  const langue = useLangue();
-  const [theme, setTheme] = useTheme();
   const liste = Object.values(appareils).sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne) || a.nom.localeCompare(b.nom));
   const actif = (c: string) => (c === "/" ? chemin === "/" : chemin.startsWith(c));
   return (
@@ -122,15 +100,11 @@ export function Coquille({ children }: { children: ReactNode }) {
         </div>
         <div className="side-foot">
           <span className={`point ${connecte ? "pret" : "erreur"}`} title={connecte ? "PC" : t("Erreur de connexion au PC")} />
-          <span className="version">EdgesLab {version}</span>
-          <span style={{ marginLeft: "auto", display: "flex", gap: 2 }}>
-            <button className="btn fantome petit" onClick={() => changerLangue(langue === "fr" ? "en" : "fr")} title={t("Langue")} aria-label={t("Langue")}>
-              <Languages size={14} /> {langue.toUpperCase()}
-            </button>
-            <button className="btn fantome petit icone" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} title={t("Thème")} aria-label={theme === "dark" ? t("Clair") : t("Sombre")}>
-              {theme === "dark" ? <Sun size={14} /> : <Moon size={14} />}
-            </button>
-          </span>
+          <a href="/parametres" className="side-param" aria-current={chemin.startsWith("/parametres") ? "page" : undefined} onClick={(e) => lien(e, "/parametres")} title={t("Paramètres")}>
+            <Settings size={16} strokeWidth={1.8} />
+            <span>{t("Paramètres")}</span>
+            <span className="version">{version}</span>
+          </a>
         </div>
       </aside>
       <main className="main">{children}</main>

@@ -53,28 +53,33 @@ function NouvelleDiscussion() {
   const [appareil, setAppareil] = useState(params.get("appareil") ?? approuves[0]?.id ?? "");
   const [apercu, setApercu] = useState<any>(null);
   const [envoi, setEnvoi] = useState(false);
+  const [groupes, setGroupes] = useState<any[]>([]);
+  // « groupe:ID » = un groupe d'edges ; l'aperçu se fait alors sur son premier membre (le répartiteur choisit à chaque réponse)
+  const groupe = appareil.startsWith("groupe:") ? groupes.find((g) => g.id === appareil.slice(7)) : null;
+  const cible = groupe ? groupe.membres[0] ?? "" : appareil;
   const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
   const choisi = stock.find((m) => m.id === modele);
 
   useEffect(() => {
     api<any[]>("/api/discussions").then(setListe).catch(() => {});
+    api<any[]>("/api/groupes").then(setGroupes).catch(() => {});
   }, []);
   useEffect(() => {
     if (!modele && textes[0]) setModele(textes[0].id);
   }, [textes.length]);
   useEffect(() => {
     setApercu(null);
-    if (!choisi || !appareil) return;
-    api<any[]>("/api/optimiser", { corps: { depot: choisi.depot, appareil, imposer: { format: choisi.format } } })
+    if (!choisi || !cible) return;
+    api<any[]>("/api/optimiser", { corps: { depot: choisi.depot, appareil: cible, imposer: { format: choisi.format } } })
       .then((r) => setApercu(r[0] ?? null))
       .catch(() => setApercu(null));
-  }, [modele, appareil]);
+  }, [modele, cible]);
 
   async function commencer() {
     if (!choisi || !appareil) return;
     setEnvoi(true);
     try {
-      const d = await api<any>("/api/discussions", { corps: { appareil, modele: choisi.id, reglages: {} } });
+      const d = await api<any>("/api/discussions", { corps: groupe ? { groupe: groupe.id, modele: choisi.id, reglages: {} } : { appareil, modele: choisi.id, reglages: {} } });
       naviguer(`/discuter/${d.id}`);
     } catch (e: any) {
       toast(e.message, "erreur");
@@ -83,7 +88,8 @@ function NouvelleDiscussion() {
   }
 
   const p = apercu?.proposition;
-  const a = appareils[appareil];
+  const a = appareils[cible];
+  const enLigne = groupe ? groupe.membres_detail.some((m: any) => m.en_ligne) : !!a?.en_ligne;
   return (
     <>
       <Barre titre={t("Discuter")} />
@@ -122,6 +128,15 @@ function NouvelleDiscussion() {
                         {x.nom}{x.en_ligne ? "" : ` (${t("Hors ligne")})`}
                       </option>
                     ))}
+                    {groupes.length > 0 && (
+                      <optgroup label={fr("Groupes d'edges", "Edge groups")}>
+                        {groupes.map((g) => (
+                          <option key={g.id} value={`groupe:${g.id}`}>
+                            {g.nom} · {g.membres.length} edges
+                          </option>
+                        ))}
+                      </optgroup>
+                    )}
                   </select>
                 </label>
                 {p ? (
@@ -133,16 +148,17 @@ function NouvelleDiscussion() {
                   apercu && <p className="petit erreur-texte" style={{ margin: 0 }}>{fr("Ce modèle ne tient pas dans la mémoire de cet appareil.", "This model does not fit in this device's memory.")}</p>
                 )}
                 <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn principal" disabled={!p || envoi || !a?.en_ligne} onClick={commencer}>
+                  <button className="btn principal" disabled={!p || envoi || !enLigne} onClick={commencer}>
                     {t("Commencer")}
                   </button>
-                  {choisi && appareil && (
+                  {choisi && cible && !groupe && (
                     <a className="btn fantome" href={`/modeles/optimiser?depot=${encodeURIComponent(choisi.depot)}&appareil=${appareil}`} onClick={(e) => lien(e, `/modeles/optimiser?depot=${encodeURIComponent(choisi.depot)}&appareil=${appareil}`)}>
                       {t("Régler l'optimisation")}
                     </a>
                   )}
                 </span>
-                {a && !a.en_ligne && <p className="petit tres-faible" style={{ margin: 0 }}>{fr("L'appareil est hors ligne.", "The device is offline.")}</p>}
+                {!enLigne && <p className="petit tres-faible" style={{ margin: 0 }}>{groupe ? fr("Aucun edge du groupe n'est en ligne.", "No edge in the group is online.") : fr("L'appareil est hors ligne.", "The device is offline.")}</p>}
+                {groupe && <p className="petit tres-faible" style={{ margin: 0 }}>{fr("Chaque réponse part vers l'edge du groupe qui a la file la plus courte, et reprend sur un autre si celui-là tombe.", "Each answer goes to the group's edge with the shortest queue, and moves to another one if that edge drops.")}</p>}
               </div>
             )}
           </div>
@@ -160,11 +176,12 @@ export function Discussion() {
 
 function DiscussionOuverte({ id }: { id: string }) {
   useLangue();
+  const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
   const appareils = useEtat((e) => e.appareils);
   const [d, setD] = useState<any>(null);
   const [liste, setListe] = useState<any[]>([]);
   const [texte, setTexte] = useState("");
-  const [flux, setFlux] = useState<{ texte: string; pense: string; etape: string | null; debut: number; n: number; progression?: number } | null>(null);
+  const [flux, setFlux] = useState<{ texte: string; pense: string; etape: string | null; debut: number; n: number; progression?: number; edge?: { nom: string; reprise: boolean } } | null>(null);
   const [tache, setTache] = useState<string | null>(null);
   const bas = useRef<HTMLDivElement>(null);
 
@@ -194,6 +211,8 @@ function DiscussionOuverte({ id }: { id: string }) {
         setFlux((f) => f && { ...f, texte: f.texte + (ev.texte ?? ""), pense: f.pense + (ev.pense ?? ""), n: f.n + 1, debut: f.n === 0 ? performance.now() : f.debut });
       } else if (ev.type === "etape") {
         setFlux((f) => f && { ...f, etape: ev.etape });
+      } else if (ev.type === "appareil") {
+        setFlux((f) => f && { ...f, edge: { nom: ev.nom, reprise: !!ev.reprise } });
       } else if (ev.type === "progression") {
         setFlux((f) => f && { ...f, progression: ev.valeur });
       } else if (ev.type === "termine" || ev.type === "erreur" || ev.type === "annule" || ev.type === "etat") {
@@ -230,6 +249,7 @@ function DiscussionOuverte({ id }: { id: string }) {
         titre={d.titre || t("Nouvelle discussion")}
         actions={
           <>
+            {d.reglages?.groupe && <SelecteurEdge d={d} apres={charger} actif={!tache} />}
             <span className="tres-faible petit">{nomModele(d.modele)}</span>
             <button
               className="btn fantome petit icone"
@@ -267,6 +287,11 @@ function DiscussionOuverte({ id }: { id: string }) {
               ))}
               {flux && (
                 <div style={{ display: "grid", gap: 8 }}>
+                  {flux.edge && (
+                    <div className="petit faible">
+                      {flux.edge.reprise ? fr("Reprise sur", "Resumed on") : fr("Edge choisi", "Chosen edge")} : <b>{flux.edge.nom}</b>
+                    </div>
+                  )}
                   {flux.etape && flux.etape !== "generation" && (
                     <div style={{ display: "flex", alignItems: "center", gap: 10 }} className="petit faible">
                       <span className="point travail" />
@@ -330,6 +355,33 @@ function DiscussionOuverte({ id }: { id: string }) {
   );
 }
 
+// Discussion servie par un groupe : « Auto » laisse le répartiteur choisir à chaque réponse, sinon on force un edge.
+function SelecteurEdge({ d, apres, actif }: { d: any; apres: () => void; actif: boolean }) {
+  const [g, setG] = useState<any>(null);
+  const n = d.messages.length;
+  useEffect(() => {
+    api<any>(`/api/groupes/${d.reglages.groupe}?modele=${encodeURIComponent(d.modele)}`).then(setG).catch(() => setG(null));
+  }, [d.reglages.groupe, d.modele, n]);
+  if (!g) return null;
+  const forcer = d.reglages.forcer ?? "";
+  const regler = (v: string) => {
+    const { forcer: _x, ...reste } = d.reglages;
+    api(`/api/discussions/${d.id}`, { methode: "PATCH", corps: { reglages: v ? { ...reste, forcer: v } : reste } }).then(apres, (e) => toast(e.message, "erreur"));
+  };
+  const etiquette = (m: any) => `${m.nom}${m.en_ligne ? "" : ` (${t("Hors ligne")})`}${m.file ? ` · ${m.file} ${langueActuelle() === "fr" ? "en cours" : "running"}` : ""}`;
+  return (
+    <label className="petit faible" style={{ display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }} title={langueActuelle() === "fr" ? "Edge qui répond : le répartiteur du groupe, ou un edge forcé" : "Edge that answers: the group's balancer, or a forced edge"}>
+      {g.nom}
+      <select className="champ" value={forcer} disabled={!actif} onChange={(e) => regler(e.target.value)} style={{ height: 28, fontSize: 12.5, paddingTop: 0, paddingBottom: 0 }}>
+        <option value="">{langueActuelle() === "fr" ? "Auto" : "Auto"}</option>
+        {g.membres_detail.map((m: any) => (
+          <option key={m.id} value={m.id}>{etiquette(m)}</option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 function Message({ m }: { m: any }) {
   if (m.role === "user")
     return (
@@ -353,6 +405,7 @@ function Message({ m }: { m: any }) {
           <span title={t("Lecture")}>{t("Lecture")} {nombre(x.prefill_tokens_s, 0)} tok/s</span>
           <span title={t("Premier mot")}>{t("Premier mot")} {duree(x.ttft_s)}</span>
           <span>{entier(x.tokens_generes)} tokens</span>
+          {x.appareil && <span>{langueActuelle() === "fr" ? "sur" : "on"} {x.appareil.nom}</span>}
           {x.ram_max_octets && <span>RAM {octets(x.ram_max_octets)}</span>}
           {x.joules_par_token && <span>{nombre(x.joules_par_token, 2)} J/token</span>}
         </div>

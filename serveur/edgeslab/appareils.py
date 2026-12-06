@@ -154,7 +154,7 @@ class Concentrateur:
             "mesure": derniere, "liaison": self._liaison(a),
             "connexion": {"hote": cx.get("hote"), "utilisateur": cx.get("utilisateur"), "port": cx.get("port", 22),
                           "via": cx.get("via"), "empreinte": S.empreinte(cx["cle_hote"]) if cx.get("cle_hote") else None,
-                          "route": self.route_active.get(id_), "politique": cx.get("politique") or "auto"},
+                          "route": self.route_active.get(id_), "politique": self.politique(id_)},
             "probleme": None if lien else (self.problemes.get(id_) if cx else {
                 "code": "ancien", "message": "ajouté avec l'ancienne version d'EdgesLab : retirez-le puis ajoutez-le à nouveau"}),
             "activite": self.activites.get(id_),
@@ -233,7 +233,9 @@ class Concentrateur:
 
     def politique(self, id_):
         a = self.stockage.appareil(id_) or {}
-        return R.politique_valide((a.get("connexion") or {}).get("politique"), [r["id"] for r in self.routes_de(id_)])
+        # une politique choisie pour cet appareil l'emporte ; sinon celle de la page Paramètres
+        choisie = (a.get("connexion") or {}).get("politique") or self.stockage.reglage("politique_defaut", "auto")
+        return R.politique_valide(choisie, [r["id"] for r in self.routes_de(id_)])
 
     def regler_politique(self, id_, politique):
         a = self.stockage.appareil(id_)

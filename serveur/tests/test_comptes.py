@@ -77,3 +77,20 @@ def test_jeton_huggingface_applique_au_catalogue_et_au_stock(appli):
     assert A.etat.stock.jeton_hf == "hf_abcdefghij1234"
     client.delete("/api/comptes/huggingface")
     assert "authorization" not in A.etat.catalogue._http.headers and A.etat.stock.jeton_hf is None
+
+
+def test_parametres_politique_par_defaut(appli, monkeypatch):
+    c, st = appli
+
+    class Faux:
+        def etats(self):
+            return [{"id": "e1"}]
+
+        def _reveil_routes(self, id_):
+            pass
+    monkeypatch.setattr(A.etat, "concentrateur", Faux(), raising=False)
+    r = c.get("/api/parametres").json()
+    assert r["politique_defaut"] == "auto" and "rapide" in r["politiques"] and r["dossier_stock"]
+    assert c.put("/api/parametres", json={"politique_defaut": "sur"}).json()["politique_defaut"] == "sur"
+    assert st.reglage("politique_defaut") == "sur"
+    assert c.put("/api/parametres", json={"politique_defaut": "n'importe quoi"}).status_code == 422

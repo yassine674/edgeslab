@@ -8,7 +8,7 @@ import { t, useLangue } from "./i18n";
 import { naviguer, useRoute } from "./outils";
 import { Accueil } from "./pages/Accueil";
 import { Appareils } from "./pages/Appareils";
-import { Comptes } from "./pages/Comptes";
+import { Parametres } from "./pages/Parametres";
 import { Discussion } from "./pages/Discussion";
 import { Images } from "./pages/Images";
 import { Modeles } from "./pages/Modeles";
@@ -38,8 +38,10 @@ function Page() {
       return <Tests />;
     case "resultats":
       return <Tableau />;
+    case "parametres":
+      return <Parametres />;
     case "comptes":
-      return <Comptes />;
+      return <Rediriger vers="/parametres/comptes" />;
     case "executer":
       return <Rediriger vers={`/modeles/optimiser?${params}`} />;
     case "discussions":

@@ -14,6 +14,17 @@ CREATE TABLE IF NOT EXISTS comptes (                 -- clés d'accès saisies p
     jeton TEXT NOT NULL,
     maj REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reglages_app (            -- paramètres de l'application elle-même (page Paramètres)
+    cle TEXT PRIMARY KEY,
+    valeur TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS groupes (                 -- groupes d'edges (mode « repartir » : chaque requête va au meilleur edge)
+    id TEXT PRIMARY KEY,
+    nom TEXT NOT NULL,
+    mode TEXT NOT NULL,
+    membres TEXT NOT NULL DEFAULT '[]',
+    cree REAL NOT NULL
+);
 CREATE TABLE IF NOT EXISTS appareils (
     id TEXT PRIMARY KEY,
     nom TEXT NOT NULL,
@@ -93,7 +104,7 @@ CREATE INDEX IF NOT EXISTS messages_discussion ON messages(discussion);
 CREATE INDEX IF NOT EXISTS taches_appareil ON taches(appareil, cree);
 """
 
-CHAMPS_JSON = {"connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur", "detail"}
+CHAMPS_JSON = {"membres", "connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur", "detail"}
 
 
 class Stockage:
@@ -125,6 +136,28 @@ class Stockage:
     def retirer_compte(self, service):
         with self._c() as c:
             c.execute("DELETE FROM comptes WHERE service=?", (service,))
+
+    def groupes(self):
+        return self._tous("SELECT * FROM groupes ORDER BY cree")
+
+    def groupe(self, id_):
+        return self._un("SELECT * FROM groupes WHERE id=?", (id_,))
+
+    def enregistrer_groupe(self, id_, nom, mode, membres):
+        ancien = self.groupe(id_)
+        self._inserer("groupes", {"id": id_, "nom": nom, "mode": mode, "membres": membres,
+                                  "cree": ancien["cree"] if ancien else time.time()})
+
+    def supprimer_groupe(self, id_):
+        with self._c() as c:
+            c.execute("DELETE FROM groupes WHERE id=?", (id_,))
+
+    def reglage(self, cle, defaut=None):
+        r = self._un("SELECT valeur FROM reglages_app WHERE cle=?", (cle,))
+        return json.loads(r["valeur"]) if r else defaut
+
+    def definir_reglage(self, cle, valeur):
+        self._inserer("reglages_app", {"cle": cle, "valeur": json.dumps(valeur)})
 
     @contextmanager
     def _c(self):
