@@ -86,3 +86,11 @@ def test_politique_inconnue_revient_a_auto():
     assert R.politique_valide("n'importe quoi", ["pont"]) == "auto"
     assert R.politique_valide("rapide", []) == "rapide"
     assert R.politique_valide("pont", ["pont", "x"]) == "pont"
+
+
+def test_route_iroh_proposee_seulement_avec_un_ticket():
+    sans = appareil("a", cx={"hote": "pont", "pont": "a", "utilisateur": "u"})
+    assert "iroh" not in [r["id"] for r in R.possibles(sans, [sans], {})]
+    avec = appareil("a", cx={"hote": "pont", "pont": "a", "utilisateur": "u", "iroh": "endpointabc"})
+    iroh = [r for r in R.possibles(avec, [avec], {}) if r["type"] == "iroh"]
+    assert iroh == [{"id": "iroh", "type": "iroh", "ticket": "endpointabc"}]

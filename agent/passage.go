@@ -22,6 +22,7 @@ package main
 //	mettre-a-jour <taille>      remplace l'agent par la version envoyée, puis redémarre le service
 //	autoriser-passage <ip> <port>  passerelle : ouvre le SSH d'un appareil branché derrière celui-ci
 //	fond                        miniature du fond d'écran de l'appareil
+//	iroh                        ticket du tunnel iroh (joindre l'appareil sans adresse publique)
 //	voisins                     appareils vus sur ses réseaux (pour trouver ceux branchés derrière)
 //	sonder <ip> <port>          mesure le temps de connexion TCP vers une adresse privée (relais : le PC compare les routes)
 //	debit <Mo>                  envoie <Mo> Mo de données neutres sur la sortie (le PC en déduit le débit de la route)
@@ -167,6 +168,10 @@ func Passage(c *Config) int {
 		if err := ecrireDebit(os.Stdout, mo); err != nil {
 			return echec(err)
 		}
+		return 0
+	case "iroh":
+		// ticket du tunnel iroh de cet appareil (vide si dumbpipe n'est pas installé ou pas encore prêt)
+		repondre(map[string]any{"ticket": ticketEnregistre(c)})
 		return 0
 	case "voisins":
 		// appareils vus par celui-ci sur ses réseaux (table ARP) : aide à trouver une Jetson

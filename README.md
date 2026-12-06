@@ -191,7 +191,7 @@ même sur toutes les routes (même clé du PC, même empreinte d'hôte vérifié
 |---|---|---|
 | Réseau local | le PC joint une adresse locale de l'appareil | rien d'ouvert |
 | À travers un appareil | un autre appareil déjà joint voit la cible (ex. la Jetson en RJ45 sur la Pi) | par un autre appareil |
-| iroh | tunnel chiffré, sans port public (à venir) | sans adresse publique |
+| iroh | tunnel chiffré (dumbpipe), sans port ouvert ni adresse publique | sans adresse publique |
 | Accueil du PC | l'appareil appelle l'accueil publié par Tailscale Funnel | adresse publique |
 
 - **Aucune configuration de montage** : chaque appareil joint teste les adresses locales que les autres annoncent
@@ -201,6 +201,10 @@ même sur toutes les routes (même clé du PC, même empreinte d'hôte vérifié
   débit (bouton « Débit »), son niveau d'exposition et, si elle est en panne, la raison.
 - **Bascule** : toutes les 30 s le PC mesure les routes ; il ne change que pour un vrai gain (60 % du coût) ou si
   la route utilisée tombe, et revient à la meilleure dès qu'elle remarche. Les derniers changements sont notés.
+- **iroh** : l'agent télécharge tout seul `dumbpipe` (version fixée, empreinte SHA-256 vérifiée) s'il a Internet, le lance
+  vers son SSH local et annonce un ticket au PC. Le PC lance son propre `dumbpipe` (inclus dans l'image Docker) et se
+  connecte à travers : même SSH, même clé, même empreinte vérifiée. Les deux bouts se trouvent par leur identité ; si
+  aucun chemin direct n'existe, le trafic (chiffré de bout en bout) passe par les relais publics du projet iroh.
 - **Sécurité** : une autre machine à une adresse apprise présente une autre empreinte SSH : la route est écartée,
   jamais utilisée. Un relais ne passe jamais par la cible elle-même.
 - **Banc d'essai** : `banc/lancer.sh` monte PC, Pi et Jetson simulés dans Docker (la Jetson n'est branchée que sur

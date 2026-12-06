@@ -20,6 +20,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from . import diagnostic as D
+from . import iroh as I
 from . import materiel as M
 from . import routes as R
 from . import ssh as S
@@ -266,7 +267,7 @@ class Concentrateur:
         routes = R.classer(self.routes_de(id_), m, pol)
         active = self.route_active.get(id_)
         return {"politique": pol, "active": active, "journal": self.journal_routes.get(id_, [])[-8:],
-                "routes": [{**r, "exposition": R.EXPOSITION.get(r["type"], 9), "mesure": m.get(r["id"]),
+                "routes": [{**{k: v for k, v in r.items() if k != "ticket"}, "exposition": R.EXPOSITION.get(r["type"], 9), "mesure": m.get(r["id"]),
                             "active": r["id"] == active, "rang": i} for i, r in enumerate(routes)]}
 
     async def _banniere(self, ouvrir, delai=4):
@@ -303,6 +304,12 @@ class Concentrateur:
                     raise OSError(rep.get("erreur") or "le relais ne voit pas l'appareil")
                 m_relais = (self.mesures_routes.get(route["via"], {}).get(self.route_active.get(route["via"]) or "") or {})
                 ms = float(rep["ms"]) + float(m_relais.get("latence_ms") or 0)
+            elif route["type"] == "iroh":
+                tunnel = await I.ouvrir(route["ticket"])
+                try:
+                    ms = await self._banniere(lambda: asyncio.open_connection("127.0.0.1", tunnel.port), delai=15)
+                finally:
+                    tunnel.close()
             else:
                 raise OSError("route non disponible pour l'instant")
         except (OSError, asyncio.TimeoutError, ErreurAppareil, S.ErreurSSH) as e:
@@ -385,6 +392,19 @@ class Concentrateur:
             return conn
         if route["type"] == "via":
             tunnel = await self.tunnel_vers(route["via"], route["hote"], route.get("port", 22), interdits)
+        elif route["type"] == "iroh":
+            try:
+                tunnel = await I.ouvrir(route["ticket"])
+            except I.IrohIndisponible as e:
+                raise S.ErreurSSH(str(e), "injoignable") from e
+            conn = None
+            try:
+                conn = await S.connecter("127.0.0.1", tunnel.port, cx["utilisateur"], cx["cle_hote"], cle_client=self.cle)
+            except S.ErreurSSH:
+                tunnel.close()
+                raise
+            self._tunnels[id(conn)] = tunnel
+            return conn
         elif route["type"] == "direct":
             tunnel = None
         else:
@@ -508,6 +528,13 @@ class Concentrateur:
                     vus.add(ip)
         self.voisins[id_] = vus
 
+    def _retenir_ticket_iroh(self, id_, ticket):
+        """Garde le ticket iroh annoncé par l'appareil : il le rend joignable sans adresse publique."""
+        a = self.stockage.appareil(id_)
+        if not ticket or not a or not a.get("connexion") or a["connexion"].get("iroh") == ticket:
+            return
+        self.stockage.enregistrer_appareil(id_, connexion={**a["connexion"], "iroh": ticket})
+
     async def _veiller_routes(self, id_):
         """Tant que l'appareil est joint : met à jour ce que ses voisins voient, mesure toutes les routes et bascule
         quand une autre devient nettement meilleure (voir routes.meilleure_route)."""
@@ -516,6 +543,11 @@ class Concentrateur:
             lien = self.liens.get(id_)
             if lien:
                 try:
+                    try:
+                        rep = await commande_json(lien.conn, "iroh", delai=8)
+                        self._retenir_ticket_iroh(id_, rep.get("ticket"))
+                    except ErreurAppareil:
+                        pass                       # agent sans route iroh (ancienne version, dumbpipe absent)
                     await self._chercher_voisins(id_, lien)
                     await self.sonder_routes(id_)
                     vers = R.meilleure_route(self.routes_de(id_), self.mesures_routes.get(id_, {}), self.politique(id_),
@@ -551,6 +583,7 @@ class Concentrateur:
                 self.route_active[id_] = route["id"]
             self.stockage.enregistrer_appareil(
                 id_, materiel={**(bonjour.get("materiel") or {}), "reseau": bonjour.get("reseau") or {}}, vu=time.time())
+            self._retenir_ticket_iroh(id_, bonjour.get("iroh"))
             self.evenements.publier("appareil", self.etat(id_))
             while ligne := await processus.stdout.readline():
                 try:

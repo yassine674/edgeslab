@@ -35,6 +35,16 @@ RUN mkdir -p /opt/outils-media && for a in arm64 amd64; do curl -fsSL -o /opt/ou
 RUN mkdir -p /opt/llama && curl -fsSL \
       "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA}/llama-${LLAMA}-bin-ubuntu-x64.tar.gz" \
     | tar -xz -C /opt/llama --strip-components=1
+# route iroh : tunnel chiffré vers les appareils sans adresse publique (dumbpipe, n0-computer), empreinte vérifiée
+ARG DUMBPIPE=v0.40.3
+RUN set -e; m="$(uname -m)"; \
+    case "$m" in \
+      x86_64) h=c6677ab6fc621daa2e6f72a5c35673719455673a06e2c9fe6501c66dfdb5d445 ;; \
+      aarch64) h=15d9a084538dddc92149716ea1f12af1b3911de2c312609b8eea2a732310f2ba ;; \
+      *) echo "pas de dumbpipe pour $m"; exit 0 ;; \
+    esac; \
+    mkdir -p /opt/dumbpipe && curl -fsSL -o /tmp/dp.tgz "https://github.com/n0-computer/dumbpipe/releases/download/${DUMBPIPE}/dumbpipe-${DUMBPIPE}-linux-${m}.tar.gz" \
+    && echo "$h  /tmp/dp.tgz" | sha256sum -c - && tar -xzf /tmp/dp.tgz -C /opt/dumbpipe ./dumbpipe && rm /tmp/dp.tgz
 WORKDIR /app
 COPY serveur/ ./serveur/
 RUN pip install --no-cache-dir ./serveur

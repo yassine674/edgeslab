@@ -137,3 +137,44 @@ def test_route_forcee_disparue_revient_a_auto(c):
     assert c.politique("pi") == "pont"
     c.stockage.enregistrer_appareil("pi", connexion={**c.stockage.appareil("pi")["connexion"], "politique": "direct:1.2.3.4"})
     assert c.politique("pi") == "auto"
+
+
+FAUX_DUMBPIPE = """#!{python}
+import asyncio, sys
+port = int(sys.argv[sys.argv.index("--addr") + 1].rsplit(":", 1)[1])
+async def rep(l, e):
+    e.write(b"SSH-2.0-via-iroh\\r\\n"); await e.drain(); e.close()
+async def main():
+    s = await asyncio.start_server(rep, "127.0.0.1", port)
+    async with s:
+        await s.serve_forever()
+asyncio.run(main())
+"""
+
+
+def test_route_iroh_mesuree_par_un_tunnel(c, tmp_path, monkeypatch):
+    import sys
+    exe = tmp_path / "dumbpipe"
+    exe.write_text(FAUX_DUMBPIPE.format(python=sys.executable))
+    exe.chmod(0o755)
+    monkeypatch.setenv("EDGESLAB_DUMBPIPE", str(exe))
+    a = c.stockage.appareil("pi")
+    c.stockage.enregistrer_appareil("pi", connexion={**a["connexion"], "iroh": "endpointabc"})
+
+    async def essai():
+        route = next(r for r in c.routes_de("pi") if r["type"] == "iroh")
+        return await c.sonder_route("pi", route)
+    m = asyncio.run(essai())
+    assert m["ok"] and m["latence_ms"] >= 0
+
+
+def test_route_iroh_sans_dumbpipe_est_en_panne_pas_une_erreur(c, tmp_path, monkeypatch):
+    monkeypatch.setenv("EDGESLAB_DUMBPIPE", str(tmp_path / "absent"))
+    a = c.stockage.appareil("pi")
+    c.stockage.enregistrer_appareil("pi", connexion={**a["connexion"], "iroh": "endpointabc"})
+
+    async def essai():
+        route = next(r for r in c.routes_de("pi") if r["type"] == "iroh")
+        return await c.sonder_route("pi", route)
+    m = asyncio.run(essai())
+    assert not m["ok"] and "dumbpipe" in m["erreur"]

@@ -147,6 +147,7 @@ func main() {
 	log.Printf("EdgesLab agent %s (%s), en attente du PC sur %s", Version, c.ID, c.Socket())
 	a := NouvelAgent(c)
 	go a.Pont(context.Background())
+	go Iroh(context.Background(), c)
 	if err := a.Servir(); err != nil {
 		log.Fatal(err)
 	}

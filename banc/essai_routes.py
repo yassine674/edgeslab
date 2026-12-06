@@ -80,6 +80,21 @@ async def principal():
         c.regler_politique(jet["id"], "sur")
         verifier(c.etat_routes(jet["id"])["politique"] == "sur", "politique « sûre » enregistrée")
         verifier(jet["id"] in c.liens, "la liaison reste en place (une seule route valide)")
+
+        print("5. route iroh (sans adresse publique) : la Pi télécharge dumbpipe elle-même, le PC la joint par le tunnel")
+        verifier(await attendre(lambda: (st.appareil(pi["id"])["connexion"] or {}).get("iroh"), 90, 2), "le ticket iroh de la Pi est connu du PC")
+        await c.sonder_routes(pi["id"])
+        e = c.etat_routes(pi["id"])
+        iroh = next((r for r in e["routes"] if r["type"] == "iroh"), None)
+        verifier(iroh is not None, "la route iroh est proposée")
+        verifier("ticket" not in iroh, "le ticket n'est pas montré par l'API")
+        verifier(iroh["mesure"] and iroh["mesure"]["ok"], f"la route iroh est mesurée : {iroh['mesure']}")
+        c.regler_politique(pi["id"], "iroh")
+        verifier(await attendre(lambda: c.route_active.get(pi["id"]) == "iroh" and pi["id"] in c.liens, 40),
+                 f"liaison complète par iroh (SSH, clé du PC, empreinte vérifiée) : route active {c.route_active.get(pi['id'])}")
+        mbps = await c.mesurer_debit(pi["id"], "iroh")
+        verifier(mbps > 0.1, f"débit par iroh : {mbps} Mbit/s")
+        c.regler_politique(pi["id"], "auto")
     finally:
         await c.arreter()
     print("\nRÉSULTAT :", "TOUT PASSE" if not echecs else f"{len(echecs)} échec(s)")

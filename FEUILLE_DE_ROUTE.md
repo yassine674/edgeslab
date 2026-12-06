@@ -192,6 +192,8 @@ Reste, dans cet ordre :
 - [x] Plusieurs routes par appareil (direct, à travers un autre appareil, pont ; iroh à venir) : découverte sans
       configuration, classement auto/rapide/sûr/forcé, bascule avec hystérésis, fenêtre Connexion (v1.6.0, banc Docker
       `banc/lancer.sh` : tout passe).
+- [x] Route iroh : agent (`iroh.go`, installation vérifiée de dumbpipe, commande `iroh`), PC (`iroh.py`), ticket annoncé et
+      mémorisé, essai de bout en bout dans le banc (mesure, liaison complète, débit).
 - [ ] Route de secours iroh (dumbpipe sur l'appareil, ticket envoyé à l'inscription) : le PC ne publie rien.
 - [x] Mesure du débit et de la latence de chaque route (fenêtre Connexion).
 - [ ] Accueil dans un processus séparé et sans pouvoir, ouvert seulement quand c'est utile.
