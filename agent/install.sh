@@ -567,6 +567,58 @@ action_tailscale() {
   installer_tailscale
 }
 
+# Tailscale depuis le menu : tout se règle ici (installer, connecter, mode, retirer)
+tailscale_present() { command -v tailscale >/dev/null 2>&1; }
+
+action_tailscale_connecter() {
+  tailscale_present || { installer_tailscale; return; }
+  if tailscale ip -4 >/dev/null 2>&1; then
+    ok "Déjà dans un tailnet" "$(tailscale ip -4 2>/dev/null | head -1)"
+  else
+    avoir_sudo || { attention "Droits administrateur nécessaires"; return 0; }
+    info "Un lien de connexion va s'afficher" "ouvrez-le sur un appareil qui a un navigateur"
+    sudo systemctl enable --now tailscaled >/dev/null 2>&1 || true
+    sudo tailscale up || { attention "Connexion à Tailscale impossible"; return 0; }
+    ok "Connecté au tailnet" "$(tailscale ip -4 2>/dev/null | head -1)"
+  fi
+  rendre_tailscale_latent
+}
+
+action_tailscale_toujours() {
+  tailscale_present || { attention "Tailscale n'est pas installé" "choisissez d'abord « Installer et connecter »"; return 0; }
+  avoir_sudo || { attention "Droits administrateur nécessaires"; return 0; }
+  sudo rm -f /etc/sudoers.d/edgeslab-tailscale
+  sudo systemctl enable --now tailscaled >/dev/null 2>&1 \
+    && ok "Tailscale reste allumé en permanence" "il occupe de la mémoire en plus" \
+    || attention "Impossible d'allumer Tailscale"
+}
+
+action_tailscale_retirer() {
+  tailscale_present || { info "Tailscale n'est pas installé"; return 0; }
+  confirmer "Déconnecter et retirer Tailscale de cet appareil ?" n || { info "Annulé"; return 0; }
+  avoir_sudo || { attention "Droits administrateur nécessaires"; return 0; }
+  sudo tailscale logout >/dev/null 2>&1 || true
+  sudo systemctl disable --now tailscaled >/dev/null 2>&1 || true
+  sudo rm -f /etc/sudoers.d/edgeslab-tailscale
+  if command -v apt-get >/dev/null 2>&1; then sudo apt-get remove -y tailscale >/dev/null 2>&1 && ok "Tailscale retiré" || attention "Paquet non retiré" "sudo apt remove tailscale"; else ok "Tailscale déconnecté et éteint" "le paquet reste installé"; fi
+}
+
+menu_tailscale() {
+  local etat_txt="non installé"
+  tailscale_present && { etat_txt="installé"; tailscale ip -4 >/dev/null 2>&1 && etat_txt="dans un tailnet ($(tailscale ip -4 2>/dev/null | head -1))"; }
+  titre "Tailscale · $etat_txt"
+  menu "Installer et connecter Tailscale" "Le garder allumé en permanence" "Le remettre à la demande (économise la mémoire)" "Retirer Tailscale" "Retour"
+  case "$CHOIX" in
+    0) action_tailscale_connecter ;;
+    1) action_tailscale_toujours ;;
+    2) rendre_tailscale_latent ;;
+    3) action_tailscale_retirer ;;
+    *) return 0 ;;
+  esac
+}
+
+action_tailscale_menu() { menu_tailscale; }
+
 action_installer() {
   titre "Installation"
   info "Appareil" "$MODELE · $OS-$ARCH · ${RAM:-RAM inconnue}"
@@ -652,6 +704,12 @@ action_desinstaller() {
     rm -rf "$DONNEES" "$CONFIG_DIR"
     ok "Données effacées"
   fi
+  if [ -f /etc/sudoers.d/edgeslab-tailscale ] && avoir_sudo; then
+    sudo rm -f /etc/sudoers.d/edgeslab-tailscale && ok "Règle sudo de Tailscale retirée"
+  fi
+  if tailscale_present && confirmer "Retirer aussi Tailscale de cet appareil ?" n; then
+    action_tailscale_retirer
+  fi
   info "SSH est laissé tel quel"
 }
 
@@ -666,6 +724,7 @@ Actions
   --mettre-a-jour      télécharger la dernière version de l'agent
   --etat               afficher l'état
   --appairer           afficher un code d'appairage à taper dans EdgesLab
+  --tailscale-menu     ouvrir le menu Tailscale (installer, connecter, mode, retirer)
   --adresse            afficher l'adresse, l'utilisateur et l'empreinte à donner à EdgesLab
   --redemarrer         redémarrer l'agent
   --desinstaller       retirer l'agent et la clé du PC
@@ -712,6 +771,7 @@ main() {
       --cle-pc) [ $# -ge 2 ] || echouer "--cle-pc demande la clé du PC"; CLE_PC="$2"; shift ;;
       --pont) [ $# -ge 2 ] || echouer "--pont demande l'adresse du PC"; PONT_URL="$2"; shift ;;
       --jeton) [ $# -ge 2 ] || echouer "--jeton demande le jeton du PC"; PONT_JETON="$2"; shift ;;
+      --tailscale-menu) ACTION=tailscale_menu ;;
       --tailscale) TAILSCALE=true ;;
       --tailscale-toujours) TAILSCALE=true; TAILSCALE_TOUJOURS=true ;;
       --kiosque) KIOSQUE=true ;;
@@ -745,13 +805,15 @@ main() {
       etat_txt="${D}PC pas connecté${R}"
       [ "$(champ "$e" pc_connecte)" = "true" ] && etat_txt="${VERT}PC connecté${R}"
       printf '  %s%s%s · agent %s · %s\n\n' "$G" "$MODELE" "$R" "$("$AGENT" version)" "$etat_txt"
-      menu "Voir l'état" "Afficher l'adresse pour EdgesLab" "Mettre à jour l'agent" "Redémarrer l'agent" "Désinstaller" "Quitter"
+      menu "Voir l'état" "Afficher l'adresse pour EdgesLab" "Appairer avec le PC (code)" "Tailscale" "Mettre à jour l'agent" "Redémarrer l'agent" "Désinstaller" "Quitter"
       case "$CHOIX" in
         0) action_etat ;;
         1) action_adresse ;;
-        2) action_mettre_a_jour ;;
-        3) action_redemarrer ;;
-        4) action_desinstaller ;;
+        2) action_appairer ;;
+        3) menu_tailscale ;;
+        4) action_mettre_a_jour ;;
+        5) action_redemarrer ;;
+        6) action_desinstaller ;;
         *) printf '\n'; return ;;
       esac
     else
