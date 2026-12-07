@@ -15,9 +15,12 @@ import asyncio
 import json
 import time
 import uuid
+import weakref
 from collections import deque
 from pathlib import Path
 from urllib.parse import quote
+
+import asyncssh
 
 from . import diagnostic as D
 from . import iroh as I
@@ -67,10 +70,39 @@ class Lien:
                 raise ErreurAppareil("la liaison avec l'appareil vient de se couper", "hors_ligne") from e
 
 
+# sshd refuse une nouvelle session au-delà de 10 en même temps (« open failed ») : on en garde au plus 6 ouvertes par
+# liaison (la liaison permanente « relier » en occupe une de plus) et on réessaie si l'appareil refuse quand même.
+MAX_CANAUX = 6
+_CANAUX = weakref.WeakKeyDictionary()
+
+
+def canaux(conn):
+    try:
+        s = _CANAUX.get(conn)
+        if s is None:
+            s = _CANAUX[conn] = asyncio.Semaphore(MAX_CANAUX)
+    except TypeError:          # objet sans référence faible (doublure de test)
+        s = asyncio.Semaphore(MAX_CANAUX)
+    return s
+
+
+async def reessayer(action, pauses=(1, 3, 6)):
+    """Lance `action()` ; si l'appareil refuse d'ouvrir une session, attend et recommence."""
+    for pause in (*pauses, None):
+        try:
+            return await action()
+        except asyncssh.ChannelOpenError as e:
+            if pause is None:
+                raise ErreurAppareil("l'appareil refuse une nouvelle session SSH (trop de commandes en cours) : réessayez dans un instant",
+                                     "occupe") from e
+            await asyncio.sleep(pause)
+
+
 async def commande(conn, demande, entree=None, delai=120):
     """Lance une demande de l'agent (« edgeslab-agent ssh ») ; renvoie (code, sortie, erreurs)."""
     try:
-        r = await asyncio.wait_for(conn.run(demande, input=entree, encoding=None, check=False), timeout=delai)
+        async with canaux(conn):
+            r = await reessayer(lambda: asyncio.wait_for(conn.run(demande, input=entree, encoding=None, check=False), timeout=delai))
     except asyncio.TimeoutError as e:
         raise ErreurAppareil(f"l'appareil ne répond pas ({demande.split()[0]})", "delai") from e
     return r.exit_status, (r.stdout or b"").decode(errors="replace"), (r.stderr or b"").decode(errors="replace")
@@ -88,7 +120,12 @@ async def commande_json(conn, demande, entree=None, delai=120):
 
 async def pousser_fichier(conn, demande, local: Path, decalage=0, progression=None):
     """Envoie un fichier à une demande de l'agent (recevoir, moteur-recevoir...) par morceaux."""
-    processus = await conn.create_process(demande, encoding=None)
+    async with canaux(conn):
+        return await _pousser(conn, demande, local, decalage, progression)
+
+
+async def _pousser(conn, demande, local, decalage, progression):
+    processus = await reessayer(lambda: conn.create_process(demande, encoding=None))
     taille = local.stat().st_size
     fait = decalage
     try:
@@ -124,6 +161,7 @@ class Concentrateur:
         self.derives = {}              # id appareil -> constats de dérive (anomalies.py), recalculés à chaque réponse
         self._tunnels = {}             # connexion -> connexion de la passerelle qui la porte
         self.pont = None               # accueil.Accueil : appareils qui appellent le PC (voir accueil.py)
+        self.apres_connexion = None    # coroutine(id) lancée à chaque liaison établie (choix du moteur)
         self._reveil = {}              # id -> événement qui réveille la reconnexion d'un appareil
         self.agents = Path(agents) if agents else None   # agents à jour, un par système
         self.version = version
@@ -247,6 +285,8 @@ class Concentrateur:
         a = self.stockage.appareil(id_)
         if not a or not a.get("connexion"):
             raise ErreurAppareil("appareil inconnu", "inconnu")
+        if politique == "pont":
+            raise ErreurAppareil("l'accueil du PC est un secours automatique : il ne se choisit pas", "refuse")
         if politique not in R.POLITIQUES and politique not in [r["id"] for r in self.routes_de(id_)]:
             raise ErreurAppareil("route inconnue", "inconnu")
         self.stockage.enregistrer_appareil(id_, connexion={**a["connexion"], "politique": politique})
@@ -285,7 +325,7 @@ class Concentrateur:
         routes = R.classer(self.routes_de(id_), m, pol)
         active = self.route_active.get(id_)
         return {"politique": pol, "active": active, "journal": self.journal_routes.get(id_, [])[-8:],
-                "tailscale": self.ts_info.get(id_),
+                "tailscale": {**self.ts_info[id_], "voulu": bool((a.get("connexion") or {}).get("tailscale_voulu"))} if id_ in self.ts_info else None,
                 "routes": [{**{k: v for k, v in r.items() if k != "ticket"}, "exposition": R.EXPOSITION.get(r["type"], 9), "mesure": m.get(r["id"]),
                             "active": r["id"] == active, "rang": i} for i, r in enumerate(routes)]}
 
@@ -572,12 +612,14 @@ class Concentrateur:
         self.stockage.enregistrer_appareil(id_, connexion={**a["connexion"], cle: valeur})
 
     # --- Tailscale à la demande : installé, mais éteint tant qu'aucune route n'en a besoin -----------------------
-    # Tailscale occupe de la mémoire tant que son service tourne (Jetson, Pi) : l'appareil le garde éteint. Le PC le démarre
+    # Tailscale occupe de la mémoire tant que son service tourne (Jetson, Pi) : l'appareil le garde éteint, sauf si
+    # l'utilisateur l'a allumé depuis la fiche de l'appareil (regler_tailscale). Sinon le PC le démarre
     # (commande « tailscale-marche ») quand la route « tailscale » est choisie, ou en secours quand plus aucune autre route
     # ne marche, et l'arrête (« tailscale-arret ») dès que la liaison passe par une autre route. Démarrer exige une
     # liaison déjà établie par un autre chemin : si l'appareil est injoignable partout, Tailscale ne peut pas être réveillé.
     def _veut_tailscale(self, id_):
-        if self.politique(id_) == "tailscale" or self.route_active.get(id_) == "tailscale":
+        voulu = ((self.stockage.appareil(id_) or {}).get("connexion") or {}).get("tailscale_voulu")
+        if voulu or self.politique(id_) == "tailscale" or self.route_active.get(id_) == "tailscale":
             return True
         m = self.mesures_routes.get(id_, {})
         autres = [r for r in self.routes_de(id_) if r["id"] != "tailscale"]
@@ -610,6 +652,46 @@ class Concentrateur:
     def _tailscale_eteint(self, id_):
         i = self.ts_info.get(id_)
         return bool(i and i.get("installe") and not i.get("actif"))
+
+    async def regler_tailscale(self, id_, actif):
+        """Interrupteur de la fiche appareil : allume Tailscale et le laisse allumé, ou l'éteint."""
+        a = self.stockage.appareil(id_)
+        lien = self.liens.get(id_)
+        if not a or not a.get("connexion"):
+            raise ErreurAppareil("appareil inconnu", "inconnu")
+        if not lien:
+            raise ErreurAppareil("appareil hors connexion : il faut une liaison pour piloter Tailscale", "hors_ligne")
+        cx = dict(a["connexion"])
+        if actif:
+            rep = await commande_json(lien.conn, "tailscale-marche", delai=60)
+            if not rep.get("ok"):
+                raise ErreurAppareil(rep.get("erreur") or "démarrage de Tailscale impossible", "tailscale")
+            self.stockage.enregistrer_appareil(id_, connexion={**cx, "tailscale_voulu": True,
+                                                              "tailscale": rep.get("ip") or cx.get("tailscale")})
+            self.ts_info[id_] = {"installe": True, "actif": True, "ip": rep.get("ip")}
+            if route := next((r for r in self.routes_de(id_) if r["id"] == "tailscale"), None):
+                await self.sonder_route(id_, route)
+        else:
+            autre = None
+            if self.route_active.get(id_) == "tailscale":
+                m = self.mesures_routes.get(id_, {})
+                autre = next((r["id"] for r in R.classer(self.routes_de(id_), m, "auto")
+                              if r["id"] != "tailscale" and (m.get(r["id"]) or {}).get("ok") is not False), None)
+                if not autre:
+                    raise ErreurAppareil("Tailscale est la seule route qui répond : l'éteindre couperait la liaison", "refuse")
+            if cx.get("politique") == "tailscale":
+                cx["politique"] = "auto"
+            self.stockage.enregistrer_appareil(id_, connexion={**cx, "tailscale_voulu": False})
+            self._ts_essai.pop(id_, None)
+            if autre:
+                self._basculer(id_, lien, autre, "Tailscale éteint")     # la veille l'arrête après la reconnexion
+            else:
+                rep = await commande_json(lien.conn, "tailscale-arret", delai=30)
+                if not rep.get("ok"):
+                    raise ErreurAppareil(rep.get("erreur") or "arrêt de Tailscale impossible", "tailscale")
+                self.ts_info[id_] = {**(self.ts_info.get(id_) or {"installe": True, "ip": None}), "actif": False}
+                self._noter_route(id_, "tailscale", ok=False, erreur=MESSAGE_TAILSCALE_ETEINT)
+        self.evenements.publier("appareil", self.etat(id_))
 
     async def _preparer_tailscale(self, id_):
         """La route « tailscale » vient d'être choisie : démarrer Tailscale, la mesurer, puis basculer dessus."""
@@ -705,6 +787,8 @@ class Concentrateur:
             if bonjour.get("tailscale") and not (route and route["id"] == "tailscale"):
                 asyncio.get_running_loop().create_task(self._eteindre_tailscale_si_inutile(id_))
             self.evenements.publier("appareil", self.etat(id_))
+            if self.apres_connexion:
+                asyncio.get_running_loop().create_task(self.apres_connexion(id_))
             while ligne := await processus.stdout.readline():
                 try:
                     msg = json.loads(ligne)
@@ -857,7 +941,7 @@ class Concentrateur:
         """L'appareil télécharge lui-même le fichier depuis Hugging Face (s'il a Internet), avec reprise.
         Lève ErreurAppareil s'il n'y arrive pas : l'appelant envoie alors le fichier par SSH."""
         lien = self._lien(id_)
-        processus = await lien.conn.create_process(f"telecharger {quote(relatif)} {taille} {url}", encoding=None)
+        processus = await reessayer(lambda: lien.conn.create_process(f"telecharger {quote(relatif)} {taille} {url}", encoding=None))
 
         async def suivre():
             while True:

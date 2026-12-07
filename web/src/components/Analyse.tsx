@@ -28,7 +28,7 @@ export function Analyser({ a }: { a: Appareil }) {
       setRep(r);
       const total = lignesDe(a, r).length;
       for (let i = 1; i <= total; i++) {
-        await new Promise((ok) => setTimeout(ok, 380));
+        await new Promise((ok) => setTimeout(ok, 110));
         setVu(i);
       }
     } catch (e: any) {

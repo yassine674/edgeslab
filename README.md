@@ -275,7 +275,7 @@ même sur toutes les routes (même clé du PC, même empreinte d'hôte vérifié
 | À travers un appareil | un autre appareil déjà joint voit la cible (ex. la Jetson en RJ45 sur la Pi) | par un autre appareil |
 | Tailscale | SSH par le tailnet (adresse 100.x), si Tailscale est installé des deux côtés (option) | sans adresse publique |
 | iroh | tunnel chiffré (dumbpipe), sans port ouvert ni adresse publique | sans adresse publique |
-| Accueil du PC | l'appareil appelle l'accueil publié par Tailscale Funnel | adresse publique |
+| Accueil du PC | l'appareil appelle l'accueil publié par Tailscale Funnel : sert à l'appairage, puis de **secours seulement** (jamais choisi à la main, quitté dès qu'une autre route répond) | adresse publique |
 
 - **Aucune configuration de montage** : chaque appareil joint teste les adresses locales que les autres annoncent
   (`sonder`, une connexion TCP chacune, aucun balayage). S'il en voit une, il devient un relais possible.
@@ -310,6 +310,12 @@ d'autre (règle sudo `/etc/sudoers.d/edgeslab-tailscale` : `systemctl start|stop
 route prend le relais. Pour le laisser allumé en permanence : `--tailscale-toujours`. Limite : pour le rallumer, il faut
 un lien déjà ouvert avec l'appareil (par une autre route). Funnel (adresse publique de
 l'accueil) reste à la charge de l'utilisateur : son propre Funnel ou son propre domaine.
+
+Sur la fiche de l'appareil (Connexion), un bouton **Allumer Tailscale / Éteindre** apparaît dès que Tailscale y est
+installé : allumé à la main, il reste allumé jusqu'à ce qu'on l'éteigne.
+
+Un téléchargement coupé par le réseau reprend tout seul là où il s'est arrêté ; s'il échoue quand même, il reste dans
+Mes modèles sous « Interrompus » avec un bouton **Reprendre**.
 
 ## Interface de l'edge
 

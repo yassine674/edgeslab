@@ -6,7 +6,8 @@
 #   via     à travers un autre appareil déjà joint (il voit la cible sur un de ses réseaux : ex. un câble RJ45)
 #   iroh    tunnel iroh, sans port public ni PC allumé côté accueil
 #   tailscale  SSH par le tailnet (adresse 100.x de l'appareil ; Tailscale installé en option sur le PC et l'appareil)
-#   pont    l'appareil appelle l'accueil du PC (Tailscale Funnel)
+#   pont    l'appareil appelle l'accueil du PC (Tailscale Funnel) : sert à l'appairage, puis de secours seulement —
+#           jamais choisie à la main, quittée dès qu'une autre route répond
 # Ce module ne fait aucune entrée-sortie : il construit la liste des routes possibles à partir de ce que
 # l'application sait, et choisit selon la politique. Les mesures (latence, débit) viennent de appareils.py.
 import ipaddress
@@ -111,15 +112,16 @@ def classer(routes, mesures, politique):
     def cle(r):
         m = mesures.get(r["id"])
         expo = EXPOSITION.get(r["type"], 9)
-        if _etat(m) != 0:
-            return (_etat(m), expo, 0)
-        if politique == "sur":
-            return (0, expo, cout(m))
-        return (0, 0, cout(m))
+        secours = r["type"] == "pont"                     # après toute autre route qui n'est pas en panne
+        if _etat(m) == 2:
+            return (1, secours, 2, expo, 0)
+        if _etat(m) == 1:
+            return (0, secours, 1, expo, 0)
+        return (0, secours, 0, expo if politique == "sur" else 0, cout(m))
 
     ordre = sorted(routes, key=cle)
     if politique == "auto":
-        valides = [r for r in ordre if _etat(mesures.get(r["id"])) == 0]
+        valides = [r for r in ordre if _etat(mesures.get(r["id"])) == 0 and r["type"] != "pont"]
         if len(valides) > 1:
             meilleur = cout(mesures[valides[0]["id"]])
             proches = [r for r in valides if cout(mesures[r["id"]]) <= meilleur * (1 + PROCHE) + 1e-9]
@@ -146,6 +148,10 @@ def meilleure_route(routes, mesures, politique, active):
         return tete["id"]                # route forcée
     if _etat(ma) != 0:
         return tete["id"] if _etat(mesures.get(tete["id"])) == 0 else None
+    if _etat(mesures.get(tete["id"])) != 0:
+        return None                      # pas encore mesurée : on ne coupe pas une liaison qui marche
+    if next((r["type"] for r in routes if r["id"] == active), None) == "pont" and tete["type"] != "pont":
+        return tete["id"]                # le secours public n'est gardé que faute de mieux
     mt = mesures[tete["id"]]
     if politique == "sur":
         r_active = next((r for r in routes if r["id"] == active), {"type": "pont"})
@@ -162,6 +168,6 @@ def meilleure_route(routes, mesures, politique, active):
 
 def politique_valide(politique, ids_routes):
     """Une politique enregistrée reste valable ; sinon (route disparue, valeur inconnue) retour à « auto »."""
-    if politique in POLITIQUES or politique in ids_routes:
+    if politique in POLITIQUES or (politique in ids_routes and politique != "pont"):
         return politique
     return "auto"

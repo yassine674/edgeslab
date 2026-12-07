@@ -106,3 +106,23 @@ async def test_un_depot_protege_sans_jeton_est_montre_avec_cadenas_pas_cache():
     proteges.clear()
     trouves = await GD.candidats(cat, "discussion", 4 * 1024 ** 3, "downloads", proteges)
     assert {d["depot"] for d in trouves} == {"meta/Llama-3.2-1B", "ouvert/Petit-1B"} and proteges == []
+
+
+async def test_le_mode_rapide_repond_sans_reseau_avec_la_selection():
+    cat = FauxCatalogue([("org/Petit-1B", 5)], {})
+    r = await GD.guider(cat, {"usage": "discussion"}, [APPAREIL], {}, rapide=True)
+    assert cat.requetes == [] and r["appareils"][0]["recommandes"] and r["etapes"][0]["lus"] == 0
+
+
+async def test_une_fiche_trop_lente_ne_retient_pas_la_reponse():
+    import asyncio
+
+    class Lent(FauxCatalogue):
+        async def fiche(self, depot):
+            await asyncio.sleep(30 if "lent" in depot else 0)
+            return fiche(depot)
+    cat = Lent([], {})
+    lus = await GD.fiches(cat, [{"depot": "o/rapide-1B"}, {"depot": "o/lent-1B"}], "discussion", True, budget=0.2)
+    assert [m["depot"] for m in lus] == ["o/rapide-1B"]
+    for t in list(GD._EN_FOND):
+        t.cancel()

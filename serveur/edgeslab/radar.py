@@ -326,7 +326,7 @@ async def etat_funnel(accueil):
         return {"ok": False, "detail": "l'adresse publique ne répond pas", "conseil": "Relancez « sudo tailscale funnel --bg 8485 » sur le PC, puis vérifiez que Tailscale est connecté."}
 
 
-async def radar(concentrateur, stockage, profond=False, ultime=False, accueil=None):
+async def radar(concentrateur, stockage, profond=False, ultime=False, accueil=None, relayer=True):
     """{hotes: [...], relais: [{id, nom, ok, erreur?}], funnel?} : le PC et chaque appareil joint balayent leurs réseaux en parallèle.
     ultime : ajoute ping, UDP (ARP), SSDP, NetBIOS sur le PC, et vérifie l'accueil Funnel."""
     profond = profond or ultime
@@ -334,7 +334,7 @@ async def radar(concentrateur, stockage, profond=False, ultime=False, accueil=No
         mdns = await (S.chercher_annonces(1.8) if profond else S.chercher_appareils(1.5))
     except OSError:
         mdns = []
-    ids = sorted(concentrateur.liens)
+    ids = sorted(concentrateur.liens) if relayer else []
     # un relais lent ne doit jamais bloquer ce que le PC voit : délai par relais (simple 15 s, profond 45 s)
     delai_relais = 45 if profond else 15
 

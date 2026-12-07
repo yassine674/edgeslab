@@ -11,7 +11,7 @@ import { type LigneRz, Raisonnement } from "./Raisonnement";
 const GO_PAR_MD = 0.62;      // même règle que guide.tient_peut_etre : ~0,62 Go par milliard de paramètres en Q4
 const PART_UTILE = 0.7;      // part de la mémoire qu'on peut vraiment donner aux poids + cache
 
-export type SortieAssistant = { guide: any; appareils: string[]; ram: number; curseur: string };
+export type SortieAssistant = { guide: any; appareils: string[]; ram: number; curseur: string; complet: boolean };
 
 export function AssistantCatalogue({ onFermer, onFini }: { onFermer: () => void; onFini: (s: SortieAssistant) => void }) {
   const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
@@ -49,9 +49,14 @@ export function AssistantCatalogue({ onFermer, onFini }: { onFermer: () => void;
   async function remplir() {
     setStade(3);
     setErreur(null);
+    const corps = { usage: "discussion", curseur, francais: true, appareils: choisis, groupe: groupe };
     try {
-      const guide = await api("/api/guide", { corps: { usage: "discussion", curseur, francais: true, appareils: choisis, groupe: groupe } });
-      onFini({ guide, appareils: choisis, ram, curseur });
+      // la sélection de l'application d'abord (immédiate) : la fenêtre se ferme, puis Hugging Face complète
+      const guide = await api("/api/guide", { corps: { ...corps, rapide: true } });
+      onFini({ guide, appareils: choisis, ram, curseur, complet: false });
+      api("/api/guide", { corps })
+        .then((g) => onFini({ guide: g, appareils: choisis, ram, curseur, complet: true }))
+        .catch(() => onFini({ guide, appareils: choisis, ram, curseur, complet: true }));
     } catch (e: any) {
       setErreur(e.message);
     }

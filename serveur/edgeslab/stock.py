@@ -46,6 +46,8 @@ def memoire_disponible_pc():
 
 
 class Stock:
+    PAUSES = (1, 3, 8, 15, 30)       # secondes entre deux essais d'un téléchargement coupé
+
     def __init__(self, racine, stockage, outils_llama=None):
         self.racine = Path(racine)
         self.modeles_dir = self.racine / "modeles"
@@ -73,11 +75,33 @@ class Stock:
 
     # --- téléchargement depuis Hugging Face -------------------------------------------------
     async def _telecharger_fichier(self, url, cible, ctx, deja, total):
+        """Une coupure réseau ne fait pas échouer la tâche : on reprend là où le fichier partiel s'est arrêté.
+        On abandonne seulement après plusieurs essais de suite sans un octet de plus."""
+        partiel = cible.with_suffix(cible.suffix + ".partiel")
+        echecs = 0
+        while True:
+            avant = partiel.stat().st_size if partiel.exists() else 0
+            try:
+                return await self._telecharger_morceau(url, cible, ctx, deja, total)
+            except httpx.TransportError as e:
+                apres = partiel.stat().st_size if partiel.exists() else 0
+                echecs = 0 if apres > avant else echecs
+                if echecs >= len(self.PAUSES):
+                    raise ErreurStock("connexion coupée : cliquez sur Reprendre quand Internet est revenu "
+                                      f"({type(e).__name__})", "reseau") from e
+                await ctx.evenement({"type": "etape", "etape": "reprise", "detail": "connexion coupée, nouvel essai"})
+                await asyncio.sleep(self.PAUSES[echecs])
+                echecs += 1
+
+    async def _telecharger_morceau(self, url, cible, ctx, deja, total):
         cible.parent.mkdir(parents=True, exist_ok=True)
         partiel = cible.with_suffix(cible.suffix + ".partiel")
         debut = partiel.stat().st_size if partiel.exists() else 0
         entetes = {"Range": f"bytes={debut}-"} if debut else {}
         async with self._http.stream("GET", url, headers=entetes) as r:
+            if r.status_code == 416 and debut:       # partiel plus long que le fichier publié : on repart de zéro
+                partiel.unlink()
+                return await self._telecharger_morceau(url, cible, ctx, deja, total)
             if r.status_code in (401, 403):
                 raise ErreurStock("modèle protégé : acceptez sa licence sur Hugging Face", "protege")
             if r.status_code >= 400:

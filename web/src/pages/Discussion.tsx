@@ -329,9 +329,13 @@ function DiscussionOuverte({ id }: { id: string }) {
                 </button>
                 {plus && (
                   <div className="cadre" role="dialog" style={{ position: "absolute", bottom: "calc(100% + 8px)", left: 0, width: 280, padding: 14, display: "grid", gap: 10, zIndex: 20, background: "var(--card)" }}>
-                    <button type="button" className="btn fantome" disabled style={{ justifyContent: "flex-start" }}>
-                      <FileText size={14} /> {fr("Ajouter un document", "Add a document")} <span className="tres-faible petit">· {fr("pas encore disponible", "not available yet")}</span>
-                    </button>
+                    <div className="tres-faible" style={{ display: "flex", gap: 10, alignItems: "center" }}>
+                      <FileText size={16} />
+                      <span>
+                        {fr("Ajouter un document", "Add a document")}
+                        <span className="petit" style={{ display: "block" }}>{fr("Pas encore disponible", "Not available yet")}</span>
+                      </span>
+                    </div>
                     {estImage && (
                       <>
                         <div className="gras petit">{fr("Réglages de l'image", "Image settings")}</div>

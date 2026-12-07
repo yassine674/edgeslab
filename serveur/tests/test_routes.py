@@ -54,38 +54,39 @@ def test_classement_rapide_sur_et_auto():
 def test_route_en_panne_ou_inconnue_passe_apres_les_routes_valides():
     routes = [_r("pont", "pont"), _r("direct:a", "direct"), _r("inconnue", "iroh")]
     m = {"pont": {"ok": True, "latence_ms": 80}, "direct:a": {"ok": False, "erreur": "refusé"}}
-    assert [r["id"] for r in R.classer(routes, m, "rapide")] == ["pont", "inconnue", "direct:a"]
+    assert [r["id"] for r in R.classer(routes, m, "rapide")] == ["inconnue", "pont", "direct:a"]   # le pont est un secours
 
 
 def test_le_debit_compte_dans_le_cout():
-    routes = [_r("a", "direct"), _r("b", "pont")]
+    routes = [_r("a", "direct"), _r("b", "iroh")]
     m = {"a": {"ok": True, "latence_ms": 2, "debit_mbps": 1}, "b": {"ok": True, "latence_ms": 60, "debit_mbps": 400}}
     assert R.classer(routes, m, "rapide")[0]["id"] == "b"       # 1 Mbit/s : 8 s par Mo, bien pire
 
 
 def test_bascule_avec_hysteresis():
-    routes = [_r("pont", "pont"), _r("direct:a", "direct")]
-    m = {"pont": {"ok": True, "latence_ms": 80}, "direct:a": {"ok": True, "latence_ms": 70}}
+    routes = [_r("iroh", "iroh"), _r("direct:a", "direct")]
+    m = {"iroh": {"ok": True, "latence_ms": 80}, "direct:a": {"ok": True, "latence_ms": 70}}
     # un gain de 12 % ne vaut pas une coupure
-    assert R.meilleure_route(routes, m, "rapide", active="pont") is None
+    assert R.meilleure_route(routes, m, "rapide", active="iroh") is None
     m["direct:a"]["latence_ms"] = 20
-    assert R.meilleure_route(routes, m, "rapide", active="pont") == "direct:a"
+    assert R.meilleure_route(routes, m, "rapide", active="iroh") == "direct:a"
     # la route active tombe : on bascule tout de suite
-    m["pont"] = {"ok": False}
+    m["iroh"] = {"ok": False}
     m["direct:a"]["latence_ms"] = 79
-    assert R.meilleure_route(routes, m, "rapide", active="pont") == "direct:a"
-    # politique « sûre » : on quitte le pont pour une route moins exposée même un peu plus lente
-    m["pont"] = {"ok": True, "latence_ms": 50}
-    assert R.meilleure_route(routes, m, "sur", active="pont") == "direct:a"
+    assert R.meilleure_route(routes, m, "rapide", active="iroh") == "direct:a"
+    # politique « sûre » : on quitte iroh pour une route moins exposée même un peu plus lente
+    m["iroh"] = {"ok": True, "latence_ms": 50}
+    assert R.meilleure_route(routes, m, "sur", active="iroh") == "direct:a"
     # route forcée
-    assert R.meilleure_route(routes, m, "pont", active="direct:a") == "pont"
-    assert R.meilleure_route(routes, m, "pont", active="pont") is None
+    assert R.meilleure_route(routes, m, "iroh", active="direct:a") == "iroh"
+    assert R.meilleure_route(routes, m, "iroh", active="iroh") is None
 
 
 def test_politique_inconnue_revient_a_auto():
     assert R.politique_valide("n'importe quoi", ["pont"]) == "auto"
     assert R.politique_valide("rapide", []) == "rapide"
-    assert R.politique_valide("pont", ["pont", "x"]) == "pont"
+    assert R.politique_valide("x", ["pont", "x"]) == "x"
+    assert R.politique_valide("pont", ["pont", "x"]) == "auto"
 
 
 def test_route_iroh_proposee_seulement_avec_un_ticket():

@@ -96,9 +96,13 @@ async def candidats(catalogue, usage, ram_totale, tri="downloads", proteges=None
     return sortie[:MAX_CANDIDATS]
 
 
-async def fiches(catalogue, depots, usage, francais):
-    """Lit les fiches en parallèle (4 à la fois). Un dépôt illisible est ignoré, pas fatal."""
-    verrou = asyncio.Semaphore(4)
+_EN_FOND = set()      # lectures de fiches qui continuent après la réponse : elles remplissent le cache pour la fois suivante
+
+
+async def fiches(catalogue, depots, usage, francais, budget=None):
+    """Lit les fiches en parallèle (8 à la fois). Un dépôt illisible est ignoré, pas fatal. `budget` (secondes) : au-delà
+    on répond avec ce qui est prêt ; les autres lectures continuent en arrière-plan."""
+    verrou = asyncio.Semaphore(8)
 
     async def une(d):
         async with verrou:
@@ -107,10 +111,17 @@ async def fiches(catalogue, depots, usage, francais):
             except (ErreurCatalogue, KeyError, OSError):
                 return None
 
-    return [m for m in await asyncio.gather(*(une(d) for d in depots)) if m]
+    if not depots:
+        return []
+    taches = [asyncio.ensure_future(une(d)) for d in depots]
+    faites, restantes = await asyncio.wait(taches, timeout=budget)
+    for t in restantes:
+        _EN_FOND.add(t)
+        t.add_done_callback(_EN_FOND.discard)
+    return [t.result() for t in taches if t in faites and t.result()]
 
 
-async def guider(catalogue, besoin, appareils, mesurees, media=()):
+async def guider(catalogue, besoin, appareils, mesurees, media=(), rapide=False, budget=12.0):
     """besoin : {usage, curseur, francais, textes_longs}. -> {usage, indisponible?, message?, media?, appareils: [...], etapes: [...]}.
     `etapes` raconte ce qui a été fait (nombre de dépôts trouvés, écartés, lus) pour le raisonnement visible."""
     usage = besoin.get("usage", "discussion")
@@ -122,18 +133,24 @@ async def guider(catalogue, besoin, appareils, mesurees, media=()):
         raise ValueError("usage inconnu")
     curseur = besoin.get("curseur") if besoin.get("curseur") in CURSEURS else "equilibre"
     priorite = CURSEUR_VERS_PRIORITE[curseur]
-    sortie, etapes = [], []
-    for a in appareils:
+    async def pour(a):
         ram = a["profil"]["ram_totale"]
-        proteges = []
-        trouves = await candidats(catalogue, usage, ram, "trendingScore" if curseur == "rapidite" else "downloads", proteges)
-        lus = await fiches(catalogue, trouves, usage, besoin.get("francais"))
-        etapes.append({"appareil": a["id"], "nom": a["nom"], "ram": ram, "trouves": len(trouves), "lus": len(lus)})
+        proteges, trouves, lus = [], [], []
+        if not rapide:        # rapide : la sélection de l'application seulement, sans réseau (réponse immédiate)
+            try:
+                trouves = await asyncio.wait_for(candidats(catalogue, usage, ram, "trendingScore" if curseur == "rapidite" else "downloads", proteges), budget)
+            except asyncio.TimeoutError:
+                trouves = []
+            lus = await fiches(catalogue, trouves, usage, besoin.get("francais"), budget)
+        etape = {"appareil": a["id"], "nom": a["nom"], "ram": ram, "trouves": len(trouves), "lus": len(lus)}
         deja = {m["depot"] for m in lus}
         retenus = [s for s in catalogue.selection() if usage in (s.get("usages") or []) and s["depot"] not in deja]
-        etapes[-1]["selection"] = len(retenus)          # la sélection fixe de l'application complète la recherche (et marche hors ligne)
+        etape["selection"] = len(retenus)          # la sélection fixe de l'application complète la recherche (et marche hors ligne)
         reco = AS.recommander({**besoin, "usage": usage, "priorite": priorite}, lus + retenus, [a], mesurees, AS.GARDES_GUIDE)[0]
-        sortie.append({**reco, "ram": ram, "proteges": sorted(proteges, key=lambda p: -p["telechargements"])[:6]})
+        return etape, {**reco, "ram": ram, "proteges": sorted(proteges, key=lambda p: -p["telechargements"])[:6]}
+
+    resultats = await asyncio.gather(*(pour(a) for a in appareils))
+    etapes, sortie = [r[0] for r in resultats], [r[1] for r in resultats]
     return {"usage": usage, "disponible": True, "curseur": curseur, "appareils": sortie, "etapes": etapes,
             "jeton_hf": bool(getattr(catalogue, "a_jeton_hf", False))}
 

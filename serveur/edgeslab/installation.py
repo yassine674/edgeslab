@@ -11,6 +11,7 @@
 # du PC ; l'étape 2 se fait alors sans mot de passe.
 import asyncio
 import json
+import logging
 import secrets
 import shlex
 import time
@@ -37,6 +38,9 @@ def _unite_systemd(agent, utilisateur=None):
     return "\n".join(lignes)
 
 
+journal = logging.getLogger("edgeslab.installation")
+
+
 class Installations:
     def __init__(self, concentrateur, stockage, stock, agents: Path, cle_publique):
         self.c = concentrateur
@@ -45,6 +49,38 @@ class Installations:
         self.agents = Path(agents)
         self.cle_publique = cle_publique
         self.sessions = {}
+        self._moteur_en_cours = set()
+
+    # --- moteur : tout appareil joint doit en avoir un, sans qu'on ait à le demander ---------------------
+    async def assurer_moteur(self, id_, taches):
+        """À la connexion d'un appareil sans moteur choisi (arrivé par l'accueil, réinstallé...) : on reprend le moteur
+        déjà présent sur l'appareil s'il démarre, sinon on installe celui qui est conseillé (tâche visible)."""
+        a, lien = self.stockage.appareil(id_), self.c.liens.get(id_)
+        if not a or not lien or (a.get("moteur") or {}).get("ok") or id_ in self._moteur_en_cours:
+            return
+        self._moteur_en_cours.add(id_)
+        try:
+            materiel = a.get("materiel") or {}
+            options = [o for o in MO.options(materiel) if o["possible"]]
+            presents = materiel.get("moteurs") or {}
+            for o in options:
+                if o["variante"] not in presents:
+                    continue
+                r = await commande_json(lien.conn, f"moteur-verifier {o['variante']}", delai=90)
+                if r.get("ok"):
+                    self.stockage.enregistrer_appareil(id_, moteur={
+                        "variante": o["variante"], "acceleration": o.get("acceleration") or MO.acceleration_lue(r.get("peripheriques")),
+                        "titre": o.get("titre"), "compat": o.get("compat"), "ok": True, "sortie": r.get("sortie"),
+                        "peripheriques": r.get("peripheriques"), "diagnostic": None, "t": time.time()})
+                    self.c.evenements.publier("appareil", self.c.etat(id_))
+                    return
+            cible = next((o for o in options if o.get("recommande")), options[0] if options else None)
+            if cible:
+                taches.lancer("moteur", lambda ctx: self.changer_moteur(ctx, id_, cible["variante"]), appareil=id_)
+        except (ErreurAppareil, OSError, asyncio.TimeoutError) as e:
+            journal.warning("choix du moteur impossible pour %s : %s", id_, e)
+        finally:
+            self._moteur_en_cours.discard(id_)
 
     def _nettoyer(self):
         maintenant = time.time()

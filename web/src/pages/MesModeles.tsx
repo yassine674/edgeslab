@@ -21,6 +21,21 @@ export function MesModeles() {
   }, [stock.length]);
 
   const enCours = Object.values(taches).filter((x) => ["telechargement", "quantification"].includes(x.type) && x.etat === "en_cours");
+  // un téléchargement coupé reste visible tant que le modèle n'est pas dans le stock : on peut le reprendre
+  const dernieres = new Map(
+    Object.values(taches).filter((x) => ["telechargement", "quantification"].includes(x.type)).sort((a, b) => a.cree - b.cree).map((x) => [x.modele, x]),
+  );
+  const tousIds = new Set(useEtat((e) => e.stock).map((m) => m.id));
+  const coupes = [...dernieres.values()].filter((x) => x.etat === "erreur" && x.parametres?.depot && !tousIds.has(x.modele!));
+
+  async function reprendre(parametres: { depot: string; format: string }) {
+    try {
+      await api("/api/stock/preparer", { methode: "POST", corps: { depot: parametres.depot, format: parametres.format } });
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
+
   const total = stock.reduce((s, m) => s + m.taille_octets, 0);
 
   async function supprimer(m: ModeleStock) {
@@ -48,6 +63,26 @@ export function MesModeles() {
                   <span style={{ width: `${Math.max(3, x.progression * 100)}%` }} />
                 </span>
                 <span className="num tres-faible petit">{Math.round(x.progression * 100)} %</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {coupes.length > 0 && (
+        <div className="section">
+          <div className="section-tete">
+            <h2>{fr("Interrompus", "Interrupted")}</h2>
+          </div>
+          <div className="liste-modeles">
+            {coupes.map((x) => (
+              <div key={x.id} className="ligne-modele">
+                <span className="ligne-modele-texte">
+                  <span className="ligne-modele-nom">{nomModele(x.modele!)}</span>
+                  <span className="tres-faible petit">{x.message}</span>
+                </span>
+                <span className="num tres-faible petit">{Math.round(x.progression * 100)} %</span>
+                <button className="btn petit" onClick={() => reprendre(x.parametres as any)}>{t("Reprendre")}</button>
               </div>
             ))}
           </div>

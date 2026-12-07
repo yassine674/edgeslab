@@ -1,13 +1,12 @@
 // Assistant de choix de modèle : quelques questions (usage, français, priorité, longueur des textes),
 // puis les modèles classés pour chaque appareil, avec les raisons (serveur/edgeslab/assistant.py).
-import { Brain, Lock, Code2, Cpu, FileSearch, FileText, Gauge, Headphones, Image, ImagePlus, Languages, MessageSquare, Mic, PenLine, Search } from "lucide-react";
+import { Brain, LoaderCircle, Lock, Code2, Cpu, FileSearch, FileText, Gauge, Headphones, Image, ImagePlus, Languages, MessageSquare, Mic, PenLine, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useEtat } from "../api";
 import { MarqueAppareil, Squelette, Verdict } from "../components/commun";
 import { Groupe, Rangee } from "../components/Fluent";
 import { langueActuelle, useLangue } from "../i18n";
 import { comprendre } from "../besoin";
-import { Raisonnement } from "../components/Raisonnement";
 import { lien, naviguer, nombre, octets, parametres, useRoute } from "../outils";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
@@ -51,7 +50,8 @@ function Segmente({ valeur, options, changer, nom }: { valeur: string; options: 
 
 export function Choisir() {
   useLangue();
-  const { params } = useRoute();
+  const { params, parties } = useRoute();
+  const resultats = parties[2] === "resultats";     // les critères d'un côté, les résultats sur leur propre page
   const appareils = useEtat((e) => e.appareils);
   const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
   const usage = params.get("usage") ?? "discussion";
@@ -73,15 +73,36 @@ export function Choisir() {
     naviguer(`/modeles/choisir?${u}`, true);
   };
 
-  const cleAppareils = approuves.map((a) => `${a.id}:${a.en_ligne}`).join(",");
+  // la liste des appareils seulement (pas leur état en ligne : un appareil qui clignote relançait toute la recherche)
+  const cleAppareils = approuves.map((a) => a.id).join(",");
+  const [enLigneHF, setEnLigneHF] = useState<"cours" | "fini" | "echec">("cours");
+  const [fenetre, setFenetre] = useState(false);
+  const corps = () => ({ usage, francais, curseur, textes_longs: longs, appareil: choisi || undefined });
   useEffect(() => {
+    if (!resultats) return;
     const n = ++demande.current;
     setErreur(null);
     setGuide(null);
-    api<Guide>("/api/guide", { corps: { usage, francais, curseur, textes_longs: longs, appareil: choisi || undefined } })
-      .then((r) => n === demande.current && setGuide(r))
-      .catch((e) => n === demande.current && (setErreur(e.message), setGuide({ usage, disponible: true, appareils: [], etapes: [] })));
-  }, [usage, francais, curseur, longs, choisi, cleAppareils]);
+    setEnLigneHF("cours");
+    // d'abord la sélection de l'application (immédiate), puis la recherche Hugging Face qui complète
+    api<Guide>("/api/guide", { corps: { ...corps(), rapide: true } })
+      .then((r) => n === demande.current && setGuide((g) => g ?? r))
+      .catch(() => {});
+    api<Guide>("/api/guide", { corps: corps() })
+      .then((r) => n === demande.current && (setGuide(r), setEnLigneHF("fini")))
+      .catch((e) => n === demande.current && (setEnLigneHF("echec"), setErreur(e.message)));
+  }, [resultats, usage, francais, curseur, longs, choisi, cleAppareils]);
+
+  // petite fenêtre d'attente : elle se ferme toute seule dès que la première réponse est là
+  async function chercher() {
+    setFenetre(true);
+    const debut = Date.now();
+    await api("/api/guide", { corps: { ...corps(), rapide: true } }).catch(() => {});
+    setTimeout(() => {
+      setFenetre(false);
+      naviguer(`/modeles/choisir/resultats?${params}`);
+    }, Math.max(0, 900 - (Date.now() - debut)));
+  }
 
   // la phrase libre remplit les critères (mots-clés) et dit ce qui a été compris
   const appliquerPhrase = () => {
@@ -100,6 +121,8 @@ export function Choisir() {
 
   return (
     <>
+          {!resultats && (
+          <>
           <p className="sous-titre" style={{ marginTop: 18 }}>
             {fr(
               "Dites ce que vous voulez faire : EdgesLab classe les modèles recommandés pour chacun de vos appareils, d'après leur fiche officielle, la mémoire et la vitesse (mesurée quand un test a déjà tourné).",
@@ -173,12 +196,40 @@ export function Choisir() {
             )}
           </Groupe>
 
-          {erreur && <div className="erreur-bloc" style={{ marginTop: 16 }}>{erreur}</div>}
+          <div style={{ marginTop: 18 }}>
+            <button className="btn principal" onClick={chercher} disabled={approuves.length === 0 || fenetre}>
+              <Search size={15} /> {fr("Chercher des modèles", "Search models")}
+            </button>
+          </div>
           {approuves.length === 0 && (
             <p className="faible" style={{ marginTop: 24 }}>
               {fr("Ajoutez d'abord un appareil : le choix dépend de sa mémoire et de sa vitesse.", "Add a device first: the choice depends on its memory and speed.")}
             </p>
           )}
+          </>
+          )}
+          {fenetre && (
+            <div className="voile" role="dialog" aria-modal="true" aria-label={fr("Recherche en cours", "Searching")}>
+              <div className="dialogue attente-recherche" role="status">
+                <LoaderCircle size={22} className="tourne" />
+                <b>{fr("Recherche des modèles", "Searching models")}</b>
+                <span className="faible petit">{fr("Lecture de la mémoire de vos appareils et classement…", "Reading your devices' memory and ranking…")}</span>
+              </div>
+            </div>
+          )}
+          {resultats && (
+          <>
+          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", marginTop: 18 }}>
+            <a className="btn petit" href={`/modeles/choisir?${params}`} onClick={(e) => lien(e, `/modeles/choisir?${params}`)}>
+              {fr("Modifier les critères", "Change criteria")}
+            </a>
+            <span className="faible petit" role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              {enLigneHF === "cours" && <><LoaderCircle size={13} className="tourne" /> {fr("Recherche sur Hugging Face en cours : la liste va se compléter.", "Searching Hugging Face: the list will fill up.")}</>}
+              {enLigneHF === "fini" && guide?.disponible && !guide.message && fr(`Hugging Face consulté : ${guide.etapes.reduce((n, e) => n + e.lus, 0)} fiche(s) lue(s).`, `Hugging Face checked: ${guide.etapes.reduce((n, e) => n + e.lus, 0)} card(s) read.`)}
+              {enLigneHF === "echec" && fr("Hugging Face injoignable : sélection de l'application seulement.", "Hugging Face unreachable: app selection only.")}
+            </span>
+          </div>
+          {erreur && <div className="erreur-bloc" style={{ marginTop: 16 }}>{erreur}</div>}
           {res === null && approuves.length > 0 && (
             <div style={{ display: "grid", gap: 12, marginTop: 24 }}>
               <Squelette h={120} />
@@ -199,28 +250,6 @@ export function Choisir() {
               </ul>
               <a className="btn petit" style={{ marginTop: 10 }} href="/parametres/stockage" onClick={(e) => lien(e, "/parametres/stockage")}>{fr("Ouvrir Paramètres", "Open Settings")}</a>
             </div>
-          )}
-          {guide?.disponible && !guide.message && guide.etapes.length > 0 && (
-            <Raisonnement
-              titre={fr("Recherche de modèles", "Model search")}
-              sous={guide.etapes.map((e) => `${e.nom} · ${octets(e.ram)}`).join(" · ")}
-              etapes={[
-                { cle: "besoin", titre: fr("Besoin", "Need"), sous: fr("Critères", "Criteria") },
-                { cle: "recherche", titre: fr("Recherche", "Search"), sous: "Hugging Face" },
-                { cle: "tri", titre: fr("Tri", "Sort"), sous: fr("Sur l'appareil", "On the device") },
-                { cle: "resultat", titre: fr("Résultat", "Result"), sous: fr("Classement", "Ranking") },
-              ]}
-              actif={4}
-              lignes={[
-                { etape: "besoin", niveau: "ok", texte: `${fr(USAGES.find((u) => u.cle === usage)?.nom[0] ?? usage, USAGES.find((u) => u.cle === usage)?.nom[1] ?? usage)}`, valeur: fr(CURSEURS.find(([k]) => k === curseur)![1], CURSEURS.find(([k]) => k === curseur)![2]) },
-                ...guide.etapes.flatMap((e) => [
-                  { etape: "recherche", niveau: "ok" as const, texte: fr(`${e.nom} : dépôts trouvés qui peuvent tenir dans ${octets(e.ram)}`, `${e.nom}: repositories found that can fit in ${octets(e.ram)}`), valeur: `${e.trouves}` },
-                  { etape: "recherche", niveau: e.trouves === 0 ? ("mal" as const) : ("info" as const), texte: e.trouves === 0 ? fr("Rien de nouveau en ligne (hors connexion ou aucun dépôt adapté) : sélection de l'application seulement", "Nothing new online (offline or no fitting repository): the app's selection only") : fr("Fiches lues (architecture, versions)", "Cards read (architecture, versions)"), valeur: `${e.lus}` },
-                  { etape: "tri", niveau: "ok" as const, texte: fr("Sélection de l'application ajoutée", "App selection added"), valeur: `${e.selection ?? 0}` },
-                ]),
-                ...(res ?? []).map((r) => ({ etape: "resultat", niveau: r.recommandes.length ? ("ok" as const) : ("mal" as const), texte: `${r.nom}`, valeur: fr(`${r.recommandes.length} recommandé(s), ${r.autres.length} possible(s)`, `${r.recommandes.length} recommended, ${r.autres.length} possible`) })),
-              ]}
-            />
           )}
           {res?.map((r) => {
             const a = appareils[r.appareil];
@@ -317,6 +346,8 @@ export function Choisir() {
               </div>
             );
           })}
+          </>
+          )}
     </>
   );
 }

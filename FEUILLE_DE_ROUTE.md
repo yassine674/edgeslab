@@ -253,3 +253,8 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [x] (e) 2026-12-07 : Chercher pour mon besoin : /api/guide (recherche Hugging Face en direct pour l'appareil + sélection de l'app, hors ligne OK), curseur intelligence/équilibré/rapidité, phrase libre par mots-clés (« j'ai compris »), usages dictée / créer des images / voix vers voix (« pas encore disponible »), workflow de la recherche.
 - [x] (f) 2026-12-07 : Discuter accepte SD-Turbo (image dans le fil, graine aléatoire par message) ; page Images retirée (adresse redirigée vers Discuter). Bouton Analyser (workflow). Barre hors ligne.
 - [ ] Reste à faire : tests réels (Pi vue par la Jetson, Tailscale à la demande, création d'image dans Discuter sur l'edge), historique des workflows après « Appliquer », edge hors Internet (étiquette + maintien du lien), type de tâche plus fin dans le catalogue, SSDP/NetBIOS côté agent Go.
+
+## Revue 8 (2026-12-07)
+- [x] Saisie de Discuter, moteur installé automatiquement, limite de sessions SSH, recherche rapide avec page de résultats
+- [x] Bouton Tailscale sur la fiche appareil ; accueil du PC (Funnel) en secours seulement ; téléchargements repris
+- [ ] Vérification sur la vraie Nano ; avis sur le design du workflow

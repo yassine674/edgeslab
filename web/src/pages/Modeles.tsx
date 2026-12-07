@@ -94,7 +94,7 @@ function ResultatGuide({ guide }: { guide: SortieAssistant }) {
     <div className="section">
       <div className="section-tete">
         <h2>{fr("Pour votre configuration", "For your setup")}</h2>
-        <span className="aide">{par?.nom} · {octets(guide.ram)}</span>
+        <span className="aide">{par?.nom} · {octets(guide.ram)}{guide.complet ? "" : fr(" · recherche Hugging Face en cours…", " · searching Hugging Face…")}</span>
       </div>
       <div className="cartes-modeles">
         {reco.length === 0 && <p className="tres-faible">{fr("Rien ne tient avec ces critères.", "Nothing fits these criteria.")}</p>}

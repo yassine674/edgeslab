@@ -81,6 +81,7 @@ async def cycle(app):
     etat.media = Media(etat.stockage, etat.concentrateur, etat.stock, etat.execution, etat.taches, DONNEES / "images",
                        MEDIA_OUTILS)
     etat.installations = Installations(etat.concentrateur, etat.stockage, etat.stock, AGENTS, etat.cle_publique)
+    etat.concentrateur.apres_connexion = lambda i: etat.installations.assurer_moteur(i, etat.taches)
     etat.accueil = Accueil(DONNEES, AGENTS, etat.cle_publique, etat.evenements, etat.stockage, etat.concentrateur)
     etat.concentrateur.pont = etat.accueil
     serveur_accueil = uvicorn.Server(uvicorn.Config(accueil_application(etat.accueil, AGENTS), host="127.0.0.1",
@@ -155,7 +156,8 @@ async def api_radar_complet(profond: bool = False, ultime: bool = False):
     """Tous les appareils visibles : depuis le PC et à travers chaque appareil déjà joint (qui balaie ses réseaux).
     profond=true : montre aussi tout ce qui répond (téléphones, téléviseurs...), pas seulement les appareils ajoutables."""
     from . import radar as RA
-    return await RA.radar(etat.concentrateur, etat.stockage, profond, ultime, etat.accueil)
+    # le balayage automatique ne fait pas travailler les edges : les relais ne balaient que sur demande (double ou triple clic)
+    return await RA.radar(etat.concentrateur, etat.stockage, profond, ultime, etat.accueil, relayer=profond or ultime)
 
 
 @app.post("/api/appairage")
@@ -352,6 +354,13 @@ async def api_routes(id_: str):
 async def api_routes_politique(id_: str, corps: dict):
     """Choix de l'utilisateur : « auto », « rapide », « sur » ou l'identifiant d'une route à forcer."""
     etat.concentrateur.regler_politique(id_, str(corps.get("politique", "")))
+    return etat.concentrateur.etat_routes(id_)
+
+
+@app.post("/api/appareils/{id_}/tailscale")
+async def api_tailscale(id_: str, corps: dict):
+    """Allume ou éteint Tailscale sur l'appareil, à la demande de l'utilisateur."""
+    await etat.concentrateur.regler_tailscale(id_, bool(corps.get("actif")))
     return etat.concentrateur.etat_routes(id_)
 
 
@@ -996,7 +1005,7 @@ async def api_guide(corps: dict):
     mesurees = AS.vitesses_mesurees(etat.stockage.taches(None, "test", 500))
     en_stock = {m["id"] for m in etat.stockage.modeles()}
     media = [{**m, "en_stock": m["id"] in en_stock} for m in MEDIA]
-    return await GD.guider(etat.catalogue, corps, appareils, mesurees, media)
+    return await GD.guider(etat.catalogue, corps, appareils, mesurees, media, rapide=bool(corps.get("rapide")))
 
 
 @app.get("/api/catalogue/compatibilite")
@@ -1046,6 +1055,8 @@ async def api_preparer(corps: dict):
     id_ = identifiant(depot, format_)
     if etat.stockage.modele(id_):
         return {"modele": id_, "tache": None}
+    if m := next((x for x in MEDIA if x["id"] == id_), None):
+        return {"modele": id_, "tache": (await api_media_telecharger({"id": m["id"]}))["tache"]}
     fiche = await etat.catalogue.fiche(depot)
     publiee = next((v for v in fiche["versions"] if v["format"] == format_), None)
     source = None

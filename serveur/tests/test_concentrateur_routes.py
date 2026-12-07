@@ -133,8 +133,8 @@ def test_politique_enregistree_et_bascule(c):
 
 
 def test_route_forcee_disparue_revient_a_auto(c):
-    c.regler_politique("pi", "pont")
-    assert c.politique("pi") == "pont"
+    c.regler_politique("pi", "direct:192.168.1.20")
+    assert c.politique("pi") == "direct:192.168.1.20"
     c.stockage.enregistrer_appareil("pi", connexion={**c.stockage.appareil("pi")["connexion"], "politique": "direct:1.2.3.4"})
     assert c.politique("pi") == "auto"
 
@@ -262,3 +262,46 @@ def test_route_tailscale_eteinte_n_est_pas_sondee(c, monkeypatch):
     monkeypatch.setattr(c, "sonder_route", sonder)
     asyncio.run(c.sonder_routes("pi"))
     assert "tailscale" not in sondees and "pont" in sondees
+
+
+def test_accueil_du_pc_n_est_qu_un_secours(c):
+    c.liens["pi"] = Faux()
+    c.voisins["jet"] = {"192.168.1.20"}
+    c.liens["jet"] = Faux()
+    c.route_active["pi"] = "pont"
+    c._noter_route("pi", "pont", ok=True, latence_ms=20)
+    autre = next(r["id"] for r in c.routes_de("pi") if r["type"] != "pont")
+    c._noter_route("pi", autre, ok=True, latence_ms=300)          # bien plus lente, mais privée
+    routes = c.etat_routes("pi")["routes"]
+    assert routes[0]["id"] == autre
+    from edgeslab import routes as R
+    for pol in ("auto", "rapide", "sur"):
+        assert R.meilleure_route(c.routes_de("pi"), c.mesures_routes["pi"], pol, "pont") == autre
+    with pytest.raises(ErreurAppareil):
+        c.regler_politique("pi", "pont")
+    # une ancienne route « pont » épinglée redevient « auto »
+    a = c.stockage.appareil("pi")
+    c.stockage.enregistrer_appareil("pi", connexion={**a["connexion"], "politique": "pont"})
+    assert c.politique("pi") == "auto"
+
+
+async def test_interrupteur_tailscale_le_garde_allume_puis_l_eteint(c, monkeypatch):
+    c.liens["pi"] = Faux()
+    c.route_active["pi"] = "pont"
+    demandes = []
+
+    async def fausse_commande(conn, demande, **k):
+        demandes.append(demande)
+        return {"ok": True, "ip": "100.64.1.2"}
+
+    async def sonde(id_, route):
+        c._noter_route(id_, route["id"], ok=True, latence_ms=10)
+
+    monkeypatch.setattr("edgeslab.appareils.commande_json", fausse_commande)
+    monkeypatch.setattr(c, "sonder_route", sonde)
+    await c.regler_tailscale("pi", True)
+    assert c.etat_routes("pi")["tailscale"] == {"installe": True, "actif": True, "ip": "100.64.1.2", "voulu": True}
+    await c._gerer_tailscale("pi", c.liens["pi"], {"installe": True, "actif": True, "ip": "100.64.1.2"})
+    assert "tailscale-arret" not in demandes                       # la veille respecte le choix
+    await c.regler_tailscale("pi", False)
+    assert demandes[-1] == "tailscale-arret" and not c.etat_routes("pi")["tailscale"]["voulu"]

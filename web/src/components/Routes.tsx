@@ -17,7 +17,9 @@ export type Route = {
   mesure: { ok: boolean; latence_ms?: number; debit_mbps?: number; erreur?: string | null } | null;
   active: boolean;
 };
-type EtatRoutes = { politique: string; active: string | null; routes: Route[]; journal: { t: number; de: string | null; vers: string; raison: string }[] };
+type EtatRoutes = {
+  politique: string; active: string | null; routes: Route[];
+  tailscale?: { installe: boolean; actif: boolean; ip: string | null; voulu: boolean } | null; journal: { t: number; de: string | null; vers: string; raison: string }[] };
 
 export function libelleRoute(r: Pick<Route, "type" | "hote" | "via">, nom: (id: string) => string) {
   switch (r.type) {
@@ -33,7 +35,7 @@ const GROUPES: { cle: string; types: Route["type"][]; titre: () => string }[] = 
   { cle: "local", types: ["direct"], titre: () => fr("Sur le réseau local", "On the local network") },
   { cle: "chiffre", types: ["tailscale", "iroh"], titre: () => fr("Chiffré, sans adresse publique", "Encrypted, no public address") },
   { cle: "relais", types: ["via"], titre: () => fr("À travers un autre appareil", "Through another device") },
-  { cle: "internet", types: ["pont"], titre: () => fr("Par internet (adresse publique)", "Over the internet (public address)") },
+  { cle: "internet", types: ["pont"], titre: () => fr("Secours par internet (adresse publique)", "Internet fallback (public address)") },
 ];
 
 const SURETE = [
@@ -65,7 +67,7 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
   const agir = async (cle: string, chemin: string, corps?: object) => {
     setOccupe(cle);
     try {
-      await api(`/api/appareils/${a.id}/routes/${chemin}`, { methode: "POST", corps });
+      await api(`/api/appareils/${a.id}/${chemin}`, { methode: "POST", corps });
       await charger();
     } catch (x: any) {
       toast(x.message, "erreur");
@@ -96,13 +98,34 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
           <div className="rt-tete">
             <span className="segmente" role="group" aria-label={fr("Choix de la route", "Route choice")}>
               {choix.map(([k, l]) => (
-                <button key={k} aria-pressed={e.politique === k} disabled={occupe !== null} onClick={() => agir("p" + k, "politique", { politique: k })}>{l}</button>
+                <button key={k} aria-pressed={e.politique === k} disabled={occupe !== null} onClick={() => agir("p" + k, "routes/politique", { politique: k })}>{l}</button>
               ))}
             </span>
-            <button className="btn petit fantome" disabled={occupe !== null} onClick={() => agir("sonder", "sonder")}>
+            <button className="btn petit fantome" disabled={occupe !== null} onClick={() => agir("sonder", "routes/sonder")}>
               <RefreshCw size={13} className={occupe === "sonder" ? "tourne" : undefined} /> {fr("Mesurer", "Measure")}
             </button>
           </div>
+          {e.tailscale?.installe && (
+            <div className="rt-ts">
+              <span className="rt-icone"><Network size={16} strokeWidth={1.7} /></span>
+              <span className="rt-texte">
+                <span className="gras">Tailscale {e.tailscale.actif ? fr("allumé", "on") : fr("éteint", "off")}</span>
+                <span className="petit tres-faible">
+                  {e.tailscale.actif
+                    ? e.tailscale.voulu ? fr("Reste allumé jusqu'à ce que vous l'éteigniez.", "Stays on until you turn it off.") : fr("Allumé pour la liaison en cours.", "On for the current link.")
+                    : fr("Installé sur l'appareil. Éteint, il ne prend pas de mémoire.", "Installed on the device. When off it uses no memory.")}
+                </span>
+              </span>
+              <button
+                className="btn petit"
+                disabled={occupe !== null}
+                onClick={() => agir("ts", "tailscale", { actif: !e.tailscale!.actif })}
+              >
+                {occupe === "ts" ? <RefreshCw size={13} className="tourne" /> : null}
+                {e.tailscale.actif ? fr("Éteindre", "Turn off") : fr("Allumer Tailscale", "Turn Tailscale on")}
+              </button>
+            </div>
+          )}
           <div className="rt-liste" role="radiogroup" aria-label={fr("Routes vers l'appareil", "Routes to the device")}>
             {GROUPES.map((g) => {
               const lignes = e.routes.filter((r) => g.types.includes(r.type));
@@ -120,16 +143,18 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
                           role="radio"
                           aria-checked={r.active}
                           className="rt-radio"
-                          disabled={occupe !== null || etat === "panne" || r.active}
-                          title={r.active ? fr("Route utilisée", "Route in use") : fr("Utiliser cette route", "Use this route")}
+                          disabled={occupe !== null || etat === "panne" || r.active || r.type === "pont"}
+                          title={r.active ? fr("Route utilisée", "Route in use") : r.type === "pont" ? fr("Secours automatique", "Automatic fallback") : fr("Utiliser cette route", "Use this route")}
                           aria-label={libelleRoute(r, nom)}
-                          onClick={() => agir("u" + r.id, "politique", { politique: r.id })}
+                          onClick={() => agir("u" + r.id, "routes/politique", { politique: r.id })}
                         />
                         <span className="rt-icone"><Icone type={r.type} /></span>
                         <span className="rt-texte">
                           <span className="gras">{libelleRoute(r, nom)}</span>
                           <span className="petit tres-faible">
-                            {etat === "panne" ? m?.erreur ?? fr("injoignable", "unreachable") : SURETE[r.exposition][0]}
+                            {etat === "panne" ? m?.erreur ?? fr("injoignable", "unreachable")
+                              : r.type === "pont" ? fr("Appairage, puis secours seulement", "Pairing, then fallback only")
+                              : SURETE[r.exposition][0]}
                           </span>
                         </span>
                         <span className="rt-lat">
@@ -144,7 +169,7 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
                           {etat === "ok" && m?.debit_mbps ? (
                             <span className="mono">{m.debit_mbps} Mbit/s</span>
                           ) : etat === "ok" ? (
-                            <button className="rt-lien" disabled={occupe !== null} onClick={() => agir("d" + r.id, "debit", { route: r.id })}>
+                            <button className="rt-lien" disabled={occupe !== null} onClick={() => agir("d" + r.id, "routes/debit", { route: r.id })}>
                               {occupe === "d" + r.id ? fr("Mesure…", "Measuring…") : fr("Mesurer le débit", "Measure speed")}
                             </button>
                           ) : <span className="petit tres-faible">—</span>}
