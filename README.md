@@ -8,6 +8,19 @@ Choisir, optimiser, faire tourner et mesurer des LLM **locaux** sur des **edge d
 - **Chaque edge n'a qu'un petit agent** (Go, un seul fichier d'environ 6 Mo, environ 10 Mo de RAM, aucun port ouvert),
   pour laisser la mémoire au modèle. Le moteur d'inférence est **llama.cpp**.
 
+## Sur un appareil : ouvrir le menu de l'agent
+
+À copier-coller sur la Jetson ou la Pi (il faut Internet sur l'appareil) :
+
+```bash
+curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh -o install.sh && bash install.sh
+```
+
+Le menu (flèches et Entrée) : voir l'état, afficher l'adresse, appairer avec le PC par un code,
+Tailscale (installer, connecter, garder allumé, remettre à la demande, retirer), mettre à jour,
+redémarrer, désinstaller. Pour ajouter l'appareil dans EdgesLab, gardez « Ajouter un appareil »
+ouvert sur le PC : l'appareil est accepté tout seul.
+
 ## Ce que fait la première version
 
 L'interface suit ce que l'on fait : utiliser un modèle, préparer, mesurer.
