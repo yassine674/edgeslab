@@ -77,6 +77,37 @@ async function etat() {
   } catch (_) { /* appareil injoignable : on réessaie au prochain tour */ }
 }
 
+// --- modèles de l'appareil : charger / arrêter depuis l'edge, PC éteint --------------------------------------------
+const taille = (o) => (o / 1e9).toFixed(1).replace(".", ",") + " Go";
+let messageModeles = "";
+async function actionMoteur(corps) {
+  messageModeles = "";
+  try { await api("api/moteur", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) }); }
+  catch (e) { messageModeles = e.message; }
+  listeModeles(); etat();
+}
+async function listeModeles() {
+  try {
+    const { modeles } = await api("api/modeles");
+    const zone = $("modeles");
+    zone.replaceChildren();
+    if (!modeles.length) return;
+    zone.append(el("div", "titre-modeles", "Modèles sur cet appareil"));
+    for (const m of modeles) {
+      const l = el("div", "modele");
+      l.append(el("span", "nom-modele", m.nom), el("span", "taille", taille(m.taille)));
+      const b = el("button", "petit", m.charge ? "Arrêter" : "Charger");
+      b.type = "button";
+      b.disabled = occupe || (!m.charge && !m.relancable);
+      if (!m.charge && !m.relancable) b.title = "EdgesLab n'a pas encore lancé ce modèle ici : lancez-le une première fois depuis EdgesLab.";
+      b.onclick = () => actionMoteur(m.charge ? { action: "arreter" } : { action: "charger", modele: m.chemin });
+      l.append(b);
+      zone.append(l);
+    }
+    if (messageModeles) zone.append(el("div", "alerte", messageModeles));
+  } catch (_) { /* appareil injoignable : on réessaie au prochain tour */ }
+}
+
 async function envoyer(texte) {
   occupe = true; $("envoyer").disabled = true;
   if (!courante) $("fil").replaceChildren();
@@ -124,6 +155,8 @@ $("nouveau").onclick = nouvelle;
 
 const p = new URLSearchParams(location.search).get("theme");
 if (p === "light" || p === "dark") document.documentElement.dataset.theme = p;
+if (new URLSearchParams(location.search).get("kiosque") === "1") document.documentElement.dataset.kiosque = "1";
 nouvelle();
 etat();
-setInterval(etat, 5000);
+listeModeles();
+setInterval(() => { etat(); listeModeles(); }, 5000);

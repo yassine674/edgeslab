@@ -124,3 +124,15 @@ export function lien(e: React.MouseEvent, chemin: string) {
   e.preventDefault();
   naviguer(chemin);
 }
+
+// Ce que mesure la puissance selon sa source (voir agent/energie.go) : on ne compare pas des joules de sources différentes.
+const SOURCES_PUISSANCE: Record<string, [string, string]> = {
+  carte: ["carte entière", "whole board"],
+  capteur: ["capteur de la carte", "board sensor"],
+  pmic: ["alimentation du Pi 5, hors USB", "Pi 5 power chip, USB excluded"],
+  rapl: ["processeur seul (RAPL)", "CPU only (RAPL)"],
+};
+export function sourcePuissance(source: string | null | undefined, fr: boolean): string {
+  const s = source ? SOURCES_PUISSANCE[source] : null;
+  return s ? s[fr ? 0 : 1] : "";
+}

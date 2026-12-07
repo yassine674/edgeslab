@@ -398,6 +398,7 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 	tampons, couches, distants := lireTampons(m.Journal), lireCouches(m.Journal), lireTamponsDistants(m.Journal)
 	m.Etat, m.Detail, m.Chargement, m.Memoire, m.Tampons, m.CouchesGPU, m.Distants = "pret", "", chargement, memoire, tampons, couches, distants
 	m.mu.Unlock()
+	a.lancements.Noter(fmt.Sprint(p["modele"]), argsOrigine, variante)
 	a.envoyer(m.etatMessage())
 	go func() {
 		// si llama-server s'arrête plus tard (manque de mémoire...), le PC doit le savoir

@@ -6,7 +6,7 @@ import { Groupe, Rangee } from "../components/Fluent";
 import { Constats, compteConstats } from "../components/Constats";
 import { Barres, Courbe } from "../components/graphiques";
 import { langueActuelle, nomTest, questionTest, t, useLangue } from "../i18n";
-import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, useRoute } from "../outils";
+import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, sourcePuissance, useRoute } from "../outils";
 import { EtatTache } from "./Accueil";
 
 const BASE = ["rapide", "general"];
@@ -251,7 +251,7 @@ function DetailTest({ id }: { id: string }) {
                 [t("Lecture"), nombre(r.prefill_tokens_s, 0), "tokens/s"],
                 [t("Premier mot"), duree(r.ttft_s), ""],
                 [t("Mémoire mesurée"), octets(r.memoire_octets ?? r.ram_max_octets), ""],
-                [t("Énergie"), r.joules_par_token ? nombre(r.joules_par_token, 2) : "–", r.joules_par_token ? "J/token" : langueActuelle() === "fr" ? "non mesurable" : "not measurable"],
+                [t("Énergie"), r.joules_par_token ? nombre(r.joules_par_token, 2) : "–", r.joules_par_token ? `J/token${r.source_puissance ? ` · ${sourcePuissance(r.source_puissance, langueActuelle() === "fr")}` : ""}` : langueActuelle() === "fr" ? "non mesurable" : "not measurable"],
               ].map(([titre, v, u]) => (
                 <div key={titre} style={{ background: "var(--card)", padding: "14px 16px" }}>
                   <div className="tres-faible petit">{titre}</div>
@@ -263,7 +263,7 @@ function DetailTest({ id }: { id: string }) {
             </div>
           )}
 
-          <ResultatSpecifique type={type} r={r} pts={pts} couleur={a ? identite(a.id) : "var(--accent)"} />
+          <ResultatSpecifique type={type} r={r} pts={pts} couleur={a ? identite(a.id) : "var(--accent)"} appareil={x.appareil} modele={x.modele} />
 
           {pts.length > 0 && (
             <div className="section">
@@ -373,7 +373,60 @@ function EstimeMesure({ r, couleur }: { r: any; couleur: string }) {
   );
 }
 
-function ResultatSpecifique({ type, r, pts, couleur }: { type: string; r: any; pts: any[]; couleur: string }) {
+// Garde les réglages recommandés pour les prochains lancements de ce modèle sur cet appareil (réversible).
+function AppliquerReglages({ appareil, modele, reglages, gain }: { appareil: string; modele: string; reglages: any; gain?: number }) {
+  const fr = langueActuelle() === "fr";
+  const [appliques, setAppliques] = useState<any | null | undefined>(undefined);
+  const [occupe, setOccupe] = useState(false);
+  const charger = () =>
+    api<any[]>(`/api/appareils/${appareil}/reglages-appliques`)
+      .then((l) => setAppliques(l.find((x) => x.modele === modele) ?? null))
+      .catch(() => setAppliques(null));
+  useEffect(() => {
+    charger();
+  }, [appareil, modele]);
+  async function appliquer() {
+    setOccupe(true);
+    try {
+      const r = await api<{ au_prochain_lancement: boolean }>(`/api/appareils/${appareil}/reglages-appliques`, { corps: { modele, reglages, gain_pct: gain } });
+      toast(r.au_prochain_lancement ? (fr ? "Réglages gardés : pris en compte au prochain lancement du modèle." : "Settings saved: used the next time the model starts.") : fr ? "Réglages gardés pour ce modèle sur cet appareil." : "Settings saved for this model on this device.", "info");
+      await charger();
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    } finally {
+      setOccupe(false);
+    }
+  }
+  async function retirer() {
+    setOccupe(true);
+    try {
+      await api(`/api/appareils/${appareil}/reglages-appliques/retirer`, { corps: { modele } });
+      await charger();
+    } finally {
+      setOccupe(false);
+    }
+  }
+  const memes = appliques && ["threads", "micro_lot", "type_k", "type_v", "flash", "couches_gpu", "contexte"].every((k) => appliques.reglages?.[k] === reglages[k]);
+  return (
+    <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
+      {memes ? (
+        <>
+          <span className="etiquette ok">{fr ? "appliqués" : "applied"}</span>
+          <button className="btn fantome petit" disabled={occupe} onClick={retirer}>
+            {fr ? "Retirer" : "Remove"}
+          </button>
+        </>
+      ) : (
+        <button className="btn petit" disabled={occupe || appliques === undefined} onClick={appliquer}>
+          {fr ? "Appliquer ces réglages" : "Apply these settings"}
+        </button>
+      )}
+      <span className="tres-faible petit">{fr ? "Pour ce modèle sur cet appareil, aux prochains lancements." : "For this model on this device, from the next launch."}</span>
+    </div>
+  );
+}
+
+function ResultatSpecifique({ type, r, pts, couleur, appareil, modele }: { type: string; r: any; pts: any[]; couleur: string; appareil?: string | null; modele?: string | null }) {
   const fr = langueActuelle() === "fr";
   if (type === "contexte_long" && pts.length > 1)
     return (
@@ -501,7 +554,8 @@ function ResultatSpecifique({ type, r, pts, couleur }: { type: string; r: any; p
         {r.ameliore && (
           <div className="info-bloc" style={{ marginBottom: 12 }}>
             {fr ? "Réglages recommandés" : "Recommended settings"} : <span className="num">threads {reg.threads} · {noms.micro_lot} {reg.micro_lot} · {noms.type_kv} {reg.type_k} · flash {reg.flash ? "on" : "off"}</span>
-            {fr ? ". À reporter dans Modèles > Optimiser ; rien n'est appliqué tout seul." : ". Set them in Models > Optimize; nothing is applied automatically."}
+            {fr ? ". Rien n'est appliqué tout seul." : ". Nothing is applied automatically."}
+            {appareil && modele && <AppliquerReglages appareil={appareil} modele={modele} reglages={reg} gain={r.gain_pct} />}
           </div>
         )}
         <div className="cadre">
@@ -555,12 +609,24 @@ function ResultatSpecifique({ type, r, pts, couleur }: { type: string; r: any; p
         </div>
       </div>
     );
+  if (type === "energie" && r.mesurable !== false && r.source_puissance)
+    return (
+      <div className="info-bloc" style={{ marginTop: 20 }}>
+        {fr ? "La puissance mesurée est celle de : " : "The measured power is that of: "}
+        <b>{sourcePuissance(r.source_puissance, fr)}</b>
+        {r.joules_par_token_moteur != null &&
+          (fr
+            ? `. Part du moteur dans le processeur : ${nombre(r.joules_par_token_moteur, 3)} J/token (puissance du processeur × part de temps processeur du moteur, comme PowerJoular).`
+            : `. Engine share of the CPU: ${nombre(r.joules_par_token_moteur, 3)} J/token (CPU power × the engine's share of CPU time, as PowerJoular does).`)}
+        {fr ? " Ne comparez les joules par token qu'entre appareils de même source." : " Only compare joules per token between devices with the same source."}
+      </div>
+    );
   if (type === "energie" && r.mesurable === false)
     return (
       <div className="info-bloc" style={{ marginTop: 20 }}>
         {fr
-          ? "Cet appareil n'expose pas de capteur de puissance (c'est le cas d'une Raspberry Pi 3 ou 4). Sur une Jetson, la puissance de toute la carte est lue en direct."
-          : "This device exposes no power sensor (true for a Raspberry Pi 3 or 4). On a Jetson, whole-board power is read live."}
+          ? "Cet appareil n'expose pas de capteur de puissance lisible (Raspberry Pi 3 ou 4, ou compteur du processeur réservé à root). Sont lus : la carte entière sur une Jetson, l'alimentation d'une Raspberry Pi 5, le processeur seul (RAPL) sur un PC x86."
+          : "This device exposes no readable power sensor (Raspberry Pi 3 or 4, or a CPU counter restricted to root). Read where available: whole board on a Jetson, the power chip of a Raspberry Pi 5, CPU only (RAPL) on an x86 PC."}
       </div>
     );
   return null;

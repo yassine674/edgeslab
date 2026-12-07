@@ -33,6 +33,20 @@ def chemin_projecteur(modele):
     return f"{dossier_modele(modele['id'])}/{Path(p['fichier']).name}" if p else None
 
 
+def part_cpu_moteur(fenetre):
+    """Part du temps processeur utilisée par le moteur pendant la fenêtre (0 à 1), ou None si on ne peut pas la calculer."""
+    pts = [m for m in fenetre if m.get("moteur_cpu_s") is not None and m.get("cpu_pct") is not None]
+    if len(pts) < 2:
+        return None
+    dt = pts[-1]["t"] - pts[0]["t"]
+    coeurs = pts[-1].get("coeurs_actifs") or pts[-1].get("coeurs_total") or 1
+    total = sum(m["cpu_pct"] for m in pts) / len(pts) / 100 * coeurs * dt
+    moteur = pts[-1]["moteur_cpu_s"] - pts[0]["moteur_cpu_s"]
+    if dt <= 0 or total <= 0 or moteur < 0:
+        return None
+    return min(1.0, moteur / total)
+
+
 def resume_mesures(mesures, debut, fin):
     """Mesures de l'appareil pendant une génération -> pics et moyennes."""
     fenetre = D.fenetre(mesures, debut, fin)
@@ -53,6 +67,14 @@ def resume_mesures(mesures, debut, fin):
         r["gpu_moyen_pct"] = sum(v) / len(v)
     if v := valeurs("puissance_w"):
         r["puissance_moyenne_w"] = sum(v) / len(v)
+        r["source_puissance"] = next((m["source_puissance"] for m in reversed(fenetre) if m.get("source_puissance")), None)
+        if r["source_puissance"] == "rapl":
+            part = part_cpu_moteur(fenetre)
+            if part is not None:
+                # le compteur RAPL mesure tout le processeur : la part du moteur est son temps processeur sur le total
+                # (même principe que PowerJoular)
+                r["part_cpu_moteur"] = part
+                r["puissance_moteur_w"] = r["puissance_moyenne_w"] * part
     if v := valeurs("swap_utilise"):
         r["swap_max_octets"] = max(v)
     if any(m.get("bridage") for m in fenetre):
@@ -139,8 +161,9 @@ class Execution:
         return {"modele": modele_id, "octets": total}
 
     # --- moteur -------------------------------------------------------------------------------
-    def reglages_complets(self, appareil_id, modele, reglages):
-        """Complète les réglages manquants par la proposition automatique."""
+    def reglages_complets(self, appareil_id, modele, reglages, appliques=True):
+        """Complète les réglages manquants par les réglages appliqués par l'utilisateur, puis par la proposition
+        automatique. Les essais de mesure passent appliques=False : ils comparent toujours à la proposition de base."""
         etat = self.c.etat(appareil_id)
         if not etat:
             raise ErreurAppareil("appareil inconnu", "introuvable")
@@ -164,7 +187,10 @@ class Execution:
         if not p:
             raise ErreurAppareil("ce modèle ne tient pas dans la mémoire de l'appareil", "trop_gros")
         base = {k: p[k] for k in ("contexte", "type_k", "type_v", "couches_gpu", "threads", "micro_lot", "flash")}
-        return {**base, **{k: v for k, v in reglages.items() if v is not None}}
+        # réglages que l'utilisateur a appliqués après une auto-optimisation : ils passent avant la proposition
+        # automatique, mais pas avant ce que la demande impose
+        appliques = (self.stockage.reglages_appliques(appareil_id, modele["id"]) or {}).get("reglages") or {} if appliques else {}
+        return {**base, **appliques, **{k: v for k, v in reglages.items() if v is not None}}
 
     async def demarrer(self, ctx, appareil_id, modele_id, reglages):
         modele = self.stockage.modele(modele_id)
@@ -385,6 +411,8 @@ class Execution:
             mesures["causes"] = D.causes(mesures["diagnostic"], mesures.get("ecriture_tokens_s"), contexte.get("vitesse_estimee"))
         if mesures.get("puissance_moyenne_w") and mesures.get("ecriture_tokens_s"):
             mesures["joules_par_token"] = mesures["puissance_moyenne_w"] / mesures["ecriture_tokens_s"]
+            if mesures.get("puissance_moteur_w"):
+                mesures["joules_par_token_moteur"] = mesures["puissance_moteur_w"] / mesures["ecriture_tokens_s"]
         self._noter_vitesse(appareil_id, mesures)
         return {"texte": "".join(texte), "raisonnement": "".join(raisonnement), "mesures": mesures}
 
@@ -446,9 +474,11 @@ class Execution:
                 tient = False
             activite = self.c.activites.get(id_)
             occupe = 1 if activite and activite["type"] != "discussion" else 0     # un test en cours compte comme une requête
+            # requêtes lancées depuis l'interface de l'edge elle-même : l'agent les compte, le PC ne les voit pas passer
+            locales = int((e.get("mesure") or {}).get("requetes_locales") or 0)
             liste.append({"id": id_, "nom": e["nom"], "en_ligne": bool(e.get("en_ligne")), "tient": tient, "aide": id_ in aides,
                           "charge": moteur.get("etat") == "pret" and moteur.get("modele") == modele_id,
-                          "file": self.file.get(id_, 0) + occupe,
+                          "file": self.file.get(id_, 0) + occupe + locales, "locales": locales,
                           "vitesse": E.vitesse_estimee(modele["taille_octets"], (e.get("fiche") or {}).get("bande_passante_go_s"),
                                                        e.get("rendement") or O.RENDEMENT_DEFAUT.get(e.get("acceleration"), 0.45),
                                                        modele["format"], (e.get("moteur_choisi") or {}).get("compat"))})

@@ -5,7 +5,7 @@ import { Barre, Squelette } from "../components/commun";
 import { MiniEcran } from "../components/Fluent";
 import { Barres, Courbe, Nuage, type Serie } from "../components/graphiques";
 import { langueActuelle, nomTest, t, useLangue } from "../i18n";
-import { duree, entier, identite, lien, nombre, nomModele, octets, compact } from "../outils";
+import { duree, entier, identite, lien, nombre, nomModele, octets, compact, sourcePuissance } from "../outils";
 
 export function Tableau() {
   useLangue();
@@ -260,7 +260,7 @@ function Avance({ d, nomA }: { d: any; nomA: (id: string) => string }) {
       </Bloc>
 
       <Bloc titre={t("Énergie par token")} aide={fr ? "plus bas = mieux ; mesuré là où un capteur de puissance existe" : "lower is better; measured where a power sensor exists"} vide={!energie.length}>
-        <Barres unite="J/tok" format={(v) => nombre(v, 3)} lignes={energie.map((x: any) => ({ nom: `${nomA(x.appareil)} · ${nomModele(x.modele)}`, sous: nomTest(x.sous_type), valeur: x.resultat.joules_par_token, couleur: identite(x.appareil) }))} />
+        <Barres unite="J/tok" format={(v) => nombre(v, 3)} lignes={energie.map((x: any) => ({ nom: `${nomA(x.appareil)} · ${nomModele(x.modele)}`, sous: [nomTest(x.sous_type), sourcePuissance(x.resultat.source_puissance, fr)].filter(Boolean).join(" · "), valeur: x.resultat.joules_par_token, couleur: identite(x.appareil) }))} />
       </Bloc>
     </>
   );

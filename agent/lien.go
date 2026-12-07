@@ -24,28 +24,31 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
 
 type Agent struct {
-	c        *Config
-	capteurs *Capteurs
-	moteur   *Moteur
-	rpc      *ServeurRPC // aide d'un modèle réparti sur plusieurs appareils
-	sortie   io.Writer   // connexion du PC en cours (nil si aucun PC)
-	envoi    sync.Mutex
-	annuler  map[string]context.CancelFunc
-	verrou   sync.Mutex
-	ecran    *exec.Cmd // serveur d'écran lancé pour un partage, arrêté à la fin
-	disc     *StockDiscussions
-	iface    *Interface
-	session  net.Conn
-	sessionM sync.Mutex
+	c          *Config
+	capteurs   *Capteurs
+	moteur     *Moteur
+	rpc        *ServeurRPC // aide d'un modèle réparti sur plusieurs appareils
+	sortie     io.Writer   // connexion du PC en cours (nil si aucun PC)
+	envoi      sync.Mutex
+	annuler    map[string]context.CancelFunc
+	verrou     sync.Mutex
+	ecran      *exec.Cmd // serveur d'écran lancé pour un partage, arrêté à la fin
+	disc       *StockDiscussions
+	iface      *Interface
+	session    net.Conn
+	sessionM   sync.Mutex
+	lancements *MemoireLancements
+	locales    atomic.Int64 // requêtes de l'interface de l'edge en cours (voir Mesure.RequetesLocales)
 }
 
 func NouvelAgent(c *Config) *Agent {
-	return &Agent{c: c, capteurs: NouveauxCapteurs(), moteur: &Moteur{Etat: "arret"}, rpc: &ServeurRPC{}, annuler: map[string]context.CancelFunc{}, disc: NouveauStockDiscussions(c)}
+	return &Agent{c: c, capteurs: NouveauxCapteurs(), moteur: &Moteur{Etat: "arret"}, rpc: &ServeurRPC{}, annuler: map[string]context.CancelFunc{}, disc: NouveauStockDiscussions(c), lancements: &MemoireLancements{chemin: cheminLancements(c)}}
 }
 
 func jsonEncode(v any) ([]byte, error) { return json.Marshal(v) }
@@ -179,6 +182,7 @@ func (a *Agent) envoyerMesures(ctx context.Context) {
 			pid := a.moteur.Pid
 			a.moteur.mu.Unlock()
 			m := a.capteurs.Lire(a.c.Dossier, pid)
+			m.RequetesLocales = int(a.locales.Load())
 			a.rpc.mu.Lock()
 			if a.rpc.cmd != nil && a.rpc.cmd.Process != nil {
 				m.AideRSS = rss(a.rpc.cmd.Process.Pid)

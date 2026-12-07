@@ -1,3 +1,4 @@
+import pytest
 from edgeslab import diagnostic as D
 
 MIO = 1024 ** 2
@@ -172,3 +173,17 @@ def test_reseau_qui_domine_est_une_cause():
     c = D.diagnostiquer([], {"ecriture_tokens_s": 2.4, "tokens_generes": 40}, ctx)
     assert [x["code"] for x in c] == ["reseau"] and "70" in c[0]["detail"]
     assert D.causes(c, 2.4, 2.5)["racine"]["code"] == "reseau"
+
+
+def test_part_du_moteur_dans_la_puissance_rapl():
+    from edgeslab.execution import part_cpu_moteur, resume_mesures
+    # 10 s, 4 cœurs occupés à 50 % = 20 s de processeur ; le moteur en a pris 15 s : part 0,75
+    fen = [{"t": 100 + i, "cpu_pct": 50, "coeurs_actifs": 4, "moteur_cpu_s": 3.0 + 15 * i / 10,
+            "puissance_w": 8.0, "source_puissance": "rapl"} for i in range(11)]
+    assert part_cpu_moteur(fen) == pytest.approx(0.75)
+    r = resume_mesures(fen, 100, 110)
+    assert r["source_puissance"] == "rapl" and r["puissance_moteur_w"] == pytest.approx(6.0)
+    # une carte entière (Jetson) : pas de part, la mesure est celle de la carte
+    fen2 = [{**m, "source_puissance": "carte"} for m in fen]
+    assert "puissance_moteur_w" not in resume_mesures(fen2, 100, 110)
+    assert part_cpu_moteur(fen[:1]) is None

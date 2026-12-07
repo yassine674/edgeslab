@@ -124,12 +124,24 @@ EdgesLab est une application locale et les clés ne servent qu'à débloquer des
 - **Auto-optimisation** (test « Auto-optimisation », `autoptimiseur.py`) : descente par coordonnées sur threads,
   micro-lot, type du cache KV et attention flash, 8 démarrages du moteur au plus, jamais au-delà de 85 % de la
   mémoire estimée, candidats qui font déborder la mémoire écartés. Critère : durée d'une réponse type (lire 300
-  tokens, en écrire 64). Il recommande, il n'applique rien.
+  tokens, en écrire 64). Il recommande ; le bouton « Appliquer ces réglages » (page du résultat) les garde pour ce
+  modèle sur cet appareil : ils servent aux lancements suivants, passent avant la proposition automatique mais pas
+  avant un réglage imposé par la demande, et « Retirer » les efface. Les tests de mesure repartent toujours de la
+  proposition de base.
 - **Explication** (`explication.py`, bouton « Expliquer avec le modèle de l'edge ») : le modèle déjà chargé sur
   l'edge reçoit uniquement le diagnostic et rédige 4 phrases au plus ; il n'ajoute ni cause, ni chiffre, ni action.
-  Il ne charge rien : sans modèle chargé ou appareil occupé, la demande est refusée.
-- **Énergie** : la puissance de la carte est lue quand elle existe (Jetson) et donne les joules par token ; la
-  mesure par processus avec PowerJoular reste à évaluer (dépend de RAPL côté x86, absent sur Raspberry Pi).
+  Il ne charge rien : sans modèle chargé ou appareil occupé, la demande est refusée. Une consigne n'est pas une
+  garantie : l'application relit donc le texte, signale tout nombre absent du diagnostic, et montre exactement ce qui
+  a été donné au modèle.
+- **Énergie** (`agent/energie.go`) : l'agent lit la puissance là où une source existe et envoie son nom avec chaque
+  mesure, car elles ne mesurent pas la même chose : `carte` (Jetson, tegrastats : la carte entière), `capteur` (hwmon
+  `power1_*`), `pmic` (Raspberry Pi 5, `vcgencmd pmic_read_adc` : somme tension x courant des rails, sans les pertes
+  de l'alimentation ni l'USB), `rapl` (PC x86, `/sys/class/powercap` : le processeur seul, et seulement si le noyau le
+  laisse lire ; PowerJoular lit ce même compteur). Avec RAPL, la puissance du moteur est estimée comme
+  PowerJoular : puissance du processeur x part du temps processeur du moteur (`joules_par_token_moteur`). Raspberry Pi
+  3 et 4, ou RAPL réservé à root : pas de mesure, l'application le dit. Ne comparez des joules par token qu'entre
+  appareils de même source. Non essayé sur un vrai Pi 5 ni sur un PC avec RAPL lisible : seuls l'analyse des sorties
+  et le calcul de la variation du compteur sont testés.
 
 ## Diagnostic : ce qui freine un appareil
 
@@ -294,7 +306,18 @@ tourne sur l'appareil, **même quand le PC est éteint** :
 - depuis EdgesLab, le bouton « Ouvrir » (fiche de l'appareil) la montre à travers la liaison déjà établie (SSH, quelle que
   soit la route : réseau local, relais, iroh) : aucun port n'est ouvert sur l'appareil ;
 - pour envoyer un message, un modèle doit être chargé sur l'appareil (EdgesLab le démarre) ; sans modèle, l'interface
-  affiche les discussions mais refuse l'envoi avec un message clair.
+  affiche les discussions mais refuse l'envoi avec un message clair ;
+- **charger un modèle depuis l'edge** : la liste « Modèles sur cet appareil » propose Charger / Arrêter, PC éteint. Le
+  navigateur ne choisit qu'un modèle déjà présent ; les arguments sont ceux du dernier lancement réussi par EdgesLab
+  (`derniers_lancements.json`), jamais ceux du navigateur. Un modèle qu'EdgesLab n'a jamais lancé ici, ou réparti sur
+  plusieurs appareils, ne peut pas être lancé d'ici. Refusé tant qu'EdgesLab utilise l'appareil ou qu'une réponse est
+  en cours ;
+- **requêtes locales** : l'agent compte celles de l'interface de l'edge (`requetes_locales` dans ses mesures) ; le PC
+  les ajoute à la file de l'appareil quand il répartit les requêtes d'un groupe ;
+- **mode kiosque** : `edgeslab-agent kiosque activer` (ou `--kiosque` à l'installation) écrit un démarrage automatique
+  de session qui ouvre l'interface en plein écran (chromium, google-chrome ou firefox, sans droit root, toujours
+  via 127.0.0.1) ; `desactiver` le retire. La page `/?kiosque=1` agrandit le texte et les boutons pour un écran
+  tactile. Non essayé sur un vrai écran.
 
 ## Ajouter un appareil
 

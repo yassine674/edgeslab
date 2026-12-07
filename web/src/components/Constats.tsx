@@ -52,12 +52,16 @@ function CauseRacine({ causes, nb }: { causes?: Causes | null; nb: number }) {
 // Explication en mots par le modèle déjà chargé sur l'edge (serveur/edgeslab/explication.py) : il ne voit que le diagnostic.
 function Explication({ appareil, liste, causes }: { appareil: string; liste: Constat[]; causes?: Causes | null }) {
   const [texte, setTexte] = useState<string | null>(null);
+  const [diagnostic, setDiagnostic] = useState("");
+  const [ecarts, setEcarts] = useState<string[]>([]);
   const [occupe, setOccupe] = useState(false);
   async function demander() {
     setOccupe(true);
     try {
-      const r = await api<{ texte: string }>(`/api/appareils/${appareil}/expliquer`, { corps: { constats: liste, causes } });
+      const r = await api<{ texte: string; diagnostic: string; ecarts: string[] }>(`/api/appareils/${appareil}/expliquer`, { corps: { constats: liste, causes } });
       setTexte(r.texte);
+      setDiagnostic(r.diagnostic);
+      setEcarts(r.ecarts ?? []);
     } catch (e: any) {
       toast(e.message, "erreur");
     } finally {
@@ -69,7 +73,19 @@ function Explication({ appareil, liste, causes }: { appareil: string; liste: Con
       {texte ? (
         <>
           <p>{texte}</p>
+          {ecarts.length > 0 && (
+            <p className="constat-conseil" role="alert">
+              {fr(
+                `Attention : le texte cite ${ecarts.length > 1 ? "des chiffres" : "un chiffre"} absent${ecarts.length > 1 ? "s" : ""} du diagnostic (${ecarts.join(", ")}). Fiez-vous au diagnostic.`,
+                `Careful: the text quotes ${ecarts.length > 1 ? "numbers" : "a number"} not in the diagnosis (${ecarts.join(", ")}). Trust the diagnosis.`,
+              )}
+            </p>
+          )}
           <span className="tres-faible petit">{fr("Rédigé par le modèle de l'edge à partir du diagnostic ci-dessus, qui reste la référence.", "Written by the edge's model from the diagnosis above, which remains the reference.")}</span>
+          <details style={{ marginTop: 6 }}>
+            <summary className="tres-faible petit">{fr("Voir exactement ce qui a été donné au modèle", "See exactly what the model was given")}</summary>
+            <pre className="code-bloc" style={{ whiteSpace: "pre-wrap", marginTop: 6 }}>{diagnostic}</pre>
+          </details>
         </>
       ) : (
         <button className="btn fantome petit" disabled={occupe} onClick={demander}>

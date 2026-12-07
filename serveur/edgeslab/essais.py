@@ -167,7 +167,7 @@ class Essais:
         tailles = [c for c in (1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072) if c <= ctx_max]
         for i, c in enumerate(tailles):
             reg = {**r, "contexte": c}
-            reg = self.x.reglages_complets(a, modele, reg)
+            reg = self.x.reglages_complets(a, modele, reg, appliques=False)
             reg["contexte"] = c
             est = E.estimer(modele["architecture"], modele["taille_octets"], c, reg["type_k"], reg["type_v"],
                             reg["micro_lot"], reg["flash"], etat["acceleration"],
@@ -220,7 +220,7 @@ class Essais:
         n = (modele["architecture"] or {}).get("num_layers") or 32
         resultats = []
         for i, couches in enumerate([0, n // 2, n + 1]):
-            reg = {**self.x.reglages_complets(a, modele, r), "couches_gpu": couches}
+            reg = {**self.x.reglages_complets(a, modele, r, appliques=False), "couches_gpu": couches}
             await ctx.progression(i / 3, {"etape": f"{couches} couches sur le GPU"})
             await self.x.demarrer(ctx, a, m, reg)
             await self._mesure(ctx, a, 64, 16, 0, "chauffe")
@@ -259,6 +259,10 @@ class Essais:
             await ctx.progression((i + 1) / 3, {"etape": f"essai {i + 1}/3"})
         res = self._resumer(points, None)
         res["puissance_repos_w"] = mediane(repos)
+        # la source dit ce que la puissance mesure (carte entière, processeur seul...) : on ne compare que des mesures de même source
+        res["source_puissance"] = next((p["source_puissance"] for p in reversed(points) if p.get("source_puissance")), None)
+        if j := mediane(p.get("joules_par_token_moteur") for p in points):
+            res["joules_par_token_moteur"] = j
         if not res.get("joules_par_token"):
             res["mesurable"] = False
         elif res.get("puissance_repos_w") and res.get("puissance_moyenne_w") and res.get("ecriture_tokens_s"):
@@ -292,7 +296,7 @@ class Essais:
         modele = self.stockage.modele(m)
         etat = self.c.etat(a)
         b = E.budget(etat["materiel"].get("ram_totale") or 0, E.ram_hors_moteur(etat))
-        base = self.x.reglages_complets(a, modele, r)
+        base = self.x.reglages_complets(a, modele, r, appliques=False)
         coeurs = (etat["materiel"] or {}).get("coeurs_physiques") or (etat["materiel"] or {}).get("coeurs")
         compat = (etat.get("moteur_choisi") or {}).get("compat")
         tient = AO.tient_en_memoire(modele["architecture"], modele["taille_octets"], b["utilisable"], etat["acceleration"], compat,

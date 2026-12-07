@@ -49,6 +49,8 @@ type Mesure struct {
 	Gouverneur    string   `json:"gouverneur,omitempty"`
 	PressionMem   *float64 `json:"pression_memoire,omitempty"`
 	AideRSS       int64    `json:"aide_rss,omitempty"` // serveur RPC actif : mémoire prêtée à un modèle réparti
+	// requêtes en cours lancées depuis l'interface de l'edge : le PC ne les voit pas passer, il doit les compter pour ne pas surcharger l'appareil
+	RequetesLocales int `json:"requetes_locales,omitempty"`
 }
 
 type Capteurs struct {
@@ -58,6 +60,11 @@ type Capteurs struct {
 	vcgencmd   string
 	bridage    []string
 	majVcg     time.Time
+	pw         sync.Mutex // protège rapl et pmic : Lire est appelé par la liaison du PC et par l'interface de l'edge
+	rapl       *rapl
+	pmicW      float64
+	pmicOK     bool
+	majPmic    time.Time
 }
 
 var (
@@ -67,7 +74,7 @@ var (
 )
 
 func NouveauxCapteurs() *Capteurs {
-	c := &Capteurs{tegra: map[string]float64{}}
+	c := &Capteurs{tegra: map[string]float64{}, rapl: nouveauRapl()}
 	c.vcgencmd, _ = exec.LookPath("vcgencmd")
 	if p, err := exec.LookPath("tegrastats"); err == nil {
 		go c.suivreTegrastats(p)
@@ -304,6 +311,8 @@ func (c *Capteurs) Lire(dossier string, pidMoteur int) Mesure {
 	}
 	if v, ok := t["puissance"]; ok {
 		m.Puissance, m.SourcePuiss = &v, "carte"
+	} else if v, src, ok := c.autrePuissance(); ok {
+		m.Puissance, m.SourcePuiss = &v, src
 	}
 	if m.GPU == nil {
 		// GPU intégré d'une Jetson sans tegrastats lisible : charge 0-1000 dans sysfs
@@ -330,4 +339,26 @@ func (c *Capteurs) Lire(dossier string, pidMoteur int) Mesure {
 		m.MoteurDefauts, m.MoteurCPU = statProcessus(lireFichier("/proc/" + strconv.Itoa(pidMoteur) + "/stat"))
 	}
 	return m
+}
+
+// autrePuissance : puissance quand la carte n'a pas de tegrastats (voir energie.go pour ce que chaque source mesure).
+func (c *Capteurs) autrePuissance() (float64, string, bool) {
+	c.pw.Lock()
+	defer c.pw.Unlock()
+	if v, ok := puissanceHwmon(); ok {
+		return v, "capteur", true
+	}
+	if c.vcgencmd != "" {
+		if time.Since(c.majPmic) >= 2*time.Second { // l'appel à vcgencmd coûte un processus : une fois toutes les 2 s
+			c.majPmic = time.Now()
+			c.pmicW, c.pmicOK = parsePMIC(commande(2*time.Second, c.vcgencmd, "pmic_read_adc"))
+		}
+		if c.pmicOK {
+			return c.pmicW, "pmic", true
+		}
+	}
+	if v, ok := c.rapl.watts(time.Now()); ok {
+		return v, "rapl", true
+	}
+	return 0, "", false
 }

@@ -9,7 +9,7 @@ import { Dictee } from "../components/Dictee";
 import { MiniEcran } from "../components/Fluent";
 import { BarreRam, Trace } from "../components/graphiques";
 import { langueActuelle, t, useLangue } from "../i18n";
-import { depuis, duree, entier, lien, naviguer, nombre, nomModele, octets, useRoute } from "../outils";
+import { depuis, duree, entier, lien, naviguer, nombre, nomModele, octets, sourcePuissance, useRoute } from "../outils";
 
 const ETAPES: Record<string, string> = {
   envoi: "Envoi du modèle",
@@ -407,7 +407,7 @@ function Message({ m, appareil }: { m: any; appareil?: string }) {
           <span>{entier(x.tokens_generes)} tokens</span>
           {x.appareil && <span>{langueActuelle() === "fr" ? "sur" : "on"} {x.appareil.nom}</span>}
           {x.ram_max_octets && <span>RAM {octets(x.ram_max_octets)}</span>}
-          {x.joules_par_token && <span>{nombre(x.joules_par_token, 2)} J/token</span>}
+          {x.joules_par_token && <span title={sourcePuissance(x.source_puissance, langueActuelle() === "fr")}>{nombre(x.joules_par_token, 2)} J/token</span>}
         </div>
       )}
       <ConstatsReponse liste={x.diagnostic} causes={x.causes} appareil={x.appareil?.id ?? appareil} />

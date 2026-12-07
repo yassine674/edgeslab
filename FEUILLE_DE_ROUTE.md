@@ -197,11 +197,12 @@ Reste, dans cet ordre :
       d'installation. À essayer sur un vrai tailnet (aucun compte réel dans les tests : faux serveur HTTP).
 - [x] Interface de l'edge (phase 3) : site embarqué dans l'agent (`interface.go`, `discussions.go`, `interface/`), copie
       locale des discussions, vue depuis l'application (bouton « Ouvrir », accès réseau local en réglage), essai dans le
-      banc. Reste : lancement automatique en plein écran sur l'écran de l'edge (kiosque), démarrage du modèle depuis
-      l'interface de l'edge.
+      banc. Ajouté ensuite : mode kiosque (`edgeslab-agent kiosque`, option `--kiosque`), chargement / arrêt d'un modèle
+      depuis l'interface de l'edge (arguments du dernier lancement d'EdgesLab), requêtes locales comptées dans les groupes.
+      Pas encore essayé sur un vrai écran.
 - [x] Répartition sur plusieurs edges (phase 4) : barre de couches avec un curseur par frontière (recommandée en repère), mémoire et verdict en direct, vitesse prédite (roofline par appareil + trajet réseau mesuré par le principal), alerte quand le réseau domine, adresse de l'aide choisie parmi ses adresses locales joignables. Reste à tester sur Jetson + Pi réelles (builds llama.cpp à aligner : Jetson b5050, Pi b12852). Parallélisme tensoriel non implémenté (documenté).
 - [x] Groupes d'edges (phase 5) : table `groupes`, répartiteur (`repartiteur.py`, file la plus courte + modèle chargé, départage par vitesse), reprise sur un autre edge avant le premier token, edge forçable, edge choisi affiché sur chaque réponse, gestion dans Appareils, groupe proposé dans Discuter. Testé avec des edges simulés (charges simultanées, panne) ; pas encore sur de vrais llama-server.
-- [x] Intelligence (phase 6) : roofline + rendement recalé (`roofline.py`, table `vitesses`), cause racine et gain attendu, constat réseau pour les modèles répartis, dérives (`anomalies.py`), test « Auto-optimisation » (`autoptimiseur.py`), explication par le modèle de l'edge (`explication.py`). Reste : PowerJoular (à évaluer avec le tuteur : RAPL seulement sur x86), essais sur appareils réels (Pi, Jetson).
+- [x] Intelligence (phase 6) : roofline + rendement recalé (`roofline.py`, table `vitesses`), cause racine et gain attendu, constat réseau pour les modèles répartis, dérives (`anomalies.py`), test « Auto-optimisation » (`autoptimiseur.py`), explication par le modèle de l'edge (`explication.py`). Complété le 2026-12-07 : sources de puissance (carte, capteur, Pi 5, RAPL x86 avec part du moteur à la PowerJoular), « Appliquer ces réglages » après l'auto-optimisation, explication relue (chiffres ajoutés signalés, diagnostic exact affiché). Reste : essais sur appareils réels (Pi, Jetson).
 - [x] Page Paramètres : comptes et clés, apparence et langue, politique de route par défaut, emplacements, à propos.
 - [x] Route iroh : agent (`iroh.go`, installation vérifiée de dumbpipe, commande `iroh`), PC (`iroh.py`), ticket annoncé et
       mémorisé, essai de bout en bout dans le banc (mesure, liaison complète, débit).
@@ -220,7 +221,7 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
       contrainte de mémoire estimée, puis mesures réelles bornées.
 - [ ] Détection d'anomalies sur l'historique des mesures (dégradation thermique, régression après mise à jour).
 - [ ] Assistant en langage naturel qui explique les constats (ne décide pas) ; tourne sur l'edge, jamais sur le PC.
-- [ ] llm-modelfit : y reporter le calibrage llama.cpp d'EdgesLab (dépôt séparé, v0.3.0).
+- [x] llm-modelfit v0.3.0 (dépôt séparé, à tagger par Yassine) : calibrage llama.cpp reporté (`moteur="llamacpp"`), marge d'erreur affichée, Llama/Mistral/Gemma vérifiés par test. Limites : poids >= 1 Md et surcoût CUDA/Vulkan/Metal non mesurés, Mistral v0.1 non mesuré sur un vrai chargement.
 
 ## Remarques
 

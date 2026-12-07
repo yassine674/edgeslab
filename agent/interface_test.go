@@ -135,3 +135,59 @@ func TestPagesEmbarquees(t *testing.T) {
 		t.Fatal("politique de sécurité de contenu attendue")
 	}
 }
+
+func TestRequetesLocalesCompteesPendantUnChat(t *testing.T) {
+	var a Agent
+	if a.locales.Load() != 0 {
+		t.Fatal("aucune requête au départ")
+	}
+	a.locales.Add(1)
+	m := Mesure{RequetesLocales: int(a.locales.Load())}
+	if m.RequetesLocales != 1 {
+		t.Fatalf("attendu 1, obtenu %d", m.RequetesLocales)
+	}
+	a.locales.Add(-1)
+}
+
+func TestMemoireLancements(t *testing.T) {
+	l := &MemoireLancements{chemin: t.TempDir() + "/l.json"}
+	args := []string{"-m", "{MODELES}/depot--m/m.Q4.gguf", "-c", "2048", "--port", "0"}
+	l.Noter("depot/m:Q4", args, "systeme")
+	d, ok := l.Dernier("depot--m/m.Q4.gguf")
+	if !ok || d.ModeleID != "depot/m:Q4" || d.Variante != "systeme" || len(d.Args) != len(args) {
+		t.Fatalf("lancement mal gardé : %+v %v", d, ok)
+	}
+	// un modèle réparti dépend d'autres appareils : jamais relancé seul
+	l.Noter("depot/g:Q4", []string{"-m", "{MODELES}/g/g.gguf", "--rpc", "10.0.0.2:50052"}, "")
+	if _, ok := l.Dernier("g/g.gguf"); ok {
+		t.Fatal("un modèle réparti ne doit pas être mémorisé")
+	}
+	for _, mauvais := range []string{"", "../x.gguf", "/etc/x.gguf", "a.txt"} {
+		if cheminModeleValide(mauvais) {
+			t.Fatalf("chemin accepté à tort : %q", mauvais)
+		}
+	}
+	if !cheminModeleValide("depot--m/m.Q4.gguf") {
+		t.Fatal("chemin valide refusé")
+	}
+}
+
+func TestKiosque(t *testing.T) {
+	if c := commandeKiosque("chromium-browser", "http://127.0.0.1:7865/?kiosque=1"); !strings.Contains(c, "--kiosk") || !strings.Contains(c, "--app=http://127.0.0.1:7865/?kiosque=1") {
+		t.Fatalf("commande chromium : %s", c)
+	}
+	if c := commandeKiosque("firefox", "http://x"); c != "firefox --kiosk http://x" {
+		t.Fatalf("commande firefox : %s", c)
+	}
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	if !strings.HasSuffix(cheminKiosque(), "autostart/edgeslab-kiosque.desktop") {
+		t.Fatal(cheminKiosque())
+	}
+	if portInterface(configInterface{}) != 7865 || portInterface(configInterface{Port: 9000}) != 9000 {
+		t.Fatal("port de l'interface")
+	}
+	c := &Config{Dossier: t.TempDir()}
+	if Kiosque(c, []string{"desactiver"}) != 0 || Kiosque(c, []string{"inconnu"}) != 2 {
+		t.Fatal("codes de retour")
+	}
+}

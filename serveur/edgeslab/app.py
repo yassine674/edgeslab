@@ -389,7 +389,63 @@ async def api_expliquer(id_: str, corps: dict):
         r = await etat.execution.generer(id_, {"messages": msgs, "temperature": 0.2, "max_tokens": 300, "cache_prompt": False})
     except ErreurAppareil as err:
         raise HTTPException(502, str(err))
-    return {"texte": r["texte"].strip(), "modele": moteur["modele"]}
+    texte = r["texte"].strip()
+    # le diagnostic exact est renvoyé avec le texte, et tout chiffre que le modèle a ajouté est signalé
+    return {"texte": texte, "modele": moteur["modele"], "diagnostic": EX.diagnostic_lisible(msgs),
+            "ecarts": EX.ecarts(texte, msgs)}
+
+
+# --- réglages optimisés : appliquer le résultat d'une auto-optimisation -------------------------------------------------
+REGLAGES_APPLICABLES = {"contexte": int, "threads": int, "micro_lot": int, "couches_gpu": int, "flash": bool,
+                        "type_k": str, "type_v": str}
+TYPES_KV = ("f16", "q8_0", "q4_0")
+
+
+def _reglages_valides(brut):
+    """Garde seulement les réglages applicables, avec le bon type ; refuse une valeur absurde."""
+    r = {}
+    for k, v in (brut or {}).items():
+        if k not in REGLAGES_APPLICABLES or v is None:
+            continue
+        t = REGLAGES_APPLICABLES[k]
+        if not isinstance(v, t) or (t is int and isinstance(v, bool)):
+            raise HTTPException(422, f"réglage « {k} » invalide")
+        if t is int and v < 0:
+            raise HTTPException(422, f"réglage « {k} » invalide")
+        if k in ("type_k", "type_v") and v not in TYPES_KV:
+            raise HTTPException(422, f"type de cache KV inconnu : {v}")
+        r[k] = v
+    if not r:
+        raise HTTPException(422, "aucun réglage à appliquer")
+    return r
+
+
+@app.get("/api/appareils/{id_}/reglages-appliques")
+async def api_reglages_appliques(id_: str):
+    return etat.stockage.reglages_appliques(id_)
+
+
+@app.post("/api/appareils/{id_}/reglages-appliques")
+async def api_appliquer_reglages(id_: str, corps: dict):
+    """Garde les réglages recommandés par l'auto-optimisation : ils servent aux prochains lancements de ce modèle sur
+    cet appareil (une demande qui impose un réglage passe avant). Le moteur en cours n'est pas redémarré."""
+    if not etat.concentrateur.etat(id_):
+        raise HTTPException(404, "appareil inconnu")
+    modele = etat.stockage.modele(corps.get("modele") or "")
+    if not modele:
+        raise HTTPException(404, "modèle inconnu")
+    reglages = _reglages_valides(corps.get("reglages"))
+    gain = corps.get("gain_pct") if isinstance(corps.get("gain_pct"), (int, float)) else None
+    etat.stockage.appliquer_reglages(id_, modele["id"], reglages, gain)
+    lien = etat.concentrateur.liens.get(id_)
+    en_cours = bool(lien and lien.moteur.get("etat") == "pret" and lien.moteur.get("modele") == modele["id"])
+    return {"modele": modele["id"], "reglages": reglages, "au_prochain_lancement": en_cours}
+
+
+@app.post("/api/appareils/{id_}/reglages-appliques/retirer")
+async def api_retirer_reglages(id_: str, corps: dict):
+    etat.stockage.retirer_reglages(id_, corps.get("modele") or "")
+    return {"ok": True}
 
 
 # --- groupes d'edges (mode « repartir ») ----------------------------------------------------------------------------

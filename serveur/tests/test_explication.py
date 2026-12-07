@@ -59,3 +59,16 @@ def test_api_refuse_sans_moteur_ou_appareil_occupe(api):
     appareil["activite"], appareil["moteur"] = None, {"etat": "arret"}
     assert c.post("/api/appareils/a/expliquer", json={}).status_code == 409
     assert envoyes == []                                    # rien n'a été envoyé au modèle
+
+
+def test_chiffre_ajoute_par_le_modele_est_signale():
+    msgs = EX.messages("Pi", "m", [{"titre": "Swap", "niveau": "probleme", "detail": "Le swap écrit 120 Mo/s.", "conseil": "Réduisez le contexte."}])
+    assert EX.ecarts("Le swap écrit environ 120 Mo/s, réduisez le contexte.", msgs) == []
+    assert EX.ecarts("Le swap écrit 120 Mo/s soit 45 % du temps.", msgs) == ["45"]
+    assert EX.ecarts("Il y a 2,5 fois plus.", msgs) == ["2.5"]
+
+
+def test_arrondi_d_un_chiffre_du_diagnostic_n_est_pas_signale():
+    msgs = EX.messages("Pi", "m", [{"titre": "T", "niveau": "probleme", "detail": "Vitesse 2.1 tokens/s.", "conseil": "c"}])
+    assert EX.ecarts("Environ 2 tokens/s.", msgs) == []
+    assert "Vitesse 2.1" in EX.diagnostic_lisible(msgs)

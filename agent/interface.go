@@ -152,6 +152,8 @@ func (i *Interface) routes() http.Handler {
 	mux.HandleFunc("/api/discussions", i.listeDiscussions)
 	mux.HandleFunc("/api/discussions/", i.uneDiscussion)
 	mux.HandleFunc("/api/chat", i.chat)
+	mux.HandleFunc("/api/modeles", i.modeles)
+	mux.HandleFunc("/api/moteur", i.moteurAction)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !i.hoteAutorise(r.Host) {
 			http.Error(w, "hôte refusé", http.StatusForbidden)
@@ -180,6 +182,7 @@ func (i *Interface) etat(w http.ResponseWriter, r *http.Request) {
 	m := i.a.moteur.etatMessage()
 	pid, _ := m["pid"].(int)
 	mes := i.a.capteurs.Lire(i.a.c.Dossier, pid)
+	mes.RequetesLocales = int(i.a.locales.Load())
 	hote, _ := os.Hostname()
 	nom := i.a.c.Nom
 	if nom == "" {
@@ -191,6 +194,94 @@ func (i *Interface) etat(w http.ResponseWriter, r *http.Request) {
 		"moteur": map[string]any{"etat": m["etat"], "modele": filepath.Base(modele), "detail": m["detail"]},
 		"mesure": mes, "interface": i.Etat(),
 	})
+}
+
+// modeles : les modèles présents sur l'appareil, et ceux qu'on peut relancer d'ici (EdgesLab les a déjà lancés une fois).
+func (i *Interface) modeles(w http.ResponseWriter, r *http.Request) {
+	i.a.moteur.mu.Lock()
+	actif, etat := i.a.moteur.Modele, i.a.moteur.Etat
+	i.a.moteur.mu.Unlock()
+	liste := []map[string]any{}
+	for _, m := range i.a.modelesLocaux() {
+		chemin, _ := m["chemin"].(string)
+		dernier, relancable := i.a.lancements.Dernier(chemin)
+		liste = append(liste, map[string]any{"chemin": chemin, "nom": filepath.Base(chemin), "taille": m["taille"],
+			"relancable": relancable, "charge": etat == "pret" && dernier.ModeleID != "" && actif == dernier.ModeleID})
+	}
+	ecrireJSON(w, 200, map[string]any{"modeles": liste})
+}
+
+// moteurAction : charger un modèle (« charger ») ou arrêter le moteur (« arreter ») depuis l'edge.
+// Le navigateur ne choisit qu'un modèle de la liste ; les arguments sont ceux du dernier lancement réussi par EdgesLab.
+func (i *Interface) moteurAction(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		ecrireJSON(w, 405, map[string]any{"erreur": "méthode non permise"})
+		return
+	}
+	var req struct {
+		Action string `json:"action"`
+		Modele string `json:"modele"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		ecrireJSON(w, 400, map[string]any{"erreur": "requête illisible"})
+		return
+	}
+	i.a.verrou.Lock()
+	pcOccupe := len(i.a.annuler) > 0
+	i.a.verrou.Unlock()
+	if pcOccupe {
+		ecrireJSON(w, 409, map[string]any{"erreur": "EdgesLab utilise l'appareil en ce moment : réessayez dans un instant."})
+		return
+	}
+	if i.a.locales.Load() > 0 {
+		ecrireJSON(w, 409, map[string]any{"erreur": "une réponse est en cours sur cet appareil."})
+		return
+	}
+	i.a.moteur.mu.Lock()
+	etat := i.a.moteur.Etat
+	i.a.moteur.mu.Unlock()
+	if etat == "demarrage" {
+		ecrireJSON(w, 409, map[string]any{"erreur": "un modèle est déjà en cours de chargement."})
+		return
+	}
+	switch req.Action {
+	case "arreter":
+		i.a.arreterMoteur()
+		ecrireJSON(w, 200, map[string]any{"ok": true})
+	case "charger":
+		if !cheminModeleValide(req.Modele) {
+			ecrireJSON(w, 400, map[string]any{"erreur": "modèle invalide"})
+			return
+		}
+		present := false
+		for _, m := range i.a.modelesLocaux() {
+			if m["chemin"] == req.Modele {
+				present = true
+			}
+		}
+		dernier, connu := i.a.lancements.Dernier(req.Modele)
+		if !present {
+			ecrireJSON(w, 404, map[string]any{"erreur": "ce modèle n'est pas sur l'appareil"})
+			return
+		}
+		if !connu {
+			ecrireJSON(w, 409, map[string]any{"erreur": "EdgesLab n'a jamais lancé ce modèle ici : lancez-le une première fois depuis EdgesLab, qui règle le contexte selon la mémoire de l'appareil."})
+			return
+		}
+		args := make([]any, len(dernier.Args))
+		for k, a := range dernier.Args {
+			args[k] = a
+		}
+		// le chargement dure de quelques secondes à plusieurs minutes : on répond tout de suite, l'état se suit sur /api/etat
+		go func() {
+			if _, err := i.a.demarrerMoteur(context.Background(), map[string]any{"modele": dernier.ModeleID, "args": args, "variante": dernier.Variante}); err != nil {
+				log.Printf("chargement depuis l'interface de l'edge impossible : %v", err)
+			}
+		}()
+		ecrireJSON(w, 202, map[string]any{"ok": true})
+	default:
+		ecrireJSON(w, 400, map[string]any{"erreur": "action inconnue"})
+	}
 }
 
 func (i *Interface) listeDiscussions(w http.ResponseWriter, r *http.Request) {
@@ -252,6 +343,8 @@ func (i *Interface) chat(w http.ResponseWriter, r *http.Request) {
 		ecrireJSON(w, 409, map[string]any{"erreur": "Le modèle n'est pas chargé sur cet appareil. Démarrez-le depuis EdgesLab."})
 		return
 	}
+	i.a.locales.Add(1)
+	defer i.a.locales.Add(-1)
 	w.Header().Set("Content-Type", "text/event-stream")
 	fl, _ := w.(http.Flusher)
 	envoyer := func(v any) {

@@ -34,6 +34,7 @@ ACTION=""
 OUI=false
 TAILSCALE=false                       # option : mettre aussi l'appareil dans un tailnet Tailscale (jamais par défaut)
 CLE_TAILSCALE="${EDGESLAB_CLE_TAILSCALE:-}"
+KIOSQUE=false                         # option : ouvrir l'interface de l'edge en plein écran à l'ouverture de session
 
 # --- apparence ------------------------------------------------------------------------------
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
@@ -547,6 +548,7 @@ action_installer() {
   verifier_ssh || attention "À régler avant d'ajouter l'appareil" "SSH doit être actif"
   autoriser_cle_pc
   ! $TAILSCALE || installer_tailscale
+  ! $KIOSQUE || "$AGENT" kiosque activer || attention "Kiosque non activé" "installez un navigateur (chromium, firefox) puis : edgeslab-agent kiosque activer"
   if [ -n "$PONT_URL" ]; then
     titre "Dans EdgesLab (sur votre PC)"
     info "Cet appareil demande à rejoindre" "acceptez-le dans la notification, ou dans Ajouter un appareil"
@@ -644,6 +646,7 @@ Options
   --cle-pc "CLÉ"       clé publique SSH du PC (affichée dans EdgesLab, Ajouter un appareil)
   --tailscale          mettre aussi l'appareil dans un tailnet Tailscale (option : n'est jamais fait par défaut)
   --cle-tailscale "CLÉ"  clé d'appairage Tailscale (créée dans EdgesLab, Comptes et clés) pour le connecter sans navigateur
+  --kiosque            ouvrir l'interface de l'edge en plein écran à l'ouverture de session (écran branché à l'appareil)
   --oui                répondre oui aux questions
 EOF
 }
@@ -681,6 +684,7 @@ main() {
       --pont) [ $# -ge 2 ] || echouer "--pont demande l'adresse du PC"; PONT_URL="$2"; shift ;;
       --jeton) [ $# -ge 2 ] || echouer "--jeton demande le jeton du PC"; PONT_JETON="$2"; shift ;;
       --tailscale) TAILSCALE=true ;;
+      --kiosque) KIOSQUE=true ;;
       --cle-tailscale) [ $# -ge 2 ] || echouer "--cle-tailscale demande la clé"; CLE_TAILSCALE="$2"; TAILSCALE=true; shift ;;
       --oui|-y) OUI=true ;;
       --aide|--help|-h) aide; exit 0 ;;

@@ -113,6 +113,14 @@ CREATE TABLE IF NOT EXISTS vitesses (                -- vitesses mesurées à ch
     reparti INTEGER NOT NULL DEFAULT 0,
     cree REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS reglages_appliques (      -- réglages recommandés par l'auto-optimisation, appliqués par l'utilisateur
+    appareil TEXT NOT NULL,
+    modele TEXT NOT NULL,
+    reglages TEXT NOT NULL,
+    gain_pct REAL,
+    cree REAL NOT NULL,
+    PRIMARY KEY (appareil, modele)
+);
 CREATE INDEX IF NOT EXISTS vitesses_appareil ON vitesses(appareil, cree);
 CREATE INDEX IF NOT EXISTS messages_discussion ON messages(discussion);
 CREATE INDEX IF NOT EXISTS taches_appareil ON taches(appareil, cree);
@@ -358,6 +366,20 @@ class Stockage:
         if modele:
             return self._tous("SELECT * FROM vitesses WHERE appareil=? AND modele=? ORDER BY cree DESC LIMIT ?", (appareil, modele, limite))
         return self._tous("SELECT * FROM vitesses WHERE appareil=? ORDER BY cree DESC LIMIT ?", (appareil, limite))
+
+    def appliquer_reglages(self, appareil, modele, reglages, gain_pct=None):
+        self._inserer("reglages_appliques", {"appareil": appareil, "modele": modele, "reglages": reglages,
+                                             "gain_pct": gain_pct, "cree": time.time()})
+
+    def reglages_appliques(self, appareil, modele=None):
+        """Un modèle : ses réglages appliqués (ou None). Sans modèle : la liste pour l'appareil."""
+        if modele is None:
+            return self._tous("SELECT * FROM reglages_appliques WHERE appareil=? ORDER BY cree DESC", (appareil,))
+        return self._un("SELECT * FROM reglages_appliques WHERE appareil=? AND modele=?", (appareil, modele))
+
+    def retirer_reglages(self, appareil, modele):
+        with self._c() as c:
+            c.execute("DELETE FROM reglages_appliques WHERE appareil=? AND modele=?", (appareil, modele))
 
     def surcout_moteur(self, appareil, acceleration=None):
         """Surcoût du moteur MESURÉ sur cet appareil : mémoire mesurée moins les tampons rapportés

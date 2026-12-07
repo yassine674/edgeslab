@@ -130,6 +130,8 @@ func main() {
 			return
 		case "appairer":
 			os.Exit(Appairer(c))
+		case "kiosque":
+			os.Exit(Kiosque(c, os.Args[2:]))
 		case "materiel":
 			m := DetecterMateriel(c)
 			donnees, _ := json.MarshalIndent(m, "", "  ")
