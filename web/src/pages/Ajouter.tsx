@@ -3,6 +3,7 @@
 //   2. Est-ce bien lui ?  empreinte SSH à vérifier, utilisateur et mot de passe (une seule fois)
 //   3. Matériel détecté   et choix du moteur d'inférence (recommandé d'office, modifiable)
 //   4. Installation       clé du PC, service, moteur envoyé puis ESSAYÉ sur l'appareil
+import { Raisonnement } from "../components/Raisonnement";
 import { Check, ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, suivreJournal, suivreTache, useEtat } from "../api";
@@ -300,6 +301,26 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
 
           {etape === 2 && voie === "ssh" && sonde && !detection && !occupe && (
             <>
+              <Raisonnement
+                titre={fr("Vérification de l'appareil", "Checking the device")}
+                sous={`${sonde.adresse}:${sonde.port}`}
+                etapes={[
+                  { cle: "contact", titre: fr("Contact", "Contact"), sous: fr("SSH répond", "SSH answers") },
+                  { cle: "identite", titre: fr("Identité", "Identity"), sous: fr("Empreinte", "Fingerprint") },
+                  { cle: "confiance", titre: fr("Confiance", "Trust"), sous: fr("Votre accord", "Your approval") },
+                  { cle: "lien", titre: fr("Liaison", "Link"), sous: fr("Connexion", "Connection") },
+                ]}
+                actif={2}
+                lignes={[
+                  { etape: "contact", niveau: "ok", texte: fr("L'appareil répond sur le port SSH", "The device answers on the SSH port"), valeur: `${sonde.adresse}:${sonde.port}` },
+                  ...(sonde.via ? [{ etape: "contact", niveau: "info" as const, texte: fr("Joint à travers un autre appareil (relais)", "Reached through another device (relay)"), valeur: sonde.via }] : []),
+                  { etape: "identite", niveau: "ok", texte: fr("Empreinte de sa clé d'hôte lue", "Host key fingerprint read"), valeur: sonde.empreinte.slice(0, 22) + "…" },
+                  sonde.deja_ajoute
+                    ? { etape: "identite", niveau: "info", texte: fr("Déjà ajouté : si l'empreinte change, EdgesLab refuse de se connecter", "Already added: if the fingerprint changes, EdgesLab refuses to connect"), valeur: sonde.deja_ajoute }
+                    : { etape: "identite", niveau: "info", texte: fr("Première fois : elle sera mémorisée, puis vérifiée à chaque connexion", "First time: it will be remembered, then checked on every connection") },
+                  { etape: "confiance", niveau: "mal", texte: fr("Comparez l'empreinte ci-dessus avec celle de l'appareil avant de continuer", "Compare the fingerprint above with the device's before continuing") },
+                ]}
+              />
               {sonde.deja_ajoute && <div className="info-bloc">{fr(`Déjà ajouté (« ${sonde.deja_ajoute} ») : cela le met à jour.`, `Already added ("${sonde.deja_ajoute}"): this updates it.`)}</div>}
               <div className="cx-champs">
                 <label>

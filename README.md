@@ -47,7 +47,7 @@ classe les modèles de la sélection pour chaque appareil (`serveur/edgeslab/ass
   rapport au temps réel affichés.
 - **Images** (menu Images) : l'appareil crée une image 512 x 512 avec stable-diffusion.cpp et
   SD-Turbo, en 1 à 8 étapes ; temps par étape et mémoire maximale mesurés, images gardées sur le PC.
-- Modèles (Modèles > Mes modèles > Parole et images) : Whisper tiny, base et small (versions q5_1,
+- Modèles (Paramètres > Modèles et stockage > Parole et images) : Whisper tiny, base et small (versions q5_1,
   31 à 181 Mio, multilingues) ; SD-Turbo q8_0 (1,9 Go, licence Stability AI Community, environ
   3 Go de mémoire libre nécessaires).
 - Outils : whisper.cpp et stable-diffusion.cpp ne publient pas de binaire Linux ARM. EdgesLab les
@@ -450,3 +450,21 @@ Aucune mesure n'a encore été faite sur la Raspberry Pi ni sur la Jetson.
   alors par la Jetson (tunnel ouvert par le relais), la route « via Jetson » est créée, et le moteur de routes bascule
   tout seul vers une route meilleure (directe, iroh, Tailscale) dès qu'elle fonctionne.
 - Un relais qui ne peut pas balayer est signalé sous le radar. API : `GET /api/radar?profond=true`.
+
+## Raisonnement visible, Chercher pour mon besoin, Discuter généraliste (2026-12-07)
+
+- **Raisonnement visible** : un workflow d'étapes en haut (encadrées en vert une fois passées), les remarques en bas. Même composant
+  (`web/src/components/Raisonnement.tsx`) pour l'auto-optimisation (Tests), la vérification de l'empreinte SSH (Ajouter un
+  appareil), le bouton **Analyser** (page Appareil, `GET /api/appareils/{id}/analyse`) et la recherche de modèles.
+  Les lignes viennent des mesures réelles, jamais d'un texte écrit en dur.
+- **Page Appareil** : mesures en direct, puis le panneau Connexion (routes, mesures, adresse, utilisateur, empreinte), puis une rangée de boutons.
+- **Radar** : 2 clics sur le PC = scan du réseau (et des edges relais) ; 3 clics = scan **ultime** (ping, UDP pour remplir l'ARP,
+  SSDP, NetBIOS, relais, vérification de Funnel avec avertissement), faisceau rouge. Un seul clic ne fait rien.
+  Si le Wi-Fi isole les appareils entre eux (école), le PC ne peut pas les voir : l'application le signale.
+- **Chercher pour mon besoin** (Modèles > Choisir pour moi) : `POST /api/guide`. Cherche sur Hugging Face au moment de la demande, pour
+  l'appareil choisi (RAM réelle), complète avec la sélection de l'application (marche hors ligne), classe selon le curseur
+  Intelligence / Équilibré / Rapidité. Une phrase libre (« résumer des PDF en français, rapide ») remplit les critères par mots-clés et
+  montre ce qui a été compris. Voix vers voix : « pas encore disponible ».
+- **Discuter** accepte aussi un modèle d'images (SD-Turbo) : le message est la description, la réponse est l'image. La page Images
+  n'existe plus (l'ancienne adresse renvoie vers Discuter). Whisper et SD-Turbo se téléchargent dans Paramètres > Modèles et stockage.
+- **Barre hors ligne** en haut quand le navigateur perd Internet ; la barre latérale n'affiche plus la version ni l'état du serveur.

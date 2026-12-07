@@ -48,7 +48,7 @@ def banc(tmp_path, monkeypatch):
                             materiel={"reseau": {"adresses": ["192.168.43.7", "10.42.0.1"]}})
     pc = [{"adresse": "192.168.43.7", "ports": [22], "vivant": True, "mac": "48:b0:2d:00:00:01"},
           {"adresse": "192.168.43.20", "ports": [], "vivant": True, "mac": "da:a1:19:00:00:02"}]    # un téléphone muet
-    monkeypatch.setattr(RA, "balayer_pc", lambda profond, mdns: _rendre(pc))
+    monkeypatch.setattr(RA, "balayer_pc", lambda profond, mdns, ultime=False: _rendre(pc))
 
     async def pas_de_mdns(_d=1.5):
         return []
@@ -118,3 +118,33 @@ def test_appairer_a_travers_un_relais_ouvre_la_connexion_par_le_tunnel():
     with pytest.raises(AP.ErreurAppairage):
         asyncio.run(AP.appairer("10.42.0.5", "ABCDE", "cle", tunnel=Tunnel()))
     assert appels == [("10.42.0.5", AP.PORT)]
+
+
+def test_nbstat_est_une_requete_valide():
+    """12 octets d'en-tête, un nom de 32 caractères encodés, puis type NBSTAT (0x21) et classe IN."""
+    assert len(RA.NBSTAT) == 12 + 1 + 32 + 1 + 4
+    assert RA.NBSTAT[13:15] == b"CK" and RA.NBSTAT[-4:] == b"\x00\x21\x00\x01"
+
+
+async def test_ultime_ajoute_les_appareils_qui_ne_repondent_qu_au_ping(monkeypatch):
+    async def rien(ip, port):
+        return False, False
+
+    async def sondes(cibles):
+        return {"192.168.1.9": "IMPRIMANTE"}, {"192.168.1.7": "Linux UPnP/1.0"}, {"192.168.1.5"}
+
+    monkeypatch.setattr(RA.AP, "adresses_locales", lambda: {"192.168.1.5", "192.168.1.7", "192.168.1.9", "192.168.1.11"})
+    monkeypatch.setattr(RA, "_essayer", rien)
+    monkeypatch.setattr(RA, "macs_arp", lambda: {})
+    monkeypatch.setattr(RA, "sondes_ultimes", sondes)
+    vus = {h["adresse"]: h for h in await RA.balayer_pc(profond=True, ultime=True)}
+    assert set(vus) == {"192.168.1.5", "192.168.1.7", "192.168.1.9"}      # le .11 ne répond à rien : absent
+    assert vus["192.168.1.9"]["nom"] == "IMPRIMANTE" and vus["192.168.1.9"]["sources"] == ["netbios"]
+    assert vus["192.168.1.5"]["sources"] == ["ping"]
+
+
+async def test_funnel_non_configure_est_signale():
+    class Accueil:
+        reglages = {}
+    r = await RA.etat_funnel(Accueil())
+    assert r["ok"] is False and "adresse publique" in r["detail"] and r["conseil"]

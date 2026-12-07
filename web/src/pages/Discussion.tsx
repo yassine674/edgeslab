@@ -48,7 +48,7 @@ function NouvelleDiscussion() {
   const stock = useEtat((e) => e.stock);
   const [liste, setListe] = useState<any[]>([]);
   const approuves = Object.values(appareils).filter((a) => a.statut === "approuve").sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne));
-  const textes = stock.filter((m) => estLLM(m) && m.categorie !== "embeddings");
+  const textes = stock.filter((m) => (estLLM(m) && m.categorie !== "embeddings") || m.categorie === "generation");
   const [modele, setModele] = useState(params.get("modele") ?? textes[0]?.id ?? "");
   const [appareil, setAppareil] = useState(params.get("appareil") ?? approuves[0]?.id ?? "");
   const [apercu, setApercu] = useState<any>(null);
@@ -69,7 +69,7 @@ function NouvelleDiscussion() {
   }, [textes.length]);
   useEffect(() => {
     setApercu(null);
-    if (!choisi || !cible) return;
+    if (!choisi || !cible || choisi.categorie === "generation") return;
     api<any[]>("/api/optimiser", { corps: { depot: choisi.depot, appareil: cible, imposer: { format: choisi.format } } })
       .then((r) => setApercu(r[0] ?? null))
       .catch(() => setApercu(null));
@@ -148,7 +148,7 @@ function NouvelleDiscussion() {
                   apercu && <p className="petit erreur-texte" style={{ margin: 0 }}>{fr("Ce modèle ne tient pas dans la mémoire de cet appareil.", "This model does not fit in this device's memory.")}</p>
                 )}
                 <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn principal" disabled={!p || envoi || !enLigne} onClick={commencer}>
+                  <button className="btn principal" disabled={(!p && choisi?.categorie !== "generation") || envoi || !enLigne} onClick={commencer}>
                     {t("Commencer")}
                   </button>
                   {choisi && cible && !groupe && (
@@ -178,6 +178,7 @@ function DiscussionOuverte({ id }: { id: string }) {
   useLangue();
   const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
   const appareils = useEtat((e) => e.appareils);
+  const stock = useEtat((e) => e.stock);
   const [d, setD] = useState<any>(null);
   const [liste, setListe] = useState<any[]>([]);
   const [texte, setTexte] = useState("");
@@ -322,7 +323,7 @@ function DiscussionOuverte({ id }: { id: string }) {
                 className="champ"
                 style={{ border: 0, background: "transparent", resize: "none", minHeight: 44, maxHeight: 200, padding: "10px 10px", boxShadow: "none", height: "auto" }}
                 rows={Math.min(8, Math.max(1, texte.split("\n").length))}
-                placeholder={t("Écrivez un message")}
+                placeholder={stock.find((m) => m.id === d.modele)?.categorie === "generation" ? fr("Décrivez l'image à créer", "Describe the image to create") : t("Écrivez un message")}
                 value={texte}
                 onChange={(e) => setTexte(e.target.value)}
                 onKeyDown={(e) => {
@@ -396,9 +397,22 @@ function Message({ m, appareil }: { m: any; appareil?: string }) {
           <div style={{ whiteSpace: "pre-wrap", borderLeft: "1px solid var(--hairline-strong)", paddingLeft: 12, marginTop: 6 }}>{x.raisonnement}</div>
         </details>
       )}
-      <div className="markdown">
-        <Markdown remarkPlugins={[remarkGfm]}>{m.contenu}</Markdown>
-      </div>
+      {x.image && (
+        <figure style={{ margin: 0, display: "grid", gap: 6, justifyItems: "start" }}>
+          <img src={`/api/images/${x.image}.png`} alt={x.prompt ?? ""} style={{ maxWidth: "min(100%, 420px)", borderRadius: 12, border: "1px solid var(--hairline)" }} />
+          <figcaption className="petit tres-faible num">
+            {x.etapes} {langueActuelle() === "fr" ? "étapes" : "steps"} · {langueActuelle() === "fr" ? "graine" : "seed"} {x.graine}
+            {x.duree_s != null && ` · ${nombre(x.duree_s, 1)} s`}
+            {x.memoire_max_octets ? ` · RAM ${octets(x.memoire_max_octets)}` : ""}
+            {" · "}<a href={`/api/images/${x.image}.png`} download={`image-${x.image}.png`}>{langueActuelle() === "fr" ? "Télécharger" : "Download"}</a>
+          </figcaption>
+        </figure>
+      )}
+      {m.contenu && (
+        <div className="markdown">
+          <Markdown remarkPlugins={[remarkGfm]}>{m.contenu}</Markdown>
+        </div>
+      )}
       {x.ecriture_tokens_s != null && (
         <div className="petit tres-faible num" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
           <span title={t("Écriture")}>{nombre(x.ecriture_tokens_s, 1)} tok/s</span>

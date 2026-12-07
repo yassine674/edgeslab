@@ -12,6 +12,8 @@ import asyncio
 import errno
 import ipaddress
 import logging
+import shutil
+import socket
 
 from . import appairage as AP
 from . import ssh as S
@@ -79,7 +81,110 @@ async def _essayer(ip, port):
     return True, True
 
 
-async def balayer_pc(profond=False, mdns=()):
+# --- scan ultime : méthodes en plus, sans droits administrateur -------------------------------------------------
+# Le Wi-Fi de certains lieux (école) bloque des connexions TCP ou isole les clients. On multiplie donc les façons de
+# faire répondre un appareil : ping (ICMP), datagramme UDP (force le noyau à apprendre l'adresse MAC dans sa table ARP),
+# SSDP/UPnP (téléviseurs, imprimantes, box) et NetBIOS (nom de la machine). Si le réseau isole les clients, rien de tout
+# cela ne peut voir les autres appareils depuis le PC : seuls les edges branchés ailleurs les voient.
+SSDP = ("239.255.255.250", 1900)
+NBSTAT = b"\xa2\x48\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00" + b"\x20" + b"CK" + b"A" * 30 + b"\x00\x00\x21\x00\x01"   # requête NBSTAT
+
+
+async def _ping(ip):
+    """True si `ping` reçoit une réponse. Le binaire ping du système n'a pas besoin de droits particuliers."""
+    exe = shutil.which("ping")
+    if not exe:
+        return False
+    try:
+        p = await asyncio.create_subprocess_exec(exe, "-c", "1", "-W", "1", ip, stdout=asyncio.subprocess.DEVNULL,
+                                                 stderr=asyncio.subprocess.DEVNULL)
+        return await asyncio.wait_for(p.wait(), 3) == 0
+    except (OSError, asyncio.TimeoutError):
+        return False
+
+
+def _remplir_arp(cibles):
+    """Un datagramme UDP vers chaque adresse : le noyau demande l'adresse MAC (ARP) avant de l'envoyer."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setblocking(False)
+        for ip in cibles:
+            try:
+                sock.sendto(b"\0", (ip, 9))
+            except OSError:
+                pass
+
+
+async def _ssdp(attente=2.0):
+    """{ip: texte} des appareils qui répondent à une recherche UPnP (multicast)."""
+    trouves = {}
+    boucle = asyncio.get_running_loop()
+
+    class Proto(asyncio.DatagramProtocol):
+        def datagram_received(self, data, addr):
+            lignes = data.decode("latin-1", "replace").splitlines()
+            serveur = next((l.split(":", 1)[1].strip() for l in lignes if l.lower().startswith("server:")), "")
+            trouves[addr[0]] = serveur or "UPnP"
+
+    try:
+        transport, _ = await boucle.create_datagram_endpoint(Proto, local_addr=("0.0.0.0", 0), family=socket.AF_INET)
+    except OSError:
+        return trouves
+    requete = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 1\r\nST: ssdp:all\r\n\r\n").encode()
+    try:
+        transport.sendto(requete, SSDP)
+        await asyncio.sleep(attente)
+    except OSError:
+        pass
+    finally:
+        transport.close()
+    return trouves
+
+
+async def _netbios(ip, delai=0.7):
+    """Nom NetBIOS de la machine (Windows, Samba, certaines box), ou None."""
+    boucle = asyncio.get_running_loop()
+    futur = boucle.create_future()
+
+    class Proto(asyncio.DatagramProtocol):
+        def datagram_received(self, data, addr):
+            if not futur.done():
+                futur.set_result(data)
+
+    try:
+        transport, _ = await boucle.create_datagram_endpoint(Proto, remote_addr=(ip, 137))
+    except OSError:
+        return None
+    try:
+        transport.sendto(NBSTAT)
+        data = await asyncio.wait_for(futur, delai)
+    except (asyncio.TimeoutError, OSError):
+        return None
+    finally:
+        transport.close()
+    if len(data) > 57 and data[56] > 0:
+        return data[57:72].decode("latin-1", "replace").strip() or None
+    return None
+
+
+async def sondes_ultimes(cibles):
+    """-> ({ip: nom NetBIOS}, {ip: SSDP}, {ip qui répondent au ping})."""
+    cibles = sorted(cibles)
+    _remplir_arp(cibles)
+    verrou = asyncio.Semaphore(64)
+
+    async def ping(ip):
+        async with verrou:
+            return ip, await _ping(ip)
+
+    async def nb(ip):
+        async with verrou:
+            return ip, await _netbios(ip)
+
+    ssdp, pings, noms = await asyncio.gather(_ssdp(), asyncio.gather(*(ping(i) for i in cibles)), asyncio.gather(*(nb(i) for i in cibles)))
+    return {ip: n for ip, n in noms if n}, ssdp, {ip for ip, ok in pings if ok}
+
+
+async def balayer_pc(profond=False, mdns=(), ultime=False):
     """Hôtes vus depuis le PC. Simple : appareils EdgesLab à appairer et machines SSH. Profond : tout ce qui répond."""
     cibles = AP.adresses_locales()
     ports = PORTS_PROFONDS if profond else PORTS_SIMPLES
@@ -100,6 +205,24 @@ async def balayer_pc(profond=False, mdns=()):
             h = vus.setdefault(ip, {"adresse": ip, "ports": [], "vivant": True})
             h["mac"] = mac
     noms = {a: t["nom"] for t in mdns for a in t["adresses"]}
+    sources_extra = {}
+    if ultime:
+        nb, ssdp, pings = await sondes_ultimes(cibles)
+        for ip, mac in macs_arp().items():          # l'ARP vient d'être rempli par les datagrammes UDP
+            if ip in cibles:
+                vus.setdefault(ip, {"adresse": ip, "ports": [], "vivant": True})["mac"] = mac
+        for ip in pings | set(ssdp) | set(nb):
+            vus.setdefault(ip, {"adresse": ip, "ports": [], "vivant": True})["vivant"] = True
+        for ip in pings:
+            sources_extra.setdefault(ip, []).append("ping")
+        for ip in ssdp:
+            sources_extra.setdefault(ip, []).append("ssdp")
+        for ip in nb:
+            sources_extra.setdefault(ip, []).append("netbios")
+        for ip, n in nb.items():
+            noms.setdefault(ip, n)
+        for ip, texte in ssdp.items():
+            noms.setdefault(ip, texte[:40])
     resultat = []
     for h in vus.values():
         if not h["vivant"]:
@@ -109,6 +232,8 @@ async def balayer_pc(profond=False, mdns=()):
             h["edgeslab"] = await AP._presenter(h["adresse"])
         if h["adresse"] in noms:
             h["nom"] = noms[h["adresse"]]
+        if sources_extra.get(h["adresse"]):
+            h["sources"] = sources_extra[h["adresse"]]
         resultat.append(h)
     return resultat
 
@@ -152,14 +277,32 @@ async def _par_relais(concentrateur, id_, profond):
     return rep.get("hotes") or []
 
 
-async def radar(concentrateur, stockage, profond=False):
-    """{hotes: [...], relais: [{id, nom, ok, erreur?}]} : le PC et chaque appareil joint balayent leurs réseaux en parallèle."""
+async def etat_funnel(accueil):
+    """L'accueil du PC (Tailscale Funnel) est-il joignable de l'extérieur ? -> {ok, detail, conseil}. Ne modifie rien."""
+    import httpx
+    url = (accueil.reglages or {}).get("url") if accueil else None
+    if not url:
+        return {"ok": False, "detail": "aucune adresse publique enregistrée", "conseil": "Ajouter un appareil > Commande : collez l'adresse Funnel (sudo tailscale funnel --bg 8485 sur le PC)."}
+    try:
+        async with httpx.AsyncClient(timeout=5) as c:
+            r = await c.get(f"{url}/c/sondage")
+        if r.status_code in (200, 404):
+            return {"ok": True, "detail": "l'adresse publique répond"}
+        return {"ok": False, "detail": f"l'adresse publique répond avec une erreur ({r.status_code})", "conseil": "Relancez « sudo tailscale funnel --bg 8485 » sur le PC."}
+    except Exception:  # noqa: BLE001
+        return {"ok": False, "detail": "l'adresse publique ne répond pas", "conseil": "Relancez « sudo tailscale funnel --bg 8485 » sur le PC, puis vérifiez que Tailscale est connecté."}
+
+
+async def radar(concentrateur, stockage, profond=False, ultime=False, accueil=None):
+    """{hotes: [...], relais: [{id, nom, ok, erreur?}], funnel?} : le PC et chaque appareil joint balayent leurs réseaux en parallèle.
+    ultime : ajoute ping, UDP (ARP), SSDP, NetBIOS sur le PC, et vérifie l'accueil Funnel."""
     try:
         mdns = await S.chercher_appareils(1.5)
     except OSError:
         mdns = []
+    profond = profond or ultime
     ids = sorted(concentrateur.liens)
-    taches = [balayer_pc(profond, mdns)] + [_par_relais(concentrateur, i, profond) for i in ids]
+    taches = [balayer_pc(profond, mdns, ultime)] + [_par_relais(concentrateur, i, profond) for i in ids]
     sorties = await asyncio.gather(*taches, return_exceptions=True)
     depuis_pc = sorties[0] if not isinstance(sorties[0], BaseException) else []
     if isinstance(sorties[0], BaseException):
@@ -197,4 +340,5 @@ async def radar(concentrateur, stockage, profond=False):
         h["deja_ajoute"] = deja.get(h["adresse"]) if not h["via"] else None
         h.pop("vivant", None)
     hotes.sort(key=lambda h: ({"edge_attente": 0, "ssh": 1, "autre": 2}[h["type"]], h["via"] is not None, tuple(int(x) for x in h["adresse"].split("."))))
-    return {"hotes": hotes, "relais": relais, "profond": profond}
+    funnel = await etat_funnel(accueil) if ultime else None
+    return {"hotes": hotes, "relais": relais, "profond": profond, "ultime": ultime, "funnel": funnel}

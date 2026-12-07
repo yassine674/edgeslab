@@ -5,6 +5,7 @@
 # utilisation, comme un moteur llama.cpp (outils-vider / outils-recevoir / outils-valider).
 # Les modèles (Whisper, SD-Turbo) passent par le stock du PC puis sont envoyés à l'appareil.
 import base64
+import random
 import io
 import json
 import time
@@ -100,7 +101,7 @@ class Media:
                 "memoire_max_octets": r.get("memoire_max_octets"), "appareil": appareil_id, "modele": modele_id}
 
     # --- images ---------------------------------------------------------------------------------
-    def lancer_image(self, appareil_id, modele_id, reglages):
+    def lancer_image(self, appareil_id, modele_id, reglages, discussion=None):
         async def travail(ctx):
             modele = await self.preparer(ctx, appareil_id, modele_id)
             etat = self.c.etat(appareil_id) or {}
@@ -137,12 +138,34 @@ class Media:
             if not r.get("image"):
                 raise ErreurAppareil("l'appareil n'a pas renvoyé d'image", "image")
             (self.images / f"{ctx.id}.png").write_bytes(base64.b64decode(r["image"]))
+            if discussion:
+                self.noter_dans_discussion(discussion, ctx.id, params, r)
             return {"image": ctx.id, "prompt": params["prompt"], "etapes": params["etapes"], "largeur": params["largeur"],
                     "hauteur": params["hauteur"], "graine": params["graine"], "duree_s": r.get("duree_s"),
                     "s_par_etape": r.get("s_par_etape"), "memoire_max_octets": r.get("memoire_max_octets"),
                     "total_s": time.time() - debut}
 
         return self.taches.lancer("image", travail, appareil=appareil_id, modele=modele_id, parametres=reglages)
+
+    # --- images dans une discussion (Discuter) ---------------------------------------------------
+    def lancer_dans_discussion(self, discussion_id, contenu):
+        """Un message d'une discussion dont le modèle crée des images : le texte est la description de l'image."""
+        d = self.stockage.discussion(discussion_id)
+        if not d:
+            raise ErreurAppareil("discussion introuvable", "introuvable")
+        if not contenu.strip():
+            raise ErreurAppareil("décrivez l'image à créer", "invalide")
+        self.stockage.ajouter_message(discussion_id, "user", contenu)
+        if not d["titre"]:
+            self.stockage.modifier_discussion(discussion_id, titre=contenu.strip().splitlines()[0][:60])
+        return self.lancer_image(d["appareil"], d["modele"], {"prompt": contenu, "graine": random.randrange(1, 10 ** 9)},
+                                 discussion=discussion_id)
+
+    def noter_dans_discussion(self, discussion_id, image_id, params, reponse):
+        """La réponse de l'assistant est l'image : un message sans texte, avec l'identifiant de l'image et ses mesures."""
+        self.stockage.ajouter_message(discussion_id, "assistant", "", {
+            "image": image_id, "prompt": params["prompt"], "etapes": params["etapes"], "graine": params["graine"],
+            "duree_s": reponse.get("duree_s"), "memoire_max_octets": reponse.get("memoire_max_octets")})
 
     def image(self, id_):
         p = self.images / f"{Path(id_).name}.png"

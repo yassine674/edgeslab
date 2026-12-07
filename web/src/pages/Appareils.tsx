@@ -30,6 +30,7 @@ import {
   type Appareil,
 } from "../api";
 import { Barre, Fait } from "../components/commun";
+import { Analyser } from "../components/Analyse";
 import { RoutesAppareil } from "../components/Routes";
 import { InterfaceEdge } from "../components/InterfaceEdge";
 import { Constats, compteConstats } from "../components/Constats";
@@ -324,7 +325,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
   const tailleModeles = modeles.reduce((s, x) => s + (x.taille || 0), 0);
   const liaison =
     a.liaison?.type === "passerelle" || a.liaison?.type === "via"
-      ? `${t("via")} ${appareils[a.liaison.via!]?.nom ?? a.liaison.adresse}`
+      ? `${t("via")} ${appareils[a.liaison.via!]?.nom ?? a.liaison.via ?? a.liaison.adresse ?? ""}`
       : a.liaison?.type === "pont" || a.liaison?.type === "iroh"
         ? fr("Internet", "Internet")
         : fr("réseau local", "local network");
@@ -505,8 +506,6 @@ function FicheAppareil({ a }: { a: Appareil }) {
           <EtatTache x={enCours} />
         </a>
       )}
-
-      <RoutesAppareil a={a} />
 
       <Groupe titre={fr("En direct", "Live")}>
         {a.en_ligne && <Sante a={a} />}
@@ -710,6 +709,8 @@ function FicheAppareil({ a }: { a: Appareil }) {
         <InterfaceEdge a={a} />
       </Groupe>
 
+      <RoutesAppareil a={a} />
+
       <Groupe titre={fr("Inférence", "Inference")}>
         <Depliable
           icone={<Cpu size={20} strokeWidth={1.6} />}
@@ -880,6 +881,14 @@ function FicheAppareil({ a }: { a: Appareil }) {
         )}
       </Groupe>
 
+      <div className="actions-appareil" role="group" aria-label={fr("Actions", "Actions")}>
+        <button className="btn petit" onClick={() => naviguer("/discuter")}>{fr("Discuter", "Chat")}</button>
+        <button className="btn petit" onClick={() => naviguer("/tests")}>{fr("Tester et optimiser", "Test and optimise")}</button>
+        <button className="btn petit" onClick={() => naviguer("/modeles")}>{fr("Choisir un modèle", "Pick a model")}</button>
+        <Analyser a={a} />
+        <button className="btn petit fantome" onClick={() => naviguer("/resultats")}>{fr("Résultats", "Results")}</button>
+      </div>
+
       <Groupe titre={fr("Appareil", "Device")}>
         <Depliable
           icone={<CircuitBoard size={20} strokeWidth={1.6} />}
@@ -936,33 +945,6 @@ function FicheAppareil({ a }: { a: Appareil }) {
               <span className="tres-faible">RAM</span>
             </Fait>
           </dl>
-        </Depliable>
-        <Depliable
-          icone={<Network size={20} strokeWidth={1.6} />}
-          titre={fr("Connexion", "Connection")}
-          description={`${a.connexion?.utilisateur ?? "–"}@${a.connexion?.hote ?? "–"} · SSH · ${liaison}`}
-        >
-          <dl className="grille-faits">
-            <Fait titre={fr("Adresse", "Address")}>
-              <span className="mono petit">
-                {a.connexion?.hote}:{a.connexion?.port ?? 22}
-              </span>
-            </Fait>
-            <Fait titre={fr("Utilisateur", "User")}>
-              <span className="mono petit">{a.connexion?.utilisateur}</span>
-            </Fait>
-            <Fait titre={fr("Empreinte SSH", "SSH fingerprint")}>
-              <span className="mono petit">
-                {a.connexion?.empreinte ?? "–"}
-              </span>
-            </Fait>
-          </dl>
-          <p className="tres-faible petit">
-            {fr(
-              "La clé du PC est bridée sur l'appareil : pas de terminal, seulement l'agent EdgesLab.",
-              "The PC key is restricted on the device: no terminal, only the EdgesLab agent.",
-            )}
-          </p>
         </Depliable>
         <Depliable
           icone={<History size={20} strokeWidth={1.6} />}

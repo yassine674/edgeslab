@@ -1,0 +1,1 @@
+- [x] (c) 2026-12-07 : radar : 2 clics = scan réseau (profond + relais), 3 clics = scan ultime (ping, UDP/ARP, SSDP, NetBIOS, relais, Funnel avec avertissement), faisceau rouge, pas de clic simple. Côté edges : "radar profond" (SSDP/NetBIOS non faits dans l'agent Go).

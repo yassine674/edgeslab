@@ -32,7 +32,8 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
   const appareils = useEtat((e) => e.appareils);
   const [hotes, setHotes] = useState<any[]>([]);
   const [relais, setRelais] = useState<any[]>([]);
-  const [profond, setProfond] = useState(false);
+  const [mode, setMode] = useState<"simple" | "profond" | "ultime">("simple");
+  const [funnel, setFunnel] = useState<{ ok: boolean; detail: string; conseil?: string } | null>(null);
   const [balaye, setBalaye] = useState(true);
   const [actif, setActif] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -40,23 +41,26 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
   // un scan à l'ouverture, puis toutes les 8 s ; le clic sur le PC en lance un tout de suite.
   // Le radar ne tourne que pendant un scan (balaye).
   const enCours = useRef(false);
+  const manuel = useRef(0);          // un scan profond ou ultime garde son résultat 60 s avant que le scan simple reprenne
   const vivant = useRef(true);
-  const scanner = useCallback(async (prof = false) => {
+  const scanner = useCallback(async (m: "simple" | "profond" | "ultime" = "simple") => {
     if (enCours.current) return;
     enCours.current = true;
+    if (m !== "simple") manuel.current = Date.now();
     setBalaye(true);
-    setProfond(prof);
-    const r = await api<any>(`/api/radar${prof ? "?profond=true" : ""}`).catch(() => ({ hotes: [], relais: [] }));
+    setMode(m);
+    const r = await api<any>(`/api/radar${m === "ultime" ? "?ultime=true" : m === "profond" ? "?profond=true" : ""}`).catch(() => ({ hotes: [], relais: [] }));
     enCours.current = false;
     if (!vivant.current) return;
     setHotes(r.hotes ?? []);
     setRelais(r.relais ?? []);
+    setFunnel(r.funnel ?? null);
     setBalaye(false);
   }, []);
   useEffect(() => {
     vivant.current = true;
     scanner();
-    const t = setInterval(() => scanner(false), 8000);
+    const t = setInterval(() => Date.now() - manuel.current > 60000 && scanner("simple"), 8000);
     return () => {
       vivant.current = false;
       clearInterval(t);
@@ -92,7 +96,7 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
       const type = /aléatoire/.test(h.fabricant ?? "") ? "téléphone" : "";
       l.push({
         cle, adresse: h.adresse, via, nom,
-        sous: [h.adresse, ssh ? "SSH" : fr("sans SSH", "no SSH"), h.fabricant && !/aléatoire/.test(h.fabricant) ? "" : "", reperage].filter(Boolean).join(" · "),
+        sous: [h.adresse, ssh ? "SSH" : fr("sans SSH", "no SSH"), (h.sources ?? []).join("+"), reperage].filter(Boolean).join(" · "),
         genre: genreDe(`${nom} ${h.fabricant ?? ""} ${type}`), etat: "detecte", lien: "local", action: ssh ? "ajouter" : "aucune",
       });
     }
@@ -107,11 +111,11 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
 
   return (
     <div className="rd-zone">
-      <Radar points={liste} actif={actif} onActif={setActif} onChoisir={choisir} balaye={balaye} onScan={() => scanner(false)} onScanProfond={() => scanner(true)} titrePc={fr("Ce PC", "This PC")} />
+      <Radar points={liste} actif={actif} onActif={setActif} onChoisir={choisir} balaye={balaye} ultime={balaye && mode === "ultime"} onScan={() => scanner("profond")} onScanUltime={() => scanner("ultime")} titrePc={fr("Ce PC", "This PC")} />
       <div className="rd2-bas">
         <div className="rd2-statut" role="status">
           {balaye ? <LoaderCircle size={13} className="tourne" /> : <span className="rd-pastille" />}
-          {balaye ? (profond ? fr("Balayage profond du réseau et des relais…", "Deep scan of the network and relays…") : fr("Balayage du réseau…", "Scanning the network…")) : fr(`${liste.length} appareil${liste.length > 1 ? "s" : ""} trouvé${liste.length > 1 ? "s" : ""}`, `${liste.length} device${liste.length > 1 ? "s" : ""} found`)}
+          {balaye ? (mode === "ultime" ? fr("Scan ultime : ping, ARP, SSDP, NetBIOS, relais, Funnel…", "Ultimate scan: ping, ARP, SSDP, NetBIOS, relays, Funnel…") : mode === "profond" ? fr("Balayage du réseau et des relais…", "Scanning the network and relays…") : fr("Balayage du réseau…", "Scanning the network…")) : fr(`${liste.length} appareil${liste.length > 1 ? "s" : ""} trouvé${liste.length > 1 ? "s" : ""}`, `${liste.length} device${liste.length > 1 ? "s" : ""} found`)}
         </div>
       </div>
 
@@ -120,8 +124,17 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
           {fr(`${r.nom} n'a pas pu balayer son réseau : ${r.erreur}`, `${r.nom} could not scan its network: ${r.erreur}`)}
         </p>
       ))}
+      {funnel && !funnel.ok && (
+        <p className="tres-faible petit" role="alert">
+          {fr("Funnel ne marche pas : ", "Funnel is not working: ")}{funnel.detail}. {funnel.conseil}
+        </p>
+      )}
+      {funnel?.ok && <p className="tres-faible petit">{fr("Funnel : l'accueil du PC est joignable, les appareils en attente peuvent l'appeler.", "Funnel: the PC's home is reachable, waiting devices can call it.")}</p>}
+      {mode === "ultime" && !balaye && hotes.length <= 1 && (
+        <p className="tres-faible petit">{fr("Peu d'appareils vus : ce réseau isole peut-être les appareils entre eux (Wi-Fi d'école). Les edges branchés ailleurs, eux, peuvent les voir.", "Few devices seen: this network may isolate clients (school Wi-Fi). Edges plugged in elsewhere can still see them.")}</p>
+      )}
       <p className="tres-faible petit">
-        {fr("Double clic sur le PC : balayage profond (tous les appareils qui répondent, aussi à travers vos appareils connectés).", "Double-click the PC: deep scan (every device that answers, also through your connected devices).")}
+        {fr("Double clic sur le PC : scan du réseau, aussi à travers vos appareils connectés. Triple clic : scan ultime (ping, SSDP, NetBIOS, Funnel).", "Double-click the PC: network scan, also through your connected devices. Triple-click: ultimate scan (ping, SSDP, NetBIOS, Funnel).")}
       </p>
 
       <ul className="rd-liste">

@@ -239,3 +239,17 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [x] Ajouter / appairer à travers un relais (tunnel), puis bascule automatique vers la meilleure route.
 - [x] Tailscale à la demande : installé et connecté mais éteint ; allumé quand c'est la route choisie ou en secours, éteint sinon.
 - [ ] À vérifier sur les vrais appareils : Raspberry Pi vue par la Jetson, démarrage/arrêt réel de tailscaled, règle sudo.
+
+## Promis le 2026-12-07 (détail : carriere/plans/2026-12-07-raisonnement-et-ameliorations.md)
+- [ ] Raisonnement visible en workflow d'étapes avec petits checks (empreinte SSH, auto-optimisation, Analyser, proposition de modèle) ; 3 variantes de design proposées, Yassine choisit.
+- [ ] Catalogue guidé par appareil (fenêtre : RAM de l'edge, taille conseillée, rapidité ?), rempli à la demande, pas pré-téléchargé.
+- [ ] Radar : double clic = scan normal profond, triple clic = scan ultime (Funnel, appareils en attente, appareils derrière un edge), faisceau rouge.
+- [ ] Barre « hors ligne » grise en haut (PC) ; edges hors Internet : maintenir le lien par les autres routes.
+- [ ] Barre latérale : retirer version et point serveur.
+- [ ] Page Appareil : mesures en direct en haut, panneau de connexion modèle E (en attente de la description), boutons organisés en bas (aucune suppression sans accord).
+- [x] (a) 2026-12-07 : page Appareil : mesures en direct, puis panneau Connexion « modèle E » (ouvert, remplace l'ancienne section ; adresse/utilisateur/empreinte dedans), rangée d'actions ; barre latérale sans version ni point ; barre « hors ligne » fine.
+- [x] (b) 2026-12-07 : composant Raisonnement (etapes en haut, remarques en bas) branché sur l'auto-optimisation (Tests) et la vérification d'empreinte SSH (Ajouter). Reste : bouton Analyser, proposition de modèle, historique du workflow.
+- [x] (d) 2026-12-07 : Whisper et SD-Turbo téléchargés dans Paramètres > Modèles et stockage ; la dictée sans Whisper propose d'ouvrir Paramètres.
+- [x] (e) 2026-12-07 : Chercher pour mon besoin : /api/guide (recherche Hugging Face en direct pour l'appareil + sélection de l'app, hors ligne OK), curseur intelligence/équilibré/rapidité, phrase libre par mots-clés (« j'ai compris »), usages dictée / créer des images / voix vers voix (« pas encore disponible »), workflow de la recherche.
+- [x] (f) 2026-12-07 : Discuter accepte SD-Turbo (image dans le fil, graine aléatoire par message) ; page Images retirée (adresse redirigée vers Discuter). Bouton Analyser (workflow). Barre hors ligne.
+- [ ] Reste à faire : tests réels (Pi vue par la Jetson, Tailscale à la demande, création d'image dans Discuter sur l'edge), historique des workflows après « Appliquer », edge hors Internet (étiquette + maintien du lien), type de tâche plus fin dans le catalogue, SSDP/NetBIOS côté agent Go.

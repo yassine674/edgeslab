@@ -1,5 +1,5 @@
-import { Boxes, ChartSpline, Cpu, FlaskConical, House, Image, MessageSquare, Plus, Settings } from "lucide-react";
-import { type ReactNode } from "react";
+import { Boxes, ChartSpline, Cpu, FlaskConical, House, MessageSquare, Plus, Settings } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { useEtat } from "../api";
 import { t } from "../i18n";
 import { etatEdge, libelleEtat, lien, nomModele, useRoute } from "../outils";
@@ -13,7 +13,6 @@ const NAV: { groupe?: string; liens: { chemin: string; nom: string; icone: typeo
     liens: [
       { chemin: "/", nom: "Accueil", icone: House },
       { chemin: "/discuter", nom: "Discuter", icone: MessageSquare },
-      { chemin: "/images", nom: "Images", icone: Image },
     ],
   },
   {
@@ -32,16 +31,39 @@ const NAV: { groupe?: string; liens: { chemin: string; nom: string; icone: typeo
   },
 ];
 
+// Barre fine en haut : « Hors ligne » quand le navigateur perd Internet, « De nouveau connecté » 3 s au retour.
+function BarreHorsLigne() {
+  const [etat, setEtat] = useState<"ok" | "hors" | "retour">(navigator.onLine ? "ok" : "hors");
+  useEffect(() => {
+    const hors = () => setEtat("hors");
+    const retour = () => {
+      setEtat("retour");
+      setTimeout(() => setEtat((e) => (e === "retour" ? "ok" : e)), 3000);
+    };
+    addEventListener("offline", hors);
+    addEventListener("online", retour);
+    return () => {
+      removeEventListener("offline", hors);
+      removeEventListener("online", retour);
+    };
+  }, []);
+  if (etat === "ok") return null;
+  return (
+    <div className={`barre-reseau ${etat}`} role="status">
+      {etat === "hors" ? t("Hors ligne : les appareils du réseau local restent joignables") : t("De nouveau connecté")}
+    </div>
+  );
+}
+
 export function Coquille({ children }: { children: ReactNode }) {
   const { chemin, parties } = useRoute();
   const appareils = useEtat((e) => e.appareils);
   const taches = useEtat((e) => e.taches);
-  const connecte = useEtat((e) => e.connecte);
-  const version = useEtat((e) => e.version);
   const liste = Object.values(appareils).sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne) || a.nom.localeCompare(b.nom));
   const actif = (c: string) => (c === "/" ? chemin === "/" : chemin.startsWith(c));
   return (
     <div className="app">
+      <BarreHorsLigne />
       <aside className="sidebar" aria-label="EdgesLab">
         <div className="brand">
           <span className="brand-mark" aria-hidden="true">
@@ -99,11 +121,9 @@ export function Coquille({ children }: { children: ReactNode }) {
           })}
         </div>
         <div className="side-foot">
-          <span className={`point ${connecte ? "pret" : "erreur"}`} title={connecte ? "PC" : t("Erreur de connexion au PC")} />
           <a href="/parametres" className="side-param" aria-current={chemin.startsWith("/parametres") ? "page" : undefined} onClick={(e) => lien(e, "/parametres")} title={t("Paramètres")}>
             <Settings size={16} strokeWidth={1.8} />
             <span>{t("Paramètres")}</span>
-            <span className="version">{version}</span>
           </a>
         </div>
       </aside>

@@ -5,7 +5,7 @@ import { Mic, Square } from "lucide-react";
 import { useRef, useState } from "react";
 import { api, toast, useEtat } from "../api";
 import { langueActuelle } from "../i18n";
-import { nombre } from "../outils";
+import { naviguer, nombre } from "../outils";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 const DUREE_MAX_S = 120;
@@ -64,7 +64,7 @@ export function Dictee({ appareil, enLigne, ajouter }: { appareil: string; enLig
 
   async function commencer() {
     if (!parole.length) {
-      toast(fr("Téléchargez d'abord Whisper : Modèles > Mes modèles > Parole et images.", "Download Whisper first: Models > My models > Speech and images."), "erreur");
+      if (confirm(fr("La dictée a besoin du modèle Whisper, pas encore téléchargé. Ouvrir Paramètres pour le télécharger ?", "Dictation needs the Whisper model, not downloaded yet. Open Settings to download it?"))) naviguer("/parametres/stockage");
       return;
     }
     try {

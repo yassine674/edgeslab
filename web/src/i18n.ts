@@ -21,6 +21,8 @@ const EN: Record<string, string> = {
   "Travail terminé": "Work done",
   "Au repos": "Idle",
   "Hors ligne": "Offline",
+  "Hors ligne : les appareils du réseau local restent joignables": "Offline: devices on the local network stay reachable",
+  "De nouveau connecté": "Back online",
   "En attente d'approbation": "Waiting for approval",
   "Modèle chargé": "Model loaded",
   "Aucun modèle chargé": "No model loaded",

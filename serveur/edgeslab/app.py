@@ -151,11 +151,11 @@ async def api_radar():
 
 
 @app.get("/api/radar")
-async def api_radar_complet(profond: bool = False):
+async def api_radar_complet(profond: bool = False, ultime: bool = False):
     """Tous les appareils visibles : depuis le PC et à travers chaque appareil déjà joint (qui balaie ses réseaux).
     profond=true : montre aussi tout ce qui répond (téléphones, téléviseurs...), pas seulement les appareils ajoutables."""
     from . import radar as RA
-    return await RA.radar(etat.concentrateur, etat.stockage, profond)
+    return await RA.radar(etat.concentrateur, etat.stockage, profond, ultime, etat.accueil)
 
 
 @app.post("/api/appairage")
@@ -386,6 +386,17 @@ async def api_roofline(id_: str, modele: str):
     r = RL.analyser(m, appareil, {"ecriture_tokens_s": derniere.get("ecriture"), "prefill_tokens_s": derniere.get("prefill")},
                     contexte=(derniere.get("n_prompt") or 0) + (derniere.get("n_gen") or 0))
     return {"roofline": r, "rendement": e.get("rendement"), "mesures": len(historique)}
+
+
+@app.get("/api/appareils/{id_}/analyse")
+async def api_analyse(id_: str):
+    """Diagnostic d'un appareil, étape par étape : ce qui est observé (constats), la cause racine et son correctif."""
+    e = etat.concentrateur.etat(id_)
+    if not e:
+        raise HTTPException(404, "appareil inconnu")
+    constats = e.get("sante") or []
+    return {"constats": constats, "causes": D.causes(constats), "en_ligne": bool(e.get("en_ligne")),
+            "probleme": e.get("probleme"), "moteur": (e.get("moteur") or {}).get("etat")}
 
 
 @app.post("/api/appareils/{id_}/expliquer")
@@ -963,6 +974,22 @@ async def api_assistant(corps: dict):
     return AS.recommander(corps, etat.catalogue.selection(), appareils, mesurees)
 
 
+@app.post("/api/guide")
+async def api_guide(corps: dict):
+    """Chercher pour mon besoin : {usage, curseur: intelligence|equilibre|rapidite, francais, textes_longs, appareil?}.
+    Cherche sur Hugging Face pour l'appareil choisi (voir guide.py)."""
+    from . import guide as GD
+    if corps.get("usage") not in GD.USAGES_LIVE and corps.get("usage") not in GD.AUTRES:
+        raise HTTPException(422, "usage inconnu")
+    etats = [e for e in etat.concentrateur.etats() if e["statut"] == "approuve" and (e["materiel"] or {}).get("ram_totale")
+             and (not corps.get("appareil") or e["id"] == corps["appareil"])]
+    appareils = [{"id": e["id"], "nom": e["nom"], "profil": _profil_appareil(e)} for e in etats]
+    mesurees = AS.vitesses_mesurees(etat.stockage.taches(None, "test", 500))
+    en_stock = {m["id"] for m in etat.stockage.modeles()}
+    media = [{**m, "en_stock": m["id"] in en_stock} for m in MEDIA]
+    return await GD.guider(etat.catalogue, corps, appareils, mesurees, media)
+
+
 @app.get("/api/catalogue/compatibilite")
 async def api_compat_selection(objectif: str = "equilibre", contexte: int = 4096):
     """Pour chaque modèle de la sélection et chaque appareil : la meilleure version qui tient.
@@ -1130,6 +1157,9 @@ async def api_message(id_: str, corps: dict):
     d = etat.stockage.discussion(id_)
     if not d:
         raise HTTPException(404, "discussion introuvable")
+    modele = etat.stockage.modele(d["modele"]) or {}
+    if modele.get("categorie") == "generation":      # Discuter avec un modèle d'images : le message est la description de l'image
+        return {"tache": etat.media.lancer_dans_discussion(id_, corps["contenu"])}
     tache = etat.execution.lancer_reponse(id_, corps["contenu"], corps.get("image"))
     return {"tache": tache}
 

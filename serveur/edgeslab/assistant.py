@@ -22,12 +22,15 @@ USAGES = {
     "documents": {"nom": "chercher dans des documents", "seuil": None},   # embeddings : pas d'écriture
 }
 PRIORITES = {
+    "intelligence": {"objectif": "equilibre", "vitesse": 0.15, "qualite": 0.85, "legerete": 0.0},
+    "equilibre": {"objectif": "equilibre", "vitesse": 0.5, "qualite": 0.5, "legerete": 0.0},
     "rapide": {"objectif": "rapide", "vitesse": 0.65, "qualite": 0.35, "legerete": 0.0},
     "qualite": {"objectif": "equilibre", "vitesse": 0.3, "qualite": 0.7, "legerete": 0.0},
     "economie": {"objectif": "memoire", "vitesse": 0.35, "qualite": 0.25, "legerete": 0.4},
 }
 CONTEXTE_COURT, CONTEXTE_LONG = 4096, 16384
 GARDES = 3
+GARDES_GUIDE = 8
 
 
 def _n(v, d=1):
@@ -127,13 +130,13 @@ def evaluer(modele, appareil, besoin, mesurees=None):
             "raisons": raisons, "alertes": alertes}
 
 
-def recommander(besoin, selection, appareils, mesurees=None):
+def recommander(besoin, selection, appareils, mesurees=None, gardes=GARDES):
     """besoin : {usage, francais, priorite, textes_longs} ; appareils : [{id, nom, profil}].
     -> pour chaque appareil : les meilleurs modèles (notés), les autres possibles, ceux qui ne tiennent pas."""
     sortie = []
     for a in appareils:
         evalues = [e for m in selection if (e := evaluer(m, a, besoin, mesurees))]
         candidats = sorted((e for e in evalues if not e.get("trop_gros")), key=lambda e: (-e["note"], -(e["nb_param"] or 0)))
-        sortie.append({"appareil": a["id"], "nom": a["nom"], "recommandes": candidats[:GARDES],
-                       "autres": candidats[GARDES:], "trop_gros": [e["nom"] for e in evalues if e.get("trop_gros")]})
+        sortie.append({"appareil": a["id"], "nom": a["nom"], "recommandes": candidats[:gardes],
+                       "autres": candidats[gardes:], "trop_gros": [e["nom"] for e in evalues if e.get("trop_gros")]})
     return sortie

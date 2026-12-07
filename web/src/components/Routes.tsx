@@ -90,7 +90,7 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
                 .filter(Boolean).join(" · ")
             : fr(`${e.routes.length} route(s) essayée(s)`, `${e.routes.length} route(s) tried`)
         }
-        ouvert={!a.en_ligne}
+        ouvert
       >
         <div className="rt">
           <div className="rt-tete">
@@ -160,6 +160,14 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
               );
             })}
           </div>
+          <dl className="rt-details">
+            <div><dt>{fr("Adresse", "Address")}</dt><dd className="mono">{a.connexion?.hote}:{a.connexion?.port ?? 22}</dd></div>
+            <div><dt>{fr("Utilisateur", "User")}</dt><dd className="mono">{a.connexion?.utilisateur ?? "–"}</dd></div>
+            <div><dt>{fr("Empreinte SSH", "SSH fingerprint")}</dt><dd className="mono">{a.connexion?.empreinte ?? "–"}</dd></div>
+          </dl>
+          <p className="petit tres-faible" style={{ margin: "6px 0 0" }}>
+            {fr("La clé du PC est bridée sur l'appareil : pas de terminal, seulement l'agent EdgesLab.", "The PC key is restricted on the device: no terminal, only the EdgesLab agent.")}
+          </p>
           {e.journal.length > 0 && (
             <p className="petit tres-faible" style={{ margin: "8px 0 0" }}>
               {fr("Dernier changement : ", "Last change: ")}

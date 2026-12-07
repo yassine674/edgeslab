@@ -42,3 +42,25 @@ def test_archive_outils_selon_l_appareil(tmp_path):
     assert m.archive_outils("a").name == "outils-linux-arm64.tar.gz"
     m.c = _Concentrateur({"os": "linux", "architecture": "riscv64"})
     assert m.archive_outils("a") is None
+
+
+def test_une_image_creee_dans_une_discussion_devient_la_reponse_de_l_assistant(tmp_path):
+    from edgeslab.stockage import Stockage
+    st = Stockage(tmp_path / "t.db")
+    d = st.creer_discussion("a1", "Green-Sky/SD-Turbo-GGUF:q8_0", {})
+    m = M.Media(st, None, None, None, None, tmp_path / "images")
+    m.noter_dans_discussion(d, "tache1", {"prompt": "un chat", "etapes": 4, "graine": 7}, {"duree_s": 31.5})
+    msg = st.discussion(d)["messages"][-1]
+    assert msg["role"] == "assistant" and msg["contenu"] == ""
+    assert msg["mesures"]["image"] == "tache1" and msg["mesures"]["prompt"] == "un chat" and msg["mesures"]["duree_s"] == 31.5
+
+
+def test_decrire_une_image_vide_est_refuse(tmp_path):
+    import pytest
+    from edgeslab.appareils import ErreurAppareil
+    from edgeslab.stockage import Stockage
+    st = Stockage(tmp_path / "t.db")
+    d = st.creer_discussion("a1", "m", {})
+    m = M.Media(st, None, None, None, None, tmp_path / "images")
+    with pytest.raises(ErreurAppareil):
+        m.lancer_dans_discussion(d, "   ")

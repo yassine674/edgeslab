@@ -1,11 +1,13 @@
 // Assistant de choix de modèle : quelques questions (usage, français, priorité, longueur des textes),
 // puis les modèles classés pour chaque appareil, avec les raisons (serveur/edgeslab/assistant.py).
-import { Brain, Code2, Cpu, FileSearch, FileText, Gauge, Image, Languages, MessageSquare, PenLine } from "lucide-react";
+import { Brain, Code2, Cpu, FileSearch, FileText, Gauge, Headphones, Image, ImagePlus, Languages, MessageSquare, Mic, PenLine, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useEtat } from "../api";
 import { MarqueAppareil, Squelette, Verdict } from "../components/commun";
 import { Groupe, Rangee } from "../components/Fluent";
 import { langueActuelle, useLangue } from "../i18n";
+import { comprendre } from "../besoin";
+import { Raisonnement } from "../components/Raisonnement";
 import { lien, naviguer, nombre, octets, parametres, useRoute } from "../outils";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
@@ -16,18 +18,23 @@ const USAGES = [
   { cle: "code", icone: Code2, nom: ["Écrire du code", "Write code"], desc: ["Fonctions, scripts, explications", "Functions, scripts, explanations"] },
   { cle: "raisonnement", icone: Brain, nom: ["Raisonner", "Reason"], desc: ["Logique, maths, étapes", "Logic, maths, steps"] },
   { cle: "images", icone: Image, nom: ["Comprendre des images", "Understand images"], desc: ["Décrire une photo, lire un document", "Describe a photo, read a document"] },
+  { cle: "generation_image", icone: ImagePlus, nom: ["Créer des images", "Create images"], desc: ["Du texte vers une image (SD-Turbo)", "Text to image (SD-Turbo)"] },
+  { cle: "dictee", icone: Mic, nom: ["Dicter", "Dictate"], desc: ["Voix vers texte (Whisper)", "Voice to text (Whisper)"] },
+  { cle: "parole_vers_parole", icone: Headphones, nom: ["Voix vers voix", "Voice to voice"], desc: ["Pas encore disponible", "Not available yet"] },
   { cle: "documents", icone: FileSearch, nom: ["Chercher dans des documents", "Search documents"], desc: ["Embeddings pour la recherche (RAG)", "Embeddings for search (RAG)"] },
 ];
-const PRIORITES = [
-  { cle: "rapide", nom: ["Rapidité", "Speed"], objectif: "rapide" },
-  { cle: "qualite", nom: ["Qualité", "Quality"], objectif: "equilibre" },
-  { cle: "economie", nom: ["Économie", "Economy"], objectif: "memoire" },
+const CURSEURS: [string, string, string][] = [
+  ["intelligence", "Intelligence", "Intelligence"],
+  ["equilibre", "Équilibré", "Balanced"],
+  ["rapidite", "Rapidité", "Speed"],
 ];
+const OBJECTIF: Record<string, string> = { intelligence: "equilibre", equilibre: "equilibre", rapidite: "rapide" };
 
 type Reco = {
   depot: string; nom: string; format: string; modele: string; note: number; vitesse: number | null; vitesse_mesuree: boolean;
   memoire: number; utilisable: number; verdict: string; contexte: number; nb_param: number; raisons: string[]; alertes: string[];
 };
+type Guide = { usage: string; disponible: boolean; message?: string; media?: { id: string; nom: string; taille_octets: number; en_stock: boolean }[]; appareils: ParAppareil[]; etapes: { appareil: string; nom: string; ram: number; trouves: number; lus: number; selection?: number }[] };
 type ParAppareil = { appareil: string; nom: string; recommandes: Reco[]; autres: Reco[]; trop_gros: string[] };
 
 function Segmente({ valeur, options, changer, nom }: { valeur: string; options: [string, string][]; changer: (v: string) => void; nom: string }) {
@@ -49,10 +56,13 @@ export function Choisir() {
   const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
   const usage = params.get("usage") ?? "discussion";
   const francais = params.get("fr") !== "0";
-  const priorite = params.get("priorite") ?? "qualite";
+  const curseur = params.get("curseur") ?? "equilibre";
   const longs = params.get("longs") === "1";
   const choisi = params.get("appareil") ?? "";
-  const [res, setRes] = useState<ParAppareil[] | null>(null);
+  const [guide, setGuide] = useState<Guide | null>(null);
+  const res = guide?.appareils ?? null;
+  const [phrase, setPhrase] = useState("");
+  const [puces, setPuces] = useState<string[]>([]);
   const [erreur, setErreur] = useState<string | null>(null);
   const demande = useRef(0);
 
@@ -67,12 +77,25 @@ export function Choisir() {
   useEffect(() => {
     const n = ++demande.current;
     setErreur(null);
-    api<ParAppareil[]>("/api/assistant", { corps: { usage, francais, priorite, textes_longs: longs, appareil: choisi || undefined } })
-      .then((r) => n === demande.current && setRes(r))
-      .catch((e) => n === demande.current && (setErreur(e.message), setRes([])));
-  }, [usage, francais, priorite, longs, choisi, cleAppareils]);
+    setGuide(null);
+    api<Guide>("/api/guide", { corps: { usage, francais, curseur, textes_longs: longs, appareil: choisi || undefined } })
+      .then((r) => n === demande.current && setGuide(r))
+      .catch((e) => n === demande.current && (setErreur(e.message), setGuide({ usage, disponible: true, appareils: [], etapes: [] })));
+  }, [usage, francais, curseur, longs, choisi, cleAppareils]);
 
-  const objectif = PRIORITES.find((p) => p.cle === priorite)?.objectif ?? "equilibre";
+  // la phrase libre remplit les critères (mots-clés) et dit ce qui a été compris
+  const appliquerPhrase = () => {
+    const b = comprendre(phrase);
+    setPuces(b.puces);
+    const u = new URLSearchParams(params);
+    if (b.usage) u.set("usage", b.usage);
+    if (b.curseur) u.set("curseur", b.curseur);
+    if (b.francais !== undefined) u.set("fr", b.francais ? "1" : "0");
+    if (b.longs) u.set("longs", "1");
+    naviguer(`/modeles/choisir?${u}`, true);
+  };
+
+  const objectif = OBJECTIF[curseur] ?? "equilibre";
   const lecture = usage === "documents";
 
   return (
@@ -83,6 +106,20 @@ export function Choisir() {
               "Say what you want to do: EdgesLab ranks the recommended models for each of your devices, from their official model card, memory and speed (measured when a test already ran).",
             )}
           </p>
+
+          <form className="besoin-phrase" onSubmit={(e) => { e.preventDefault(); appliquerPhrase(); }}>
+            <Search size={16} strokeWidth={1.8} aria-hidden="true" />
+            <input className="champ" value={phrase} onChange={(e) => setPhrase(e.target.value)} aria-label={fr("Décrivez votre besoin", "Describe your need")}
+                   placeholder={fr("Décrivez votre besoin : résumer des PDF en français, rapide…", "Describe your need: summarize PDFs in French, fast…")} />
+            <button className="btn petit" type="submit" disabled={!phrase.trim()}>{fr("Remplir", "Fill in")}</button>
+          </form>
+          {puces.length > 0 && (
+            <p className="petit tres-faible" style={{ margin: "8px 0 0" }}>
+              {fr("J'ai compris : ", "I understood: ")}{puces.map((p) => <span key={p} className="etiquette accent" style={{ marginRight: 6 }}>{p}</span>)}
+              {fr("Corrigez ci-dessous si ce n'est pas ça.", "Fix below if that is not it.")}
+            </p>
+          )}
+          {phrase && puces.length === 0 && <p className="petit tres-faible" style={{ margin: "8px 0 0" }}>{fr("Aucun mot connu dans cette phrase : choisissez ci-dessous.", "No known word in that sentence: choose below.")}</p>}
 
           <div className="section">
             <div className="section-tete">
@@ -111,9 +148,15 @@ export function Choisir() {
             />
             <Rangee
               icone={<Gauge size={20} strokeWidth={1.6} />}
-              titre={fr("Priorité", "Priority")}
-              description={fr("Réponses rapides, meilleures réponses, ou le moins de mémoire possible", "Fast answers, best answers, or the least memory")}
-              droite={<Segmente nom="priorité" valeur={priorite} changer={(v) => regler("priorite", v)} options={PRIORITES.map((p) => [p.cle, fr(p.nom[0], p.nom[1])])} />}
+              titre={fr("Ce qui compte le plus", "What matters most")}
+              description={fr("Du modèle le plus intelligent qui tient, à celui qui répond le plus vite", "From the smartest model that fits to the fastest one")}
+              droite={
+                <span className="curseur-objectif">
+                  <input type="range" min={0} max={2} step={1} value={CURSEURS.findIndex(([k]) => k === curseur)} aria-label={fr("Ce qui compte le plus", "What matters most")}
+                         onChange={(e) => regler("curseur", CURSEURS[Number(e.target.value)][0])} />
+                  <span>{CURSEURS.map(([k, f, e]) => <i key={k} className={k === curseur ? "on" : ""}>{fr(f, e)}</i>)}</span>
+                </span>
+              }
             />
             <Rangee
               icone={<FileText size={20} strokeWidth={1.6} />}
@@ -143,6 +186,42 @@ export function Choisir() {
             </div>
           )}
 
+          {guide && !guide.disponible && (
+            <div className="info-bloc" role="status" style={{ marginTop: 18 }}>
+              <span className="gras">{fr("Pas encore possible", "Not possible yet")}</span> · {guide.message}
+            </div>
+          )}
+          {guide?.disponible && guide.message && (
+            <div className="info-bloc" style={{ marginTop: 18 }}>
+              {guide.message}
+              <ul style={{ margin: "8px 0 0", paddingLeft: 18 }}>
+                {guide.media?.map((m) => <li key={m.id}>{m.nom} · {octets(m.taille_octets)} · {m.en_stock ? fr("déjà sur le PC", "already on the PC") : fr("à télécharger", "to download")}</li>)}
+              </ul>
+              <a className="btn petit" style={{ marginTop: 10 }} href="/parametres/stockage" onClick={(e) => lien(e, "/parametres/stockage")}>{fr("Ouvrir Paramètres", "Open Settings")}</a>
+            </div>
+          )}
+          {guide?.disponible && !guide.message && guide.etapes.length > 0 && (
+            <Raisonnement
+              titre={fr("Recherche de modèles", "Model search")}
+              sous={guide.etapes.map((e) => `${e.nom} · ${octets(e.ram)}`).join(" · ")}
+              etapes={[
+                { cle: "besoin", titre: fr("Besoin", "Need"), sous: fr("Critères", "Criteria") },
+                { cle: "recherche", titre: fr("Recherche", "Search"), sous: "Hugging Face" },
+                { cle: "tri", titre: fr("Tri", "Sort"), sous: fr("Sur l'appareil", "On the device") },
+                { cle: "resultat", titre: fr("Résultat", "Result"), sous: fr("Classement", "Ranking") },
+              ]}
+              actif={4}
+              lignes={[
+                { etape: "besoin", niveau: "ok", texte: `${fr(USAGES.find((u) => u.cle === usage)?.nom[0] ?? usage, USAGES.find((u) => u.cle === usage)?.nom[1] ?? usage)}`, valeur: fr(CURSEURS.find(([k]) => k === curseur)![1], CURSEURS.find(([k]) => k === curseur)![2]) },
+                ...guide.etapes.flatMap((e) => [
+                  { etape: "recherche", niveau: "ok" as const, texte: fr(`${e.nom} : dépôts trouvés qui peuvent tenir dans ${octets(e.ram)}`, `${e.nom}: repositories found that can fit in ${octets(e.ram)}`), valeur: `${e.trouves}` },
+                  { etape: "recherche", niveau: e.trouves === 0 ? ("mal" as const) : ("info" as const), texte: e.trouves === 0 ? fr("Rien de nouveau en ligne (hors connexion ou aucun dépôt adapté) : sélection de l'application seulement", "Nothing new online (offline or no fitting repository): the app's selection only") : fr("Fiches lues (architecture, versions)", "Cards read (architecture, versions)"), valeur: `${e.lus}` },
+                  { etape: "tri", niveau: "ok" as const, texte: fr("Sélection de l'application ajoutée", "App selection added"), valeur: `${e.selection ?? 0}` },
+                ]),
+                ...(res ?? []).map((r) => ({ etape: "resultat", niveau: r.recommandes.length ? ("ok" as const) : ("mal" as const), texte: `${r.nom}`, valeur: fr(`${r.recommandes.length} recommandé(s), ${r.autres.length} possible(s)`, `${r.recommandes.length} recommended, ${r.autres.length} possible`) })),
+              ]}
+            />
+          )}
           {res?.map((r) => {
             const a = appareils[r.appareil];
             // une alerte commune à tous les modèles (vitesse inconnue...) : écrite une fois, au-dessus

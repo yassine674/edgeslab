@@ -8,6 +8,7 @@ import { Barre, Copier } from "../components/commun";
 import { Groupe, Rangee } from "../components/Fluent";
 import { changerLangue, useLangue } from "../i18n";
 import { lien, useRoute } from "../outils";
+import { ModelesMedia } from "../components/ModelesMedia";
 import { ComptesContenu } from "./Comptes";
 
 const fr = (f: string, e: string) => (document.documentElement.lang === "en" ? e : f);
@@ -143,6 +144,7 @@ function Stockage() {
         <Rangee icone={<Download size={20} strokeWidth={1.6} />} titre={fr("Stock de modèles et moteurs", "Model and engine stock")}
                 description={<span className="num">{p.dossier_stock}</span>} droite={<Copier texte={p.dossier_stock} />} />
       </Groupe>
+      <ModelesMedia />
     </>
   );
 }

@@ -10,7 +10,6 @@ import { Accueil } from "./pages/Accueil";
 import { Appareils } from "./pages/Appareils";
 import { Parametres } from "./pages/Parametres";
 import { Discussion } from "./pages/Discussion";
-import { Images } from "./pages/Images";
 import { Modeles } from "./pages/Modeles";
 import { Tableau } from "./pages/Tableau";
 import { Tests } from "./pages/Tests";
@@ -32,8 +31,8 @@ function Page() {
       return <Appareils />;
     case "discuter":
       return <Discussion />;
-    case "images":
-      return <Images />;
+    case "images":          // l'ancienne page Images : la création d'images se fait maintenant dans Discuter
+      return <Rediriger vers="/discuter" />;
     case "tests":
       return <Tests />;
     case "resultats":

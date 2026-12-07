@@ -132,30 +132,33 @@ function Fil({ id, q }: { id: string; q: Pose }) {
   );
 }
 
-export function Radar({ points, actif, onActif, onChoisir, balaye, onScan, onScanProfond, titrePc }: {
+export function Radar({ points, actif, onActif, onChoisir, balaye, ultime, onScan, onScanUltime, titrePc }: {
   points: PointRadar[];
   actif: string | null;
   onActif: (cle: string | null) => void;
   onChoisir: (cle: string) => void;
   balaye: boolean;
+  ultime?: boolean;
   onScan: () => void;
-  onScanProfond?: () => void;
+  onScanUltime?: () => void;
   titrePc: string;
 }) {
   const { pos, masques } = useMemo(() => placer(points), [points]);
-  // un clic lance le scan simple ; un double clic le scan profond (le premier clic est annulé)
+  // 2 clics rapides = scan du réseau, 3 clics = scan ultime. Un seul clic ne fait rien.
+  const clics = useRef(0);
   const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
   const clic = () => {
+    clics.current += 1;
     if (minuteur.current) clearTimeout(minuteur.current);
-    minuteur.current = setTimeout(() => { minuteur.current = null; onScan(); }, 260);
-  };
-  const doubleClic = () => {
-    if (minuteur.current) clearTimeout(minuteur.current);
-    minuteur.current = null;
-    (onScanProfond ?? onScan)();
+    minuteur.current = setTimeout(() => {
+      const n = clics.current;
+      clics.current = 0;
+      if (n === 2) onScan();
+      else if (n >= 3) (onScanUltime ?? onScan)();
+    }, 380);
   };
   return (
-    <div className={`rd3${balaye ? " balaye" : ""}`}>
+    <div className={`rd3${balaye ? " balaye" : ""}${ultime ? " ultime" : ""}`}>
       <Degrades />
       <div className="aspect-square group relative mx-auto flex max-w-[22rem] items-center justify-center sm:max-w-sm" role="group" aria-label={titrePc}>
         <div role="presentation" className="bg-linear-to-b border-foreground/5 absolute inset-0 z-10 aspect-square animate-spin items-center justify-center rounded-full border-t from-lime-500/15 to-transparent to-25% opacity-0 duration-[3.5s]" />
@@ -203,10 +206,9 @@ export function Radar({ points, actif, onActif, onChoisir, balaye, onScan, onSca
               type="button"
               className="rd3-centre relative z-30 flex rounded-full border bg-white dark:backdrop-blur-md shadow-black-950/10 dark:bg-background size-16 border-black/20 shadow-xl dark:border-white/25 dark:shadow-white/15"
               onClick={clic}
-              onDoubleClick={doubleClic}
               disabled={balaye}
-              title={balaye ? "Scan en cours…" : "Clic : scan du réseau · double clic : scan profond"}
-              aria-label={balaye ? "Scan en cours" : "Lancer un scan du réseau"}
+              title={balaye ? "Scan en cours…" : "Double clic : scan du réseau · triple clic : scan ultime"}
+              aria-label={balaye ? "Scan en cours" : "Double clic : scan du réseau. Triple clic : scan ultime"}
             >
               <div className="m-auto size-fit">
                 <Glyphe genre="pc" taille={38} />

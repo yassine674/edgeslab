@@ -1,6 +1,7 @@
 import { BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskConical, Layers, MemoryStick, Play, ScrollText, SlidersHorizontal, Square, Timer, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, estLLM, suivreTache, toast, useEtat, type Tache } from "../api";
+import { Raisonnement, type LigneRz } from "../components/Raisonnement";
 import { Barre, MarqueAppareil } from "../components/commun";
 import { Groupe, Rangee } from "../components/Fluent";
 import { Constats, compteConstats } from "../components/Constats";
@@ -174,6 +175,51 @@ function Lanceur() {
   );
 }
 
+// Le raisonnement de l'auto-optimisation, construit à partir des essais réellement mesurés.
+function RaisonnementOptimisation({ x, r, etape, onInterrompre }: { x: Tache; r: any; etape: string; onInterrompre: () => void }) {
+  const fr = langueActuelle() === "fr";
+  const etapes = [
+    { cle: "depart", titre: fr ? "Départ" : "Start", sous: fr ? "Réglages actuels" : "Current settings" },
+    { cle: "essais", titre: fr ? "Essais" : "Trials", sous: fr ? "Mesures" : "Measures" },
+    { cle: "choix", titre: fr ? "Choix" : "Choice", sous: fr ? "Meilleur mesuré" : "Best measured" },
+    { cle: "proposition", titre: "Proposition", sous: fr ? "Réglage" : "Setting" },
+  ];
+  const lignes: LigneRz[] = [];
+  const enCours = x.etat === "en_cours";
+  let actif = 4;
+  const vit = (e: any) => (e.ecriture_tokens_s ? `${nombre(e.ecriture_tokens_s, 1)} tok/s` : "–");
+  if (enCours) {
+    const m = /(\d+)\/(\d+)/.exec(etape);
+    actif = m ? 1 : 0;
+    lignes.push(m
+      ? { etape: "essais", niveau: "info", texte: fr ? `Mesure du réglage ${m[1]} sur ${m[2]} (le moteur redémarre à chaque essai)` : `Measuring setting ${m[1]} of ${m[2]} (the engine restarts each time)`, valeur: etape }
+      : { etape: "depart", niveau: "info", texte: fr ? "Démarrage du moteur avec les réglages actuels" : "Starting the engine with the current settings" });
+  } else if (r.essais?.length) {
+    const [base, ...autres] = r.essais;
+    lignes.push({ etape: "depart", niveau: "ok", texte: fr ? "Réglages actuels mesurés" : "Current settings measured", valeur: vit(base) });
+    for (const e of autres) {
+      lignes.push(e.ecarte
+        ? { etape: "essais", niveau: "mal", texte: `${e.changement} : ${fr ? "écarté" : "skipped"}`, valeur: e.ecarte }
+        : { etape: "essais", niveau: "ok", texte: e.changement, valeur: `${vit(e)}${e.duree_s ? ` · ${nombre(e.duree_s, 1)} s` : ""}` });
+    }
+    if (r.meilleur) lignes.push({ etape: "choix", niveau: "ok", texte: fr ? "Réglage le plus rapide sur une réponse type" : "Fastest setting on a typical answer", valeur: r.meilleur.changement ?? undefined });
+    lignes.push(r.ameliore
+      ? { etape: "proposition", niveau: "ok", texte: fr ? "Gain mesuré par rapport aux réglages actuels" : "Measured gain over current settings", valeur: `${nombre(r.gain_pct, 0)} %` }
+      : { etape: "proposition", niveau: "info", texte: fr ? "Les réglages actuels sont déjà les meilleurs mesurés : rien à changer" : "Current settings are already the best measured: nothing to change" });
+  }
+  return (
+    <Raisonnement
+      titre={fr ? "Auto-optimisation" : "Auto-optimisation"}
+      sous={nomModele(x.modele)}
+      etapes={etapes}
+      lignes={lignes}
+      actif={x.etat === "erreur" || x.etat === "annule" ? 0 : actif}
+      pied={!enCours && r.ameliore ? (fr ? `Réglages prêts : +${nombre(r.gain_pct, 0)} % sur une réponse type. Rien n'est appliqué tout seul.` : `Settings ready: +${nombre(r.gain_pct, 0)} % on a typical answer. Nothing is applied automatically.`) : undefined}
+      actions={enCours ? <button className="btn petit" onClick={onInterrompre}>{fr ? "Interrompre" : "Stop"}</button> : undefined}
+    />
+  );
+}
+
 function DetailTest({ id }: { id: string }) {
   useLangue();
   const taches = useEtat((e) => e.taches);
@@ -236,7 +282,8 @@ function DetailTest({ id }: { id: string }) {
               <EtatTache x={x} />
             </span>
           </div>
-          {x.etat === "en_cours" && etape && <p className="faible petit" style={{ marginTop: 12 }}>{etape}</p>}
+          {type === "optimisation" && x.etat !== "erreur" && <RaisonnementOptimisation x={x} r={r} etape={etape} onInterrompre={() => api(`/api/taches/${id}/annuler`, { corps: {} })} />}
+          {x.etat === "en_cours" && etape && type !== "optimisation" && <p className="faible petit" style={{ marginTop: 12 }}>{etape}</p>}
           {x.etat === "erreur" && <div className="erreur-bloc" style={{ marginTop: 16 }}>{x.message}</div>}
 
           {r.diagnostic && <DiagnosticTest liste={r.diagnostic} />}
