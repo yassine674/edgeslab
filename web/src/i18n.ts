@@ -254,6 +254,7 @@ const TESTS_FR: Record<string, [string, string]> = {
   demarrage: ["Démarrage", "Combien de temps pour charger le modèle, à froid et à chaud ?"],
   energie: ["Énergie", "Combien de tokens par joule ?"],
   quantification: ["Quantification", "Q4 contre Q8 : vitesse, mémoire et qualité."],
+  optimisation: ["Auto-optimisation", "Quels réglages (threads, micro-lot, cache KV) font répondre le plus vite ?"],
 };
 const TESTS_EN: Record<string, [string, string]> = {
   rapide: ["Quick", "Prompt and writing speed, first token, memory."],
@@ -265,6 +266,7 @@ const TESTS_EN: Record<string, [string, string]> = {
   demarrage: ["Startup", "How long to load the model, cold and warm?"],
   energie: ["Energy", "How many tokens per joule?"],
   quantification: ["Quantization", "Q4 vs Q8: speed, memory and quality."],
+  optimisation: ["Auto-tuning", "Which settings (threads, micro-batch, KV cache) answer fastest?"],
 };
 
 const RAISONS: Record<string, { fr: (p: any) => string; en: (p: any) => string }> = {

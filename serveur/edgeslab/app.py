@@ -18,8 +18,12 @@ from . import __version__
 from . import appairage as AP
 from .accueil import PORT_ACCUEIL, Accueil, application as accueil_application
 from . import assistant as AS
+from . import anomalies as AN
 from . import comptes as CO
+from . import diagnostic as D
+from . import explication as EX
 from . import repartiteur as RT
+from . import roofline as RL
 from . import routes as R_ROUTES
 from .tailscale import ClientTailscale, ErreurTailscale
 from . import repartition as RP
@@ -71,6 +75,8 @@ async def cycle(app):
     _appliquer_jeton_hf(etat.stockage.jeton_compte("huggingface") or os.environ.get("HF_TOKEN"))
     etat.taches = Taches(etat.stockage, etat.evenements)
     etat.execution = Execution(etat.stockage, etat.concentrateur, etat.stock, etat.taches)
+    for a in etat.stockage.appareils():
+        etat.concentrateur.derives[a["id"]] = AN.deriver(etat.stockage.vitesses(a["id"], 100))
     etat.essais = Essais(etat.stockage, etat.concentrateur, etat.execution)
     etat.media = Media(etat.stockage, etat.concentrateur, etat.stock, etat.execution, etat.taches, DONNEES / "images",
                        MEDIA_OUTILS)
@@ -339,6 +345,51 @@ async def api_routes_debit(id_: str, corps: dict):
     """Mesure le débit d'une route (quelques Mo envoyés par l'appareil)."""
     mbps = await etat.concentrateur.mesurer_debit(id_, str(corps.get("route", "")))
     return {"debit_mbps": mbps, **etat.concentrateur.etat_routes(id_)}
+
+
+# --- intelligence : roofline, causes, anomalies, explication -------------------------------------------------------
+
+@app.get("/api/appareils/{id_}/roofline")
+async def api_roofline(id_: str, modele: str):
+    """Ce que le matériel permet pour ce modèle (plafond mémoire en écriture, calcul en lecture) et la part atteinte,
+    d'après les dernières mesures de l'appareil."""
+    e = etat.concentrateur.etat(id_)
+    m = etat.stockage.modele(modele)
+    if not e or not m:
+        raise HTTPException(404, "appareil ou modèle inconnu")
+    historique = etat.stockage.vitesses(id_, 100)
+    sur_ce_modele = [v for v in historique if v["modele"] == modele and v["ecriture"]]
+    derniere = sur_ce_modele[0] if sur_ce_modele else {}
+    arch = m.get("architecture") or {}
+    gf = [RL.gflops_atteints(arch.get("nb_param"), v["prefill"]) for v in sur_ce_modele if not v["degrade"]]
+    gmax = max([g for g in gf if g], default=None)
+    appareil = {"bande_passante_go_s": (e.get("fiche") or {}).get("bande_passante_go_s"), "rendement": e.get("rendement"),
+                "compat": (e.get("moteur_choisi") or {}).get("compat"), "gflops_max": gmax}
+    r = RL.analyser(m, appareil, {"ecriture_tokens_s": derniere.get("ecriture"), "prefill_tokens_s": derniere.get("prefill")},
+                    contexte=(derniere.get("n_prompt") or 0) + (derniere.get("n_gen") or 0))
+    return {"roofline": r, "rendement": e.get("rendement"), "mesures": len(historique)}
+
+
+@app.post("/api/appareils/{id_}/expliquer")
+async def api_expliquer(id_: str, corps: dict):
+    """Explication en mots du diagnostic par le modèle déjà chargé sur l'edge. {constats?, causes?} : ceux d'une réponse ;
+    sans eux, la santé en direct de l'appareil. N'envoie que le diagnostic au modèle, ne charge ni ne change rien."""
+    e = etat.concentrateur.etat(id_)
+    if not e:
+        raise HTTPException(404, "appareil inconnu")
+    moteur = e.get("moteur") or {}
+    if moteur.get("etat") != "pret" or not moteur.get("modele"):
+        raise HTTPException(409, "chargez d'abord un modèle sur cet appareil : c'est lui qui rédige l'explication")
+    if e.get("activite"):
+        raise HTTPException(409, "l'appareil est occupé : réessayez quand il aura fini")
+    constats = corps.get("constats") if corps.get("constats") is not None else e.get("sante") or []
+    causes = corps.get("causes") or D.causes(constats)
+    msgs = EX.messages(e["nom"], moteur["modele"].split(":")[0].split("/")[-1], constats, causes)
+    try:
+        r = await etat.execution.generer(id_, {"messages": msgs, "temperature": 0.2, "max_tokens": 300, "cache_prompt": False})
+    except ErreurAppareil as err:
+        raise HTTPException(502, str(err))
+    return {"texte": r["texte"].strip(), "modele": moteur["modele"]}
 
 
 # --- groupes d'edges (mode « repartir ») ----------------------------------------------------------------------------

@@ -118,6 +118,7 @@ class Concentrateur:
         self.surveillances = {}        # id -> tâche qui garde la liaison ouverte
         self.problemes = {}            # id -> {code, message, t} : pourquoi il n'est pas connecté
         self.activites = {}            # id appareil -> {type, libelle, tache, depuis}
+        self.derives = {}              # id appareil -> constats de dérive (anomalies.py), recalculés à chaque réponse
         self._tunnels = {}             # connexion -> connexion de la passerelle qui la porte
         self.pont = None               # accueil.Accueil : appareils qui appellent le PC (voir accueil.py)
         self._reveil = {}              # id -> événement qui réveille la reconnexion d'un appareil
@@ -160,7 +161,7 @@ class Concentrateur:
             "activite": self.activites.get(id_),
             "aide": (lien.rpc if lien and lien.rpc.get("actif") else None),
             # ce qui freine l'appareil en ce moment (30 dernières secondes de mesures, moteur)
-            "sante": D.sante(list(lien.mesures)[-30:], lien.moteur, acceleration) if lien else [],
+            "sante": D.trier(D.sante(list(lien.mesures)[-30:], lien.moteur, acceleration) + self.derives.get(id_, [])) if lien else [],
         }
 
     def etats(self):

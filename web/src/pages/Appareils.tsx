@@ -58,6 +58,7 @@ import {
   useRoute,
 } from "../outils";
 import { GroupesEdges } from "../components/Groupes";
+import { RooflineAppareil } from "../components/Roofline";
 import { EtatTache, libelleTache, lienTache } from "./Accueil";
 import {
   Ajouter,
@@ -234,7 +235,7 @@ function Sante({ a }: { a: Appareil }) {
       ouvert={!!compte}
     >
       {compte ? (
-        <Constats liste={liste} />
+        <Constats liste={liste} appareil={a.id} />
       ) : (
         <p className="faible petit" style={{ margin: 0 }}>
           {fr(
@@ -509,6 +510,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
 
       <Groupe titre={fr("En direct", "Live")}>
         {a.en_ligne && <Sante a={a} />}
+        {a.en_ligne && a.moteur?.etat === "pret" && a.moteur.modele && <RooflineAppareil appareil={a.id} modele={a.moteur.modele} />}
         {a.aide && (
           <Rangee
             icone={<Network size={20} strokeWidth={1.6} />}

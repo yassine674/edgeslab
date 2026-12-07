@@ -107,6 +107,30 @@ Apparence et langue, Réseau (politique de route par défaut ; chaque edge peut 
 (emplacements des données sur le PC, à changer avec `EDGESLAB_DONNEES`), À propos. Pas de compte utilisateur :
 EdgesLab est une application locale et les clés ne servent qu'à débloquer des options.
 
+## Intelligence : roofline, causes, dérives, auto-optimisation, explication
+
+- **Roofline** (`serveur/edgeslab/roofline.py`) : en écriture, chaque token relit les poids (et le cache KV), donc la
+  vitesse est bornée par la bande passante mémoire ; en lecture du prompt, c'est le calcul qui limite. La page de
+  l'appareil (« Ce que le matériel permet ») montre le plafond, la mesure et la vitesse attendue. Le rendement de
+  l'appareil est recalé à chaque réponse sur la médiane des dernières mesures saines (au moins 3 ; les réponses
+  pendant un swap, un bridage ou sur un modèle réparti sont gardées mais ne comptent pas). Le plafond de calcul des
+  cartes n'est pas connu : la lecture est comparée au meilleur débit déjà atteint par l'appareil.
+- **Causes** (`diagnostic.causes`) : quand plusieurs constats se cumulent, la cause racine est mise en tête (mémoire
+  pleine avant bridage, avant processeur occupé, avant « lent »), avec le gain attendu si on la corrige (vitesse
+  attendue contre mesurée). Un modèle réparti dont le réseau prend plus de la moitié du temps par token a son
+  propre constat.
+- **Dérives** (`anomalies.py`) : si la médiane des 5 dernières réponses saines tombe sous 80 % de celle d'avant (même
+  modèle, au moins 8 mesures d'avant), la santé de l'appareil le signale, avec la hausse de température s'il y en a une.
+- **Auto-optimisation** (test « Auto-optimisation », `autoptimiseur.py`) : descente par coordonnées sur threads,
+  micro-lot, type du cache KV et attention flash, 8 démarrages du moteur au plus, jamais au-delà de 85 % de la
+  mémoire estimée, candidats qui font déborder la mémoire écartés. Critère : durée d'une réponse type (lire 300
+  tokens, en écrire 64). Il recommande, il n'applique rien.
+- **Explication** (`explication.py`, bouton « Expliquer avec le modèle de l'edge ») : le modèle déjà chargé sur
+  l'edge reçoit uniquement le diagnostic et rédige 4 phrases au plus ; il n'ajoute ni cause, ni chiffre, ni action.
+  Il ne charge rien : sans modèle chargé ou appareil occupé, la demande est refusée.
+- **Énergie** : la puissance de la carte est lue quand elle existe (Jetson) et donne les joules par token ; la
+  mesure par processus avec PowerJoular reste à évaluer (dépend de RAPL côté x86, absent sur Raspberry Pi).
+
 ## Diagnostic : ce qui freine un appareil
 
 Après chaque réponse, chaque test, et en direct sur la page de l'appareil (« Santé de

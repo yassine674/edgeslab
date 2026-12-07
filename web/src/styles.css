@@ -3642,3 +3642,14 @@ textarea.champ {
   .pm-item { white-space: nowrap; }
   .sidebar .side-param > span { display: none; }
 }
+
+.constat-racine { margin: 0 0 10px; font-size: 13px; color: var(--ink-2); }
+.constat-racine b { color: var(--ink); font-weight: 600; }
+.constat-explication { margin-top: 10px; display: grid; gap: 6px; justify-items: start; }
+.constat-explication p { margin: 0; font-size: 13.5px; line-height: 1.5; max-width: 62ch; }
+.roof { display: grid; gap: 10px; }
+.roof-ligne { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; font-size: 13.5px; }
+.roof-barre { position: relative; height: 8px; border-radius: 4px; background: var(--m-libre); }
+.roof-barre i { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--accent); }
+.roof-barre i.plein { background: var(--ok); }
+.roof-barre b { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); opacity: 0.6; }

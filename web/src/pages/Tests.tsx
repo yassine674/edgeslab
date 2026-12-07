@@ -1,4 +1,4 @@
-import { BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskConical, Layers, MemoryStick, Play, ScrollText, Square, Timer, Zap } from "lucide-react";
+import { BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskConical, Layers, MemoryStick, Play, ScrollText, SlidersHorizontal, Square, Timer, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, estLLM, suivreTache, toast, useEtat, type Tache } from "../api";
 import { Barre, MarqueAppareil } from "../components/commun";
@@ -10,7 +10,7 @@ import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, oct
 import { EtatTache } from "./Accueil";
 
 const BASE = ["rapide", "general"];
-const CIBLES = ["contexte_long", "limite_memoire", "chauffe", "gpu", "demarrage", "energie", "quantification"];
+const CIBLES = ["contexte_long", "limite_memoire", "chauffe", "gpu", "demarrage", "energie", "quantification", "optimisation"];
 
 export function Tests() {
   const { parties } = useRoute();
@@ -54,6 +54,7 @@ function Lanceur() {
     demarrage: <Timer {...ic} />,
     energie: <BatteryCharging {...ic} />,
     quantification: <Layers {...ic} />,
+    optimisation: <SlidersHorizontal {...ic} />,
   };
   const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
 
@@ -484,6 +485,54 @@ function ResultatSpecifique({ type, r, pts, couleur }: { type: string; r: any; p
         </div>
       </div>
     );
+  if (type === "optimisation" && r.essais) {
+    const noms: Record<string, string> = { threads: "threads", micro_lot: fr ? "micro-lot" : "micro-batch", type_kv: fr ? "cache KV" : "KV cache", flash: "flash" };
+    const reg = r.recommandation ?? {};
+    return (
+      <div className="section">
+        <div className="section-tete">
+          <h2>{fr ? "Réglages essayés" : "Settings tried"}</h2>
+          <span className="aide">
+            {r.ameliore
+              ? `${fr ? "gain" : "gain"} ${nombre(r.gain_pct, 0)} % ${fr ? "sur une réponse type (lire 300 tokens, en écrire 64)" : "on a typical answer (read 300 tokens, write 64)"}`
+              : fr ? "les réglages actuels sont déjà les meilleurs mesurés" : "the current settings are already the best measured"}
+          </span>
+        </div>
+        {r.ameliore && (
+          <div className="info-bloc" style={{ marginBottom: 12 }}>
+            {fr ? "Réglages recommandés" : "Recommended settings"} : <span className="num">threads {reg.threads} · {noms.micro_lot} {reg.micro_lot} · {noms.type_kv} {reg.type_k} · flash {reg.flash ? "on" : "off"}</span>
+            {fr ? ". À reporter dans Modèles > Optimiser ; rien n'est appliqué tout seul." : ". Set them in Models > Optimize; nothing is applied automatically."}
+          </div>
+        )}
+        <div className="cadre">
+          <table className="donnees">
+            <thead>
+              <tr>
+                <th>{fr ? "Essai" : "Trial"}</th>
+                <th className="d">{t("Écriture")}</th>
+                <th className="d">{t("Lecture")}</th>
+                <th className="d">{fr ? "Réponse type" : "Typical answer"}</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {r.essais.map((e: any, i: number) => (
+                <tr key={i}>
+                  <td>{e.changement}</td>
+                  <td className="num d">{e.ecriture_tokens_s ? `${nombre(e.ecriture_tokens_s, 1)} tok/s` : "–"}</td>
+                  <td className="num d">{e.prefill_tokens_s ? `${nombre(e.prefill_tokens_s, 0)} tok/s` : "–"}</td>
+                  <td className="num d">{e.duree_s ? `${nombre(e.duree_s, 1)} s` : "–"}</td>
+                  <td className="d">
+                    {e.ecarte ? <span className="etiquette juste" title={e.ecarte}>{fr ? "écarté" : "skipped"}</span> : JSON.stringify(e.reglages) === JSON.stringify(r.meilleur?.reglages) ? <span className="etiquette ok">{fr ? "meilleur" : "best"}</span> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    );
+  }
   if (type === "demarrage" && r.essais)
     return (
       <div className="section">

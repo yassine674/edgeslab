@@ -11,7 +11,9 @@ from pathlib import Path
 from . import diagnostic as D
 from . import estimation as E
 from . import optimisation as O
+from . import anomalies as AN
 from . import repartiteur as RT
+from . import roofline as RL
 from . import repartition as RP
 from .appareils import ErreurAppareil
 from .stock import dossier_modele
@@ -239,9 +241,16 @@ class Execution:
         if problemes:
             raise ErreurAppareil("répartition impossible : " + " ; ".join(problemes), "repartition")
         profils = [RP.profil(e) for e in etats]
+        # le principal mesure lui-même le trajet vers chaque aide : adresse à utiliser, et temps aller-retour du plan
+        joints = {}
+        for e in etats[1:]:
+            j = await self.c.joindre_depuis(appareil_id, e["id"])
+            if not j:
+                raise ErreurAppareil(f"{etats[0]['nom']} ne joint {e['nom']} sur aucune adresse du réseau local", "repartition")
+            joints[e["id"]] = j
         try:
             p = RP.plan(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], profils, r["micro_lot"],
-                        r["flash"], etats[0].get("compat"), manuel=r.get("couches"))
+                        r["flash"], etats[0].get("compat"), manuel=r.get("couches"), rtt_ms=[joints[e["id"]]["ms"] for e in etats[1:]])
         except RP.ErreurRepartition as e:
             raise ErreurAppareil(str(e), "repartition")
         if not p["possible"]:
@@ -264,10 +273,7 @@ class Execution:
             for e, ligne in zip(etats[1:], p["appareils"][1:]):
                 if not ligne["couches"]:
                     continue
-                j = await self.c.joindre_depuis(appareil_id, e["id"])
-                if not j:
-                    raise ErreurAppareil(f"{etats[0]['nom']} ne joint {e['nom']} sur aucune adresse du réseau local", "repartition")
-                ip = j["ip"]
+                ip = joints[e["id"]]["ip"]
                 rep = await self.c.appeler(e["id"], "rpc.demarrer", {
                     "variante": (e.get("moteur_choisi") or {}).get("variante"), "hote": ip,
                     "threads": (e["materiel"] or {}).get("coeurs_physiques") or (e["materiel"] or {}).get("coeurs")}, delai=60)
@@ -316,10 +322,15 @@ class Execution:
                                     etat.get("rendement") or O.RENDEMENT_DEFAUT.get(accel, 0.45),
                                     modele["format"], (etat.get("moteur_choisi") or {}).get("compat")) if modele else None
         reparti = appareil_id in self.repartitions
-        if reparti:   # réparti : le réseau ralentit, l'estimation ne vaut plus
-            vitesse = None
+        reseau = {}
+        if reparti:
+            # réparti : la vitesse attendue est celle du plan (calcul de chaque appareil + trajets réseau mesurés)
+            v = (self.repartitions[appareil_id].get("plan") or {}).get("vitesse") or {}
+            vitesse = v.get("tokens_s")
+            if v.get("reseau_domine"):
+                reseau = {"reseau_domine": True, "part_reseau": v["part_reseau"], "reseau_ms": v["reseau_ms"], "calcul_ms": v["calcul_ms"]}
         return {"acceleration": accel, "couches_gpu": moteur.get("couches_gpu"), "vitesse_estimee": vitesse,
-                "reparti": reparti}
+                "reparti": reparti, **reseau}
 
     async def generer(self, appareil_id, corps, sur_morceau=None, discussion=None):
         """Envoie une requête de chat à llama-server sur l'appareil ; renvoie texte + mesures
@@ -369,11 +380,44 @@ class Execution:
         }
         if lien:
             mesures.update(resume_mesures(lien.mesures, t0, t1))
-            mesures["diagnostic"] = D.diagnostiquer(D.fenetre(lien.mesures, t0, t1), mesures,
-                                                    self.contexte_diagnostic(appareil_id))
+            contexte = self.contexte_diagnostic(appareil_id)
+            mesures["diagnostic"] = D.diagnostiquer(D.fenetre(lien.mesures, t0, t1), mesures, contexte)
+            mesures["causes"] = D.causes(mesures["diagnostic"], mesures.get("ecriture_tokens_s"), contexte.get("vitesse_estimee"))
         if mesures.get("puissance_moyenne_w") and mesures.get("ecriture_tokens_s"):
             mesures["joules_par_token"] = mesures["puissance_moyenne_w"] / mesures["ecriture_tokens_s"]
+        self._noter_vitesse(appareil_id, mesures)
         return {"texte": "".join(texte), "raisonnement": "".join(raisonnement), "mesures": mesures}
+
+    def _noter_vitesse(self, appareil_id, mesures):
+        """Garde la vitesse de cette réponse (historique, dérives) et recale le rendement de l'appareil dessus."""
+        lien = self.c.liens.get(appareil_id)
+        modele_id = ((lien.moteur if lien else None) or {}).get("modele")
+        if not modele_id or not mesures.get("ecriture_tokens_s"):
+            return
+        degrade = bool(mesures.get("bridage") or D.memoire_degradee(mesures.get("diagnostic")))
+        self.stockage.ajouter_vitesse(appareil=appareil_id, modele=modele_id, ecriture=mesures["ecriture_tokens_s"],
+                                      prefill=mesures.get("prefill_tokens_s"), n_gen=mesures.get("tokens_generes"),
+                                      n_prompt=mesures.get("tokens_prompt"), temp_c=mesures.get("temp_max_c"),
+                                      degrade=int(degrade), reparti=int(appareil_id in self.repartitions))
+        self.recaler_rendement(appareil_id)
+        self.c.derives[appareil_id] = AN.deriver(self.stockage.vitesses(appareil_id, 100))
+
+    def recaler_rendement(self, appareil_id):
+        """Rendement = médiane (mesuré / plafond mémoire) des dernières mesures saines de l'appareil (roofline.py)."""
+        etat = self.c.etat(appareil_id) or {}
+        bp = (etat.get("fiche") or {}).get("bande_passante_go_s")
+        if not bp:
+            return None
+        compat = (etat.get("moteur_choisi") or {}).get("compat")
+        points = []
+        for v in self.stockage.vitesses(appareil_id, 40):
+            m = self.stockage.modele(v["modele"])
+            if m:
+                points.append({**v, "poids_octets": m["taille_octets"], "format": m["format"], "compat": compat})
+        r = RL.rendement_mesure(points, bp)
+        if r and r != etat.get("rendement"):
+            self.stockage.enregistrer_appareil(appareil_id, rendement=r)
+        return r
 
     def _flux(self, appareil_id, corps, discussion=None):
         params = {"corps": {**corps, "stream": True}}

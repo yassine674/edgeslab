@@ -182,6 +182,13 @@ def diagnostiquer(fen, mesures=None, contexte=None):
                                  f"Processeur utilisé à {_n(total)} %, dont {_n(du_moteur)} % par le moteur.",
                                  "Fermez les programmes lourds de l'appareil pendant les tests.",
                                  cpu_pct=round(total), moteur_pct=round(du_moteur)))
+    if contexte.get("reseau_domine"):
+        c.append(constat("reseau", "attention", "Le réseau limite le modèle réparti",
+                         f"Le trajet entre les appareils prend {_n(100 * contexte['part_reseau'])} % du temps de chaque token "
+                         f"({_n(contexte['reseau_ms'], 1)} ms sur ≈ {_n(contexte['calcul_ms'] + contexte['reseau_ms'], 1)} ms).",
+                         "Branchez les appareils en filaire (RJ45), mettez-les sur le même réseau local, ou réduisez le nombre "
+                         "d'appareils : chaque aide ajoute un aller-retour par token.",
+                         reseau_ms=contexte["reseau_ms"], part_reseau=contexte["part_reseau"]))
     vitesse, attendue = mesures.get("ecriture_tokens_s"), contexte.get("vitesse_estimee")
     if not c and vitesse and attendue and (mesures.get("tokens_generes") or 0) >= 16 and vitesse < SEUIL_LENT * attendue:
         c.append(constat("lent", "attention", "Plus lent que prévu",
@@ -210,3 +217,33 @@ def fusionner(listes):
             if x["code"] not in garde or ORDRE[x["niveau"]] < ORDRE[garde[x["code"]]["niveau"]]:
                 garde[x["code"]] = x
     return trier(garde.values())
+
+
+def memoire_degradee(constats):
+    """Le diagnostic a vu la mémoire déborder pendant la mesure (swap, modèle relu, moteur tué)."""
+    return any(c.get("code") in ("swap", "relecture_modele", "moteur_tue", "pression_memoire") for c in constats or [])
+
+
+# --- cause racine -----------------------------------------------------------------------------------------------
+# Plusieurs constats peuvent venir d'une seule cause (mémoire pleine -> processeur occupé à libérer des pages ->
+# lent). Du plus « en amont » au plus en aval : le premier présent est la cause racine, les autres sont ses suites.
+CAUSES_ORDRE = ["moteur_tue", "swap", "relecture_modele", "pression_memoire", "alimentation", "temperature", "bridage",
+                "coeurs_eteints", "gouverneur", "gpu_partiel", "reseau", "processeur_occupe", "lent"]
+# causes dont la correction ramène la vitesse vers l'attendu ; gpu_partiel et reseau ne se chiffrent pas d'ici
+CAUSES_CHIFFRABLES = {"swap", "relecture_modele", "pression_memoire", "alimentation", "temperature", "bridage",
+                      "coeurs_eteints", "gouverneur", "processeur_occupe"}
+
+
+def causes(constats, vitesse=None, attendue=None):
+    """Cause racine des constats, ses conséquences, et le gain attendu si on la corrige.
+    -> {racine: {code, titre, detail, conseil, commande}, consequences: [codes], gain: {vers, facteur} | None} ou None."""
+    if not constats:
+        return None
+    par_code = {c["code"]: c for c in constats}
+    ordre = sorted(par_code, key=lambda k: CAUSES_ORDRE.index(k) if k in CAUSES_ORDRE else len(CAUSES_ORDRE))
+    racine = par_code[ordre[0]]
+    gain = None
+    if racine["code"] in CAUSES_CHIFFRABLES and vitesse and attendue and vitesse < 0.9 * attendue:
+        gain = {"de": round(vitesse, 2), "vers": round(attendue, 2), "facteur": round(attendue / vitesse, 1)}
+    return {"racine": {k: racine.get(k) for k in ("code", "titre", "detail", "conseil", "commande")},
+            "consequences": [k for k in ordre[1:]], "gain": gain}

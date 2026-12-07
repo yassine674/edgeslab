@@ -283,7 +283,7 @@ function DiscussionOuverte({ id }: { id: string }) {
                 </div>
               )}
               {d.messages.map((m: any) => (
-                <Message key={m.id} m={m} />
+                <Message key={m.id} m={m} appareil={d.appareil} />
               ))}
               {flux && (
                 <div style={{ display: "grid", gap: 8 }}>
@@ -382,7 +382,7 @@ function SelecteurEdge({ d, apres, actif }: { d: any; apres: () => void; actif: 
   );
 }
 
-function Message({ m }: { m: any }) {
+function Message({ m, appareil }: { m: any; appareil?: string }) {
   if (m.role === "user")
     return (
       <div style={{ justifySelf: "end", maxWidth: "85%", background: "var(--raised)", borderRadius: 14, padding: "9px 14px", whiteSpace: "pre-wrap" }}>{m.contenu}</div>
@@ -410,7 +410,7 @@ function Message({ m }: { m: any }) {
           {x.joules_par_token && <span>{nombre(x.joules_par_token, 2)} J/token</span>}
         </div>
       )}
-      <ConstatsReponse liste={x.diagnostic} />
+      <ConstatsReponse liste={x.diagnostic} causes={x.causes} appareil={x.appareil?.id ?? appareil} />
     </div>
   );
 }

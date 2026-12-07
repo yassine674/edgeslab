@@ -10,6 +10,7 @@ import statistics
 import time
 from pathlib import Path
 
+from . import autoptimiseur as AO
 from . import diagnostic as D
 from . import estimation as E
 from .appareils import ErreurAppareil
@@ -27,6 +28,7 @@ TESTS = {
     "demarrage": {"groupe": "cible", "duree": "≈ 2 min"},
     "energie": {"groupe": "cible", "duree": "≈ 2 min"},
     "quantification": {"groupe": "cible", "duree": "≈ 2 min par version"},
+    "optimisation": {"groupe": "cible", "duree": "≈ 5 à 10 min"},
 }
 
 
@@ -283,6 +285,40 @@ class Essais:
                               "perplexite": v.get("perplexite"), "memoire_octets": dem.get("memoire_octets"),
                               **self._resumer(pts, None)})
         return {"resultats": resultats}
+
+    async def _t_optimisation(self, ctx, a, m, r, o):
+        """Cherche les réglages les plus rapides (autoptimiseur.py) : chaque candidat redémarre le moteur et est mesuré
+        deux fois, après une chauffe. Le résultat recommande des réglages ; rien n'est appliqué tout seul."""
+        modele = self.stockage.modele(m)
+        etat = self.c.etat(a)
+        b = E.budget(etat["materiel"].get("ram_totale") or 0, E.ram_hors_moteur(etat))
+        base = self.x.reglages_complets(a, modele, r)
+        coeurs = (etat["materiel"] or {}).get("coeurs_physiques") or (etat["materiel"] or {}).get("coeurs")
+        compat = (etat.get("moteur_choisi") or {}).get("compat")
+        tient = AO.tient_en_memoire(modele["architecture"], modele["taille_octets"], b["utilisable"], etat["acceleration"], compat,
+                                    etat.get("surcout_moteur"), (modele.get("projecteur") or {}).get("taille_octets", 0))
+        n = {"i": 0}
+        maxi = min(AO.MAX_ESSAIS, max(2, int(o.get("max_essais", AO.MAX_ESSAIS))))
+
+        async def mesurer(reg):
+            n["i"] += 1
+            await ctx.progression(min(0.95, n["i"] / maxi), {"etape": f"essai {n['i']}/{maxi}"})
+            dem = await self.x.demarrer(ctx, a, m, reg)
+            await self._mesure(ctx, a, 64, 16, 0, "chauffe")
+            pts = [await self._mesure(ctx, a, AO.PROMPT_TYPE, AO.ECRITURE_TYPE, k + 1, "mesure") for k in range(2)]
+            res = self._resumer(pts, None)
+            res["memoire_octets"] = dem.get("memoire_octets")
+            return res
+
+        res = await AO.explorer(base, AO.dimensions(base, coeurs, etat["acceleration"], compat), mesurer, tient, maxi)
+        try:
+            await self.x.arreter(a)
+        except ErreurAppareil:
+            pass
+        if res["meilleur"] is None:
+            raise ErreurAppareil("aucun réglage n'a pu être mesuré (voir les essais écartés)", "optimisation")
+        res["recommandation"] = {k: res["meilleur"]["reglages"][k] for k in ("threads", "micro_lot", "type_k", "type_v", "flash", "couches_gpu", "contexte")}
+        return res
 
     def _resumer(self, points, demarrage):
         cles = ("prefill_tokens_s", "ecriture_tokens_s", "ttft_s", "ram_max_octets", "temp_max_c",

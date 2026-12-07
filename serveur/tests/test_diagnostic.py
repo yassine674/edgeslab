@@ -152,3 +152,23 @@ def test_score_plafonne_seulement_si_la_memoire_deborde():
 def test_reparti_pas_de_processeur_occupe():
     fen = serie(cpu_pct=90.0, moteur_cpu_s=lambda i: 1.0 * i)
     assert D.diagnostiquer(fen, {}, {"reparti": True}) == []
+
+
+def test_cause_racine_et_gain_attendu():
+    swap = D.constat("swap", "probleme", "Swap", "d", "c")
+    cpu = D.constat("processeur_occupe", "attention", "CPU", "d", "c")
+    lent = D.constat("lent", "attention", "Lent", "d", "c")
+    r = D.causes([lent, cpu, swap], vitesse=2.0, attendue=8.0)
+    assert r["racine"]["code"] == "swap" and r["consequences"] == ["processeur_occupe", "lent"]
+    assert r["gain"] == {"de": 2.0, "vers": 8.0, "facteur": 4.0}
+    # proche de l'attendu : pas de gain à promettre ; cause non chiffrable : pas de gain non plus
+    assert D.causes([swap], vitesse=7.5, attendue=8.0)["gain"] is None
+    assert D.causes([D.constat("gpu_partiel", "attention", "GPU", "d", "c")], 2.0, 8.0)["gain"] is None
+    assert D.causes([], 2.0, 8.0) is None
+
+
+def test_reseau_qui_domine_est_une_cause():
+    ctx = {"reparti": True, "reseau_domine": True, "part_reseau": 0.7, "reseau_ms": 280.0, "calcul_ms": 120.0, "vitesse_estimee": 2.5}
+    c = D.diagnostiquer([], {"ecriture_tokens_s": 2.4, "tokens_generes": 40}, ctx)
+    assert [x["code"] for x in c] == ["reseau"] and "70" in c[0]["detail"]
+    assert D.causes(c, 2.4, 2.5)["racine"]["code"] == "reseau"

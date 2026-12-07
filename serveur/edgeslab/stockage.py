@@ -100,6 +100,20 @@ CREATE TABLE IF NOT EXISTS observations (
     detail TEXT,
     cree REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS vitesses (                -- vitesses mesurées à chaque réponse : calibrage (roofline) et dérives (anomalies)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    appareil TEXT NOT NULL,
+    modele TEXT NOT NULL,
+    ecriture REAL,
+    prefill REAL,
+    n_gen INTEGER,
+    n_prompt INTEGER,
+    temp_c REAL,
+    degrade INTEGER NOT NULL DEFAULT 0,   -- mémoire pleine, bridage ou moteur tué pendant la mesure : ne sert pas au calibrage
+    reparti INTEGER NOT NULL DEFAULT 0,
+    cree REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS vitesses_appareil ON vitesses(appareil, cree);
 CREATE INDEX IF NOT EXISTS messages_discussion ON messages(discussion);
 CREATE INDEX IF NOT EXISTS taches_appareil ON taches(appareil, cree);
 """
@@ -335,6 +349,15 @@ class Stockage:
         if appareil:
             return self._tous("SELECT * FROM observations WHERE appareil=? ORDER BY cree DESC LIMIT ?", (appareil, limite))
         return self._tous("SELECT * FROM observations ORDER BY cree DESC LIMIT ?", (limite,))
+
+    def ajouter_vitesse(self, **champs):
+        self._inserer("vitesses", {"cree": time.time(), **champs})
+
+    def vitesses(self, appareil, limite=200, modele=None):
+        """Dernières vitesses mesurées de l'appareil, la plus récente en premier."""
+        if modele:
+            return self._tous("SELECT * FROM vitesses WHERE appareil=? AND modele=? ORDER BY cree DESC LIMIT ?", (appareil, modele, limite))
+        return self._tous("SELECT * FROM vitesses WHERE appareil=? ORDER BY cree DESC LIMIT ?", (appareil, limite))
 
     def surcout_moteur(self, appareil, acceleration=None):
         """Surcoût du moteur MESURÉ sur cet appareil : mémoire mesurée moins les tampons rapportés

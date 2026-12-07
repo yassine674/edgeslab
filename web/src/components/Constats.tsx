@@ -1,5 +1,8 @@
 // Diagnostic : ce qui freine l'appareil (swap, bridage, alimentation, cœurs éteints...), avec la
 // mesure qui le prouve et un conseil. Les textes viennent du serveur (serveur/edgeslab/diagnostic.py).
+import { Sparkles } from "lucide-react";
+import { useState } from "react";
+import { api, toast } from "../api";
 import { Copier } from "./commun";
 import { langueActuelle } from "../i18n";
 
@@ -24,8 +27,63 @@ export function compteConstats(liste?: Constat[] | null) {
   return { classe: "juste", texte: n > 1 ? fr(`${n} points à surveiller`, `${n} things to watch`) : fr("1 point à surveiller", "1 thing to watch") };
 }
 
-export function Constats({ liste }: { liste: Constat[] }) {
+export type Causes = {
+  racine: { code: string; titre: string; detail: string; conseil: string; commande?: string | null };
+  consequences: string[];
+  gain: { de: number; vers: number; facteur: number } | null;
+};
+
+// Cause racine : ce qu'il faut corriger en premier, et ce que la correction rapporte (d'après la vitesse attendue de l'appareil)
+function CauseRacine({ causes, nb }: { causes?: Causes | null; nb: number }) {
+  if (!causes || nb < 2) return null;
+  const nombre = (v: number) => v.toLocaleString(langueActuelle()).replace(/\u202f/g, " ");
   return (
+    <p className="constat-racine">
+      <b>{fr("Cause principale", "Main cause")}</b> : {causes.racine.titre}
+      {causes.gain && (
+        <span className="num">
+          {" "}· {fr("corrigée, ≈", "fixed, ≈")} {nombre(causes.gain.vers)} tokens/s {fr("au lieu de", "instead of")} {nombre(causes.gain.de)} (×{nombre(causes.gain.facteur)})
+        </span>
+      )}
+    </p>
+  );
+}
+
+// Explication en mots par le modèle déjà chargé sur l'edge (serveur/edgeslab/explication.py) : il ne voit que le diagnostic.
+function Explication({ appareil, liste, causes }: { appareil: string; liste: Constat[]; causes?: Causes | null }) {
+  const [texte, setTexte] = useState<string | null>(null);
+  const [occupe, setOccupe] = useState(false);
+  async function demander() {
+    setOccupe(true);
+    try {
+      const r = await api<{ texte: string }>(`/api/appareils/${appareil}/expliquer`, { corps: { constats: liste, causes } });
+      setTexte(r.texte);
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    } finally {
+      setOccupe(false);
+    }
+  }
+  return (
+    <div className="constat-explication">
+      {texte ? (
+        <>
+          <p>{texte}</p>
+          <span className="tres-faible petit">{fr("Rédigé par le modèle de l'edge à partir du diagnostic ci-dessus, qui reste la référence.", "Written by the edge's model from the diagnosis above, which remains the reference.")}</span>
+        </>
+      ) : (
+        <button className="btn fantome petit" disabled={occupe} onClick={demander}>
+          <Sparkles size={14} /> {occupe ? fr("Rédaction…", "Writing…") : fr("Expliquer avec le modèle de l'edge", "Explain with the edge's model")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+export function Constats({ liste, causes, appareil }: { liste: Constat[]; causes?: Causes | null; appareil?: string }) {
+  return (
+    <>
+    <CauseRacine causes={causes} nb={liste.length} />
     <ul className="constats">
       {liste.map((c, i) => (
         <li key={c.code} className="constat">
@@ -45,11 +103,13 @@ export function Constats({ liste }: { liste: Constat[] }) {
         </li>
       ))}
     </ul>
+    {appareil && <Explication appareil={appareil} liste={liste} causes={causes} />}
+    </>
   );
 }
 
 // sous une réponse de la discussion : une ligne, le détail se déplie
-export function ConstatsReponse({ liste }: { liste?: Constat[] | null }) {
+export function ConstatsReponse({ liste, causes, appareil }: { liste?: Constat[] | null; causes?: Causes | null; appareil?: string }) {
   const compte = compteConstats(liste);
   if (!liste || !compte) return null;
   return (
@@ -58,7 +118,7 @@ export function ConstatsReponse({ liste }: { liste?: Constat[] | null }) {
         <span className={`etiquette ${compte.classe}`}>{compte.texte}</span>
         <span className="constats-resume">{liste[0].titre}</span>
       </summary>
-      <Constats liste={liste} />
+      <Constats liste={liste} causes={causes} appareil={appareil} />
     </details>
   );
 }
