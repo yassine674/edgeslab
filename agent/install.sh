@@ -620,6 +620,7 @@ menu_tailscale() {
 action_tailscale_menu() { menu_tailscale; }
 
 action_installer() {
+  if [ -n "$LIEN_ACCUEIL" ] && [ -z "$PONT_URL" ] && [ -z "$CLE_PC" ]; then lier_accueil; fi
   titre "Installation"
   info "Appareil" "$MODELE · $OS-$ARCH · ${RAM:-RAM inconnue}"
   recuperer_agent
@@ -754,8 +755,6 @@ lier_accueil() {
     *) echouer "Le PC ne répond pas" "EdgesLab est-il lancé, avec « Ajouter un appareil » ouvert ? (lien périmé ?)" ;;
   esac
   CODE_APPAIRAGE="$({ tr -dc 'A-HJ-NP-Z2-9' </dev/urandom | head -c5; } 2>/dev/null || true)"
-  INTERACTIF=false
-  ACTION=installer
 }
 
 main() {
@@ -784,8 +783,13 @@ main() {
   done
   command -v curl >/dev/null 2>&1 || echouer "curl est nécessaire" "sudo apt install curl"
   detecter
-  [ -n "$LIEN_ACCUEIL" ] && [ -z "$PONT_URL" ] && lier_accueil
   banniere
+  # sans terminal (curl | bash sans clavier) et sans action demandée : installation directe via le lien d'accueil.
+  # Avec un terminal : le menu s'ouvre, et le lien n'est utilisé que si l'on choisit « Installer ».
+  if [ -n "$LIEN_ACCUEIL" ] && [ -z "$PONT_URL" ] && [ -z "$ACTION" ] && ! $INTERACTIF; then
+    lier_accueil
+    ACTION=installer
+  fi
   [ -n "$CLE_PC" ] && [ -z "$ACTION" ] && ACTION=installer
   $TAILSCALE && [ -z "$ACTION" ] && ACTION=tailscale
 
