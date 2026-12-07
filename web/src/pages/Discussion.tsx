@@ -10,6 +10,7 @@ import { MiniEcran } from "../components/Fluent";
 import { BarreRam, Trace } from "../components/graphiques";
 import { langueActuelle, t, useLangue } from "../i18n";
 import { depuis, duree, entier, lien, naviguer, nombre, nomModele, octets, sourcePuissance, useRoute } from "../outils";
+import { DebitEnvoi } from "../components/DebitEnvoi";
 
 const ETAPES: Record<string, string> = {
   envoi: "Envoi du modèle",
@@ -298,10 +299,10 @@ function DiscussionOuverte({ id }: { id: string }) {
                     </div>
                   )}
                   {flux.etape && flux.etape !== "generation" && (
-                    <div style={{ display: "flex", alignItems: "center", gap: 10 }} className="petit faible">
+                    <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }} className="petit faible">
                       <span className="point travail" />
                       {t(ETAPES[flux.etape] ?? flux.etape)}
-                      {flux.progression != null && flux.etape === "envoi" && <span className="num">{Math.round(flux.progression * 100)} %</span>}
+                      {flux.progression != null && flux.etape === "envoi" && <DebitEnvoi progression={flux.progression} taille={stock.find((m) => m.id === d?.modele)?.taille_octets} />}
                     </div>
                   )}
                   {flux.pense && <div className="petit tres-faible" style={{ whiteSpace: "pre-wrap", borderLeft: "1px solid var(--hairline-strong)", paddingLeft: 12 }}>{flux.pense}</div>}

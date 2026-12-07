@@ -516,7 +516,10 @@ class Concentrateur:
     def fermer_connexion(self, conn):
         conn.close()
         if t := self._tunnels.pop(id(conn), None):
-            t.close()
+            if id(t) in self._tunnels:
+                self.fermer_connexion(t)       # relais : sa connexion a elle-même un tunnel (iroh) à arrêter
+            else:
+                t.close()
 
     async def _maintenir(self, id_):
         attente, echecs = 2, 0
@@ -728,6 +731,14 @@ class Concentrateur:
     def _retenir_ticket_iroh(self, id_, ticket):
         self._retenir_annonce(id_, "iroh", ticket)
 
+    def _chercher_mieux(self, id_, lien):
+        """Bascule vers une meilleure route, jamais pendant un travail (envoi, test…) : changer coupe la liaison."""
+        if self.activites.get(id_) or self.liens.get(id_) is not lien:
+            return
+        if vers := R.meilleure_route(self.routes_de(id_), self.mesures_routes.get(id_, {}), self.politique(id_),
+                                     self.route_active.get(id_)):
+            self._basculer(id_, lien, vers, "meilleure route")
+
     async def _veiller_routes(self, id_):
         """Tant que l'appareil est joint : met à jour ce que ses voisins voient, mesure toutes les routes et bascule
         quand une autre devient nettement meilleure (voir routes.meilleure_route)."""
@@ -749,10 +760,7 @@ class Concentrateur:
                         pass                       # Tailscale n'est pas installé sur l'appareil (c'est une option)
                     await self._chercher_voisins(id_, lien)
                     await self.sonder_routes(id_)
-                    vers = R.meilleure_route(self.routes_de(id_), self.mesures_routes.get(id_, {}), self.politique(id_),
-                                             self.route_active.get(id_))
-                    if vers and self.liens.get(id_) is lien:
-                        self._basculer(id_, lien, vers, "meilleure route")
+                    self._chercher_mieux(id_, lien)
                 except (ErreurAppareil, OSError, asyncio.TimeoutError):
                     pass
             await asyncio.sleep(30)

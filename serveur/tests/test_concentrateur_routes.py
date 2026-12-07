@@ -305,3 +305,24 @@ async def test_interrupteur_tailscale_le_garde_allume_puis_l_eteint(c, monkeypat
     assert "tailscale-arret" not in demandes                       # la veille respecte le choix
     await c.regler_tailscale("pi", False)
     assert demandes[-1] == "tailscale-arret" and not c.etat_routes("pi")["tailscale"]["voulu"]
+
+
+def test_pas_de_changement_de_route_pendant_un_envoi(c):
+    lien = c.liens["pi"] = Faux()
+    c.route_active["pi"] = "pont"
+    c.mesures_routes["pi"] = {"pont": {"ok": True, "latence_ms": 90}, "direct:192.168.1.20": {"ok": True, "latence_ms": 3}}
+    c.definir_activite("pi", "envoi", "m", "t")
+    c._chercher_mieux("pi", lien)
+    assert not lien.conn.ferme
+    c.definir_activite("pi")
+    c._chercher_mieux("pi", lien)
+    assert lien.conn.ferme
+
+
+def test_fermer_un_passage_par_relais_arrete_aussi_son_tunnel(c):
+    fermes = []
+    objet = lambda nom: type("O", (), {"close": lambda s: fermes.append(nom)})()
+    cible, relais, tunnel_iroh = objet("cible"), objet("relais"), objet("iroh")
+    c._tunnels = {id(cible): relais, id(relais): tunnel_iroh}
+    c.fermer_connexion(cible)
+    assert fermes == ["cible", "relais", "iroh"] and not c._tunnels
