@@ -16,6 +16,7 @@ import shutil
 import socket
 
 from . import appairage as AP
+from . import classement as C
 from . import ssh as S
 from .appareils import ErreurAppareil, commande_json
 
@@ -25,26 +26,7 @@ PORTS_SIMPLES = (AP.PORT, 22)
 PORTS_PROFONDS = (AP.PORT, 22, 80, 443, 445, 5900, 8080, 8000, 53, 1883)
 DELAI_PORT = 0.45
 
-# fabricants reconnus par le début de l'adresse MAC : une liste courte et sûre, pas une base complète
-FABRICANTS = {
-    "b8:27:eb": "Raspberry Pi", "dc:a6:32": "Raspberry Pi", "e4:5f:01": "Raspberry Pi", "d8:3a:dd": "Raspberry Pi",
-    "2c:cf:67": "Raspberry Pi", "28:cd:c1": "Raspberry Pi",
-    "00:04:4b": "NVIDIA", "48:b0:2d": "NVIDIA", "3c:6d:66": "NVIDIA",
-}
-
-
-def fabricant(mac):
-    if not mac or len(mac) < 8:
-        return None
-    mac = mac.lower()
-    if mac[:8] in FABRICANTS:
-        return FABRICANTS[mac[:8]]
-    try:
-        if int(mac[:2], 16) & 0x02:
-            return "adresse aléatoire (téléphone ou ordinateur portable probable)"
-    except ValueError:
-        pass
-    return None
+fabricant = C.fabricant      # famille du fabricant d'après la MAC (voir classement.py)
 
 
 def type_probable(h):
@@ -166,6 +148,34 @@ async def _netbios(ip, delai=0.7):
     return None
 
 
+async def _nom_dns(ip, delai=1.0):
+    """Nom donné par le DNS inverse (la box ou le routeur connaît souvent le nom DHCP de la machine), ou None."""
+    try:
+        nom = await asyncio.wait_for(asyncio.get_running_loop().run_in_executor(None, socket.gethostbyaddr, ip), delai)
+    except (OSError, asyncio.TimeoutError, UnicodeError):
+        return None
+    n = (nom[0] or "").strip()
+    return n if n and n != ip else None
+
+
+async def noms_des_vivants(ips, netbios_deja=None):
+    """({ip: nom DNS}, {ip: nom NetBIOS}) pour les adresses qui répondent."""
+    verrou = asyncio.Semaphore(48)
+
+    async def dns(ip):
+        async with verrou:
+            return ip, await _nom_dns(ip)
+
+    async def nb(ip):
+        async with verrou:
+            return ip, await _netbios(ip)
+
+    ips = sorted(ips)
+    resultats_dns = await asyncio.gather(*(dns(i) for i in ips))
+    resultats_nb = [] if netbios_deja is not None else await asyncio.gather(*(nb(i) for i in ips))
+    return {i: n for i, n in resultats_dns if n}, netbios_deja if netbios_deja is not None else {i: n for i, n in resultats_nb if n}
+
+
 async def sondes_ultimes(cibles):
     """-> ({ip: nom NetBIOS}, {ip: SSDP}, {ip qui répondent au ping})."""
     cibles = sorted(cibles)
@@ -204,25 +214,39 @@ async def balayer_pc(profond=False, mdns=(), ultime=False):
         if ip in cibles:
             h = vus.setdefault(ip, {"adresse": ip, "ports": [], "vivant": True})
             h["mac"] = mac
-    noms = {a: t["nom"] for t in mdns for a in t["adresses"]}
-    sources_extra = {}
+    # noms : annonces mDNS (nom du service et nom d'hôte), puis DNS inverse et NetBIOS ; le texte UPnP sert au classement, pas de nom
+    noms, sources_extra, ssdp, netbios, types_mdns = {}, {}, {}, {}, {}
+    for t in mdns:
+        for ip in t["adresses"]:
+            noms.setdefault(ip, [])
+            noms[ip] += [n for n in (t.get("noms") or [t.get("nom"), t.get("hote")]) if n and n not in noms[ip]]
+            types_mdns.setdefault(ip, []).extend(x for x in t.get("types", []) if x not in types_mdns.get(ip, []))
+            sources_extra.setdefault(ip, []).append("mdns")
     if ultime:
-        nb, ssdp, pings = await sondes_ultimes(cibles)
+        netbios, ssdp, pings = await sondes_ultimes(cibles)
         for ip, mac in macs_arp().items():          # l'ARP vient d'être rempli par les datagrammes UDP
             if ip in cibles:
                 vus.setdefault(ip, {"adresse": ip, "ports": [], "vivant": True})["mac"] = mac
-        for ip in pings | set(ssdp) | set(nb):
+        for ip in pings | set(ssdp) | set(netbios):
             vus.setdefault(ip, {"adresse": ip, "ports": [], "vivant": True})["vivant"] = True
         for ip in pings:
             sources_extra.setdefault(ip, []).append("ping")
+    elif profond:
+        ssdp = await _ssdp(1.5)
+        for ip in ssdp:
+            vus.setdefault(ip, {"adresse": ip, "ports": [], "vivant": True})["vivant"] = True
+    if profond:
+        vivants = [ip for ip, h in vus.items() if h["vivant"]]
+        dns, netbios = await noms_des_vivants(vivants, netbios if ultime else None)
+        for ip, n in dns.items():
+            noms.setdefault(ip, []).append(n)
+            sources_extra.setdefault(ip, []).append("dns")
+        for ip, n in netbios.items():
+            noms.setdefault(ip, []).append(n)
+            if "netbios" not in sources_extra.get(ip, []):
+                sources_extra.setdefault(ip, []).append("netbios")
         for ip in ssdp:
             sources_extra.setdefault(ip, []).append("ssdp")
-        for ip in nb:
-            sources_extra.setdefault(ip, []).append("netbios")
-        for ip, n in nb.items():
-            noms.setdefault(ip, n)
-        for ip, texte in ssdp.items():
-            noms.setdefault(ip, texte[:40])
     resultat = []
     for h in vus.values():
         if not h["vivant"]:
@@ -230,8 +254,16 @@ async def balayer_pc(profond=False, mdns=(), ultime=False):
         h["ports"].sort()
         if AP.PORT in h["ports"]:
             h["edgeslab"] = await AP._presenter(h["adresse"])
-        if h["adresse"] in noms:
-            h["nom"] = noms[h["adresse"]]
+        liste = [n for n in noms.get(h["adresse"], []) if n]
+        if liste:
+            h["noms"] = liste
+            h["nom"] = max(liste, key=lambda n: (bool(C.nom_normalise(n)), len(n)))
+        if h["adresse"] in ssdp:
+            h["ssdp"] = ssdp[h["adresse"]]
+        if h["adresse"] in netbios:
+            h["netbios"] = True
+        if types_mdns.get(h["adresse"]):
+            h["mdns"] = types_mdns[h["adresse"]]
         if sources_extra.get(h["adresse"]):
             h["sources"] = sources_extra[h["adresse"]]
         resultat.append(h)
@@ -240,7 +272,8 @@ async def balayer_pc(profond=False, mdns=(), ultime=False):
 
 def _interessant(h, profond):
     """Le balayage simple ne montre que ce qu'on peut ajouter : appareil EdgesLab à appairer, machine SSH, annonce mDNS."""
-    return profond or h.get("edgeslab") or 22 in h.get("ports", ()) or h.get("nom")
+    return (profond or h.get("edgeslab") or 22 in h.get("ports", ()) or h.get("nom")
+            or C.fabricant(h.get("mac")) in C.FAMILLES_EDGE)      # une carte Raspberry ou NVIDIA se voit même sans SSH ni nom
 
 
 def adresses_propres():
@@ -296,13 +329,21 @@ async def etat_funnel(accueil):
 async def radar(concentrateur, stockage, profond=False, ultime=False, accueil=None):
     """{hotes: [...], relais: [{id, nom, ok, erreur?}], funnel?} : le PC et chaque appareil joint balayent leurs réseaux en parallèle.
     ultime : ajoute ping, UDP (ARP), SSDP, NetBIOS sur le PC, et vérifie l'accueil Funnel."""
+    profond = profond or ultime
     try:
-        mdns = await S.chercher_appareils(1.5)
+        mdns = await (S.chercher_annonces(1.8) if profond else S.chercher_appareils(1.5))
     except OSError:
         mdns = []
-    profond = profond or ultime
     ids = sorted(concentrateur.liens)
-    taches = [balayer_pc(profond, mdns, ultime)] + [_par_relais(concentrateur, i, profond) for i in ids]
+    # un relais lent ne doit jamais bloquer ce que le PC voit : délai par relais (simple 15 s, profond 45 s)
+    delai_relais = 45 if profond else 15
+
+    async def relais_borne(i):
+        try:
+            return await asyncio.wait_for(_par_relais(concentrateur, i, profond), delai_relais)
+        except asyncio.TimeoutError:
+            raise RuntimeError(f"pas de réponse après {delai_relais} s") from None
+    taches = [balayer_pc(profond, mdns, ultime)] + [relais_borne(i) for i in ids]
     sorties = await asyncio.gather(*taches, return_exceptions=True)
     depuis_pc = sorties[0] if not isinstance(sorties[0], BaseException) else []
     if isinstance(sorties[0], BaseException):
@@ -339,6 +380,8 @@ async def radar(concentrateur, stockage, profond=False, ultime=False, accueil=No
         h["type"] = type_probable(h)
         h["deja_ajoute"] = deja.get(h["adresse"]) if not h["via"] else None
         h.pop("vivant", None)
-    hotes.sort(key=lambda h: ({"edge_attente": 0, "ssh": 1, "autre": 2}[h["type"]], h["via"] is not None, tuple(int(x) for x in h["adresse"].split("."))))
+    hotes.sort(key=lambda h: ({"edge_attente": 0, "ssh": 1, "autre": 2}[h["type"]], h["via"] is not None, C._ordre_ip(h["adresse"])))
     funnel = await etat_funnel(accueil) if ultime else None
-    return {"hotes": hotes, "relais": relais, "profond": profond, "ultime": ultime, "funnel": funnel}
+    # une ligne par appareil réel : toutes ses adresses (local, Tailscale, relais) réunies, classé par catégorie
+    appareils = C.fusionner(hotes, stockage.appareils())
+    return {"hotes": hotes, "appareils": appareils, "relais": relais, "profond": profond, "ultime": ultime, "funnel": funnel}

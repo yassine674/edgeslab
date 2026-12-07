@@ -346,3 +346,25 @@
 .rd3.ultime .from-lime-500\/15, .rd3.ultime .from-blue-500\/15 { --tw-gradient-from: color-mix(in oklab, #ef4444 34%, transparent); }
 .rd3.ultime .animate-spin { animation-duration: 1.6s; }
 .rd3.ultime.balaye .rd3-disque { border-color: color-mix(in srgb, #ef4444 40%, transparent); }
+
+/* sections de la liste : edges, serveurs, ordinateurs, autres, téléphones */
+.rd-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 18px 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.rd-section .btn {
+  margin-left: auto;
+}
+.rd-routes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 4px;
+}

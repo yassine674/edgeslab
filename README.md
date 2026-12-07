@@ -463,6 +463,15 @@ Aucune mesure n'a encore été faite sur la Raspberry Pi ni sur la Jetson.
   alors par la Jetson (tunnel ouvert par le relais), la route « via Jetson » est créée, et le moteur de routes bascule
   tout seul vers une route meilleure (directe, iroh, Tailscale) dès qu'elle fonctionne.
 - Un relais qui ne peut pas balayer est signalé sous le radar. API : `GET /api/radar?profond=true`.
+- **Une ligne par appareil** (`serveur/edgeslab/classement.py`) : un même edge vu par son adresse locale, son adresse
+  Tailscale (100.x) et à travers un relais est réuni (même adresse MAC, même nom, ou adresse d'un appareil déjà ajouté),
+  avec toutes ses routes en puces. `GET /api/radar` renvoie `appareils` (fusionnés) en plus des `hotes` bruts.
+- **Noms** : annonces mDNS (ordinateurs, téléphones, imprimantes, téléviseurs), DNS inverse, NetBIOS ; sans nom, le
+  fabricant (base `donnees/oui.tsv`, générée par `serveur/scripts/generer_oui.py` depuis la base IEEE).
+- **Classement** : edges, serveurs et cartes Linux, ordinateurs, réseau et autres, téléphones (repliés). Le nom prime sur
+  l'adresse MAC aléatoire : un « MacBook Air » n'est plus pris pour un téléphone.
+- Un relais lent (plus de 15 s en simple, 45 s en profond) est signalé mais ne bloque plus le PC ; en cas d'erreur du
+  scan, la liste précédente est conservée.
 
 ## Raisonnement visible, Chercher pour mon besoin, Discuter généraliste (2026-12-07)
 

@@ -53,6 +53,7 @@ def banc(tmp_path, monkeypatch):
     async def pas_de_mdns(_d=1.5):
         return []
     monkeypatch.setattr(RA.S, "chercher_appareils", pas_de_mdns)
+    monkeypatch.setattr(RA.S, "chercher_annonces", pas_de_mdns)
     monkeypatch.setattr(RA, "adresses_propres", lambda: {"192.168.43.2"})
     return st
 
@@ -148,3 +149,30 @@ async def test_funnel_non_configure_est_signale():
         reglages = {}
     r = await RA.etat_funnel(Accueil())
     assert r["ok"] is False and "adresse publique" in r["detail"] and r["conseil"]
+
+
+def test_le_balayage_simple_montre_une_carte_edge_sans_ssh_ni_nom_mais_pas_un_telephone(banc, monkeypatch):
+    async def par_relais(conc, id_, profond):
+        return []
+    monkeypatch.setattr(RA, "_par_relais", par_relais)
+    pc = [{"adresse": "192.168.43.30", "ports": [], "vivant": True, "mac": "dc:a6:32:00:00:05"},     # Raspberry Pi muette
+          {"adresse": "192.168.43.31", "ports": [], "vivant": True, "mac": "da:a1:19:00:00:06"}]     # téléphone muet
+    monkeypatch.setattr(RA, "balayer_pc", lambda profond, mdns, ultime=False: _rendre(pc))
+    r = asyncio.run(RA.radar(FauxConc([]), banc))
+    assert [h["adresse"] for h in r["hotes"]] == ["192.168.43.30"]
+    assert r["appareils"][0]["categorie"] == "edge"
+
+
+def test_un_relais_trop_lent_ne_bloque_pas_le_pc(banc, monkeypatch):
+    async def par_relais(conc, id_, profond):
+        await asyncio.sleep(30)
+    monkeypatch.setattr(RA, "_par_relais", par_relais)
+    import edgeslab.radar as mod
+    vrai_wait_for = asyncio.wait_for
+
+    async def court(coro, delai):
+        return await vrai_wait_for(coro, 0.05 if delai in (15, 45) else delai)
+    monkeypatch.setattr(mod.asyncio, "wait_for", court)
+    r = asyncio.run(RA.radar(FauxConc(["jet"]), banc))
+    assert r["relais"][0]["ok"] is False and "pas de réponse" in r["relais"][0]["erreur"]
+    assert r["hotes"] and r["appareils"]

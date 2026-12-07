@@ -141,6 +141,59 @@ async def chercher_appareils(duree=2.5):
     return sorted(trouves.values(), key=lambda e: e["nom"].lower())
 
 
+# annonces utiles au radar : ce que les ordinateurs, téléphones, téléviseurs et imprimantes disent d'eux-mêmes
+SERVICES_RADAR = SERVICES_MDNS + ("_airplay._tcp.local.", "_companion-link._tcp.local.", "_smb._tcp.local.", "_googlecast._tcp.local.",
+                                  "_http._tcp.local.", "_ipp._tcp.local.", "_printer._tcp.local.", "_raop._tcp.local.",
+                                  "_hap._tcp.local.", "_spotify-connect._tcp.local.", "_afpovertcp._tcp.local.", "_sleep-proxy._udp.local.")
+
+
+async def chercher_annonces(duree=2.0):
+    """Toutes les annonces mDNS utiles -> [{noms: [nom du service, nom d'hôte], adresses: [...], types: [...]}], lues en parallèle."""
+    from zeroconf import ServiceStateChange
+    from zeroconf.asyncio import AsyncServiceBrowser, AsyncServiceInfo, AsyncZeroconf
+
+    vus = []
+
+    def changement(zeroconf, service_type, name, state_change):
+        if state_change is ServiceStateChange.Added:
+            vus.append((service_type, name))
+
+    azc = AsyncZeroconf()
+    trouves = {}
+    try:
+        navigateur = AsyncServiceBrowser(azc.zeroconf, list(SERVICES_RADAR), handlers=[changement])
+        await asyncio.sleep(duree)
+        await navigateur.async_cancel()
+        verrou = asyncio.Semaphore(16)
+
+        async def lire(type_, nom):
+            async with verrou:
+                info = AsyncServiceInfo(type_, nom)
+                return type_, nom, info if await info.async_request(azc.zeroconf, 1200) else None
+
+        for type_, nom, info in await asyncio.gather(*(lire(t, n) for t, n in vus)):
+            if not info:
+                continue
+            adresses = [a for a in info.parsed_addresses() if ":" not in a]
+            if not adresses:
+                continue
+            hote = (info.server or "").rstrip(".")
+            instance = nom.split(".")[0].split(" [")[0]
+            e = trouves.setdefault(hote or adresses[0], {"noms": [], "adresses": [], "types": []})
+            for n in (instance, hote):
+                if n and n not in e["noms"]:
+                    e["noms"].append(n)
+            for a in adresses:
+                if a not in e["adresses"]:
+                    e["adresses"].append(a)
+            t = type_.split(".")[0].lstrip("_")
+            if t not in e["types"]:
+                e["types"].append(t)
+    finally:
+        await azc.async_close()
+    return list(trouves.values())
+
+
 async def resoudre(hote: str):
     """Adresse IPv4 d'un nom ; les noms en .local sont résolus par mDNS (absent du conteneur)."""
     if not hote.endswith(".local"):

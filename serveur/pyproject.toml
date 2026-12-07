@@ -29,7 +29,7 @@ build-backend = "setuptools.build_meta"
 include = ["edgeslab*"]
 
 [tool.setuptools.package-data]
-edgeslab = ["donnees/*.json", "donnees/*.txt"]
+edgeslab = ["donnees/*.json", "donnees/*.txt", "donnees/*.tsv"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
