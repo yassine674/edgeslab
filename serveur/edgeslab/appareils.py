@@ -35,6 +35,9 @@ class ErreurAppareil(Exception):
         self.code = code
 
 
+MESSAGE_TAILSCALE_ETEINT = "éteint pour économiser la mémoire de l'appareil ; démarré quand une route en a besoin"
+
+
 class Lien:
     """Un appareil connecté : sa connexion SSH et la liaison avec son agent."""
 
@@ -131,6 +134,8 @@ class Concentrateur:
         self._changer = {}             # id -> route vers laquelle basculer (la liaison est coupée pour ça)
         self.veilleurs = {}            # id -> tâche qui mesure les routes pendant que l'appareil est joint
         self.journal_routes = {}       # id -> dernières bascules [{t, de, vers, raison}]
+        self.ts_info = {}              # id -> {installe, actif, ip} : Tailscale installé mais éteint tant qu'aucune route n'en a besoin
+        self._ts_essai = {}            # id -> date du dernier essai de démarrage (pas plus d'un toutes les 10 minutes)
 
     # --- état pour l'interface ------------------------------------------------------------
     def etat(self, id_):
@@ -247,6 +252,13 @@ class Concentrateur:
         self.stockage.enregistrer_appareil(id_, connexion={**a["connexion"], "politique": politique})
         self._reveil_routes(id_)
         self.evenements.publier("appareil", self.etat(id_))
+        try:
+            if politique == "tailscale":
+                asyncio.get_running_loop().create_task(self._preparer_tailscale(id_))
+            elif (self.ts_info.get(id_) or {}).get("actif"):
+                asyncio.get_running_loop().create_task(self._eteindre_tailscale_si_inutile(id_))
+        except RuntimeError:
+            pass                                     # appelé hors de la boucle (tests) : la veille s'en chargera
 
     def _reveil_routes(self, id_):
         """Demande une réévaluation immédiate des routes (changement de politique, route forcée)."""
@@ -273,6 +285,7 @@ class Concentrateur:
         routes = R.classer(self.routes_de(id_), m, pol)
         active = self.route_active.get(id_)
         return {"politique": pol, "active": active, "journal": self.journal_routes.get(id_, [])[-8:],
+                "tailscale": self.ts_info.get(id_),
                 "routes": [{**{k: v for k, v in r.items() if k != "ticket"}, "exposition": R.EXPOSITION.get(r["type"], 9), "mesure": m.get(r["id"]),
                             "active": r["id"] == active, "rang": i} for i, r in enumerate(routes)]}
 
@@ -325,7 +338,7 @@ class Concentrateur:
         return self.mesures_routes[id_][route["id"]]
 
     async def sonder_routes(self, id_):
-        routes = self.routes_de(id_)
+        routes = [r for r in self.routes_de(id_) if not (r["id"] == "tailscale" and self._tailscale_eteint(id_))]
         await asyncio.gather(*(self.sonder_route(id_, r) for r in routes))
         self.evenements.publier("appareil", self.etat(id_))
 
@@ -558,6 +571,78 @@ class Concentrateur:
             return
         self.stockage.enregistrer_appareil(id_, connexion={**a["connexion"], cle: valeur})
 
+    # --- Tailscale à la demande : installé, mais éteint tant qu'aucune route n'en a besoin -----------------------
+    # Tailscale occupe de la mémoire tant que son service tourne (Jetson, Pi) : l'appareil le garde éteint. Le PC le démarre
+    # (commande « tailscale-marche ») quand la route « tailscale » est choisie, ou en secours quand plus aucune autre route
+    # ne marche, et l'arrête (« tailscale-arret ») dès que la liaison passe par une autre route. Démarrer exige une
+    # liaison déjà établie par un autre chemin : si l'appareil est injoignable partout, Tailscale ne peut pas être réveillé.
+    def _veut_tailscale(self, id_):
+        if self.politique(id_) == "tailscale" or self.route_active.get(id_) == "tailscale":
+            return True
+        m = self.mesures_routes.get(id_, {})
+        autres = [r for r in self.routes_de(id_) if r["id"] != "tailscale"]
+        return bool(autres) and all((m.get(r["id"]) or {}).get("ok") is False for r in autres)
+
+    async def _gerer_tailscale(self, id_, lien, info):
+        self.ts_info[id_] = {"installe": bool(info.get("installe")), "actif": bool(info.get("actif")), "ip": info.get("ip")}
+        if not info.get("installe"):
+            return
+        veut = self._veut_tailscale(id_)
+        if veut and not info.get("actif"):
+            if time.time() - self._ts_essai.get(id_, 0) < 600:
+                return
+            self._ts_essai[id_] = time.time()
+            rep = await commande_json(lien.conn, "tailscale-marche", delai=60)
+            if rep.get("ok"):
+                self._retenir_annonce(id_, "tailscale", rep.get("ip"))
+                self.ts_info[id_] = {"installe": True, "actif": True, "ip": rep.get("ip")}
+            else:
+                self._noter_route(id_, "tailscale", ok=False, erreur=rep.get("erreur") or "démarrage impossible")
+        elif not veut and info.get("actif") and self.route_active.get(id_) != "tailscale":
+            rep = await commande_json(lien.conn, "tailscale-arret", delai=30)
+            if rep.get("ok"):
+                self.ts_info[id_] = {"installe": True, "actif": False, "ip": info.get("ip")}
+                self._noter_route(id_, "tailscale", ok=False, erreur=MESSAGE_TAILSCALE_ETEINT)
+        if not self.ts_info[id_]["actif"]:
+            self._noter_route(id_, "tailscale", ok=False, erreur=(self.mesures_routes.get(id_, {}).get("tailscale") or {}).get("erreur")
+                              or MESSAGE_TAILSCALE_ETEINT)
+
+    def _tailscale_eteint(self, id_):
+        i = self.ts_info.get(id_)
+        return bool(i and i.get("installe") and not i.get("actif"))
+
+    async def _preparer_tailscale(self, id_):
+        """La route « tailscale » vient d'être choisie : démarrer Tailscale, la mesurer, puis basculer dessus."""
+        lien = self.liens.get(id_)
+        if not lien:
+            return
+        try:
+            info = await commande_json(lien.conn, "tailscale", delai=8)
+            self._ts_essai.pop(id_, None)
+            await self._gerer_tailscale(id_, lien, info)
+            route = next((r for r in self.routes_de(id_) if r["id"] == "tailscale"), None)
+            if route and not self._tailscale_eteint(id_):
+                await self.sonder_route(id_, route)
+            self._reveil_routes(id_)
+            self.evenements.publier("appareil", self.etat(id_))
+        except (ErreurAppareil, OSError, asyncio.TimeoutError):
+            pass
+
+    async def _eteindre_tailscale_si_inutile(self, id_):
+        """Après un changement de route : dès que la liaison ne passe plus par Tailscale, on l'éteint."""
+        for _ in range(20):
+            await asyncio.sleep(2)
+            lien = self.liens.get(id_)
+            if not lien or self.route_active.get(id_) == "tailscale":
+                continue
+            try:
+                info = await commande_json(lien.conn, "tailscale", delai=8)
+                await self._gerer_tailscale(id_, lien, info)
+                self.evenements.publier("appareil", self.etat(id_))
+            except (ErreurAppareil, OSError, asyncio.TimeoutError):
+                pass
+            return
+
     def _retenir_ticket_iroh(self, id_, ticket):
         self._retenir_annonce(id_, "iroh", ticket)
 
@@ -577,6 +662,7 @@ class Concentrateur:
                     try:
                         rep = await commande_json(lien.conn, "tailscale", delai=8)
                         self._retenir_annonce(id_, "tailscale", rep.get("ip"))
+                        await self._gerer_tailscale(id_, lien, rep)
                     except ErreurAppareil:
                         pass                       # Tailscale n'est pas installé sur l'appareil (c'est une option)
                     await self._chercher_voisins(id_, lien)
@@ -616,6 +702,8 @@ class Concentrateur:
                 id_, materiel={**(bonjour.get("materiel") or {}), "reseau": bonjour.get("reseau") or {}}, vu=time.time())
             self._retenir_ticket_iroh(id_, bonjour.get("iroh"))
             self._retenir_annonce(id_, "tailscale", bonjour.get("tailscale"))
+            if bonjour.get("tailscale") and not (route and route["id"] == "tailscale"):
+                asyncio.get_running_loop().create_task(self._eteindre_tailscale_si_inutile(id_))
             self.evenements.publier("appareil", self.etat(id_))
             while ligne := await processus.stdout.readline():
                 try:

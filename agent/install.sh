@@ -32,6 +32,7 @@ PORTS_ECRAN="5900 5901 5917"
 CLE_PC="${EDGESLAB_CLE_PC:-}"
 ACTION=""
 OUI=false
+TAILSCALE_TOUJOURS=false                # option : laisser Tailscale allumé en permanence (sinon éteint, réveillé à la demande)
 TAILSCALE=false                       # option : mettre aussi l'appareil dans un tailnet Tailscale (jamais par défaut)
 CLE_TAILSCALE="${EDGESLAB_CLE_TAILSCALE:-}"
 KIOSQUE=false                         # option : ouvrir l'interface de l'edge en plein écran à l'ouverture de session
@@ -360,7 +361,7 @@ service_supprimer() {
     systeme)
       avoir_sudo || echouer "Droits administrateur nécessaires pour retirer le service"
       sudo systemctl disable --now "$SERVICE" >/dev/null 2>&1 || true
-      sudo rm -f "/etc/systemd/system/$SERVICE.service" /etc/sudoers.d/edgeslab-bureau
+      sudo rm -f "/etc/systemd/system/$SERVICE.service" /etc/sudoers.d/edgeslab-bureau /etc/sudoers.d/edgeslab-tailscale
       sudo systemctl daemon-reload ;;
     utilisateur)
       systemctl --user disable --now "$SERVICE" >/dev/null 2>&1 || true
@@ -531,7 +532,34 @@ installer_tailscale() {
     ok "Connecté au tailnet" "$(tailscale ip -4 2>/dev/null | head -1)"
   else
     info "Pour le connecter" "sudo tailscale up (un lien de connexion s'affiche), ou relancez avec --cle-tailscale"
+    return 0
   fi
+  rendre_tailscale_latent
+}
+
+# Tailscale consomme de la mémoire tant que son service tourne. Une fois l'appareil dans le tailnet, on éteint le
+# service et on autorise l'agent à le rallumer (et SEULEMENT cela : start/stop de tailscaled). EdgesLab le démarre
+# quand « Tailscale » devient la route de communication, et l'éteint dès qu'une autre route prend le relais.
+rendre_tailscale_latent() {
+  if $TAILSCALE_TOUJOURS; then
+    info "Tailscale reste allumé" "option --tailscale-toujours"
+    return 0
+  fi
+  avoir_sudo || { attention "Droits administrateur nécessaires pour régler Tailscale à la demande"; return 0; }
+  local tmp utilisateur systemctl_bin
+  utilisateur="$(id -un)"
+  systemctl_bin="$(command -v systemctl || echo /usr/bin/systemctl)"
+  tmp="$(mktemp)"
+  printf '%s ALL=(root) NOPASSWD: %s start tailscaled, %s stop tailscaled\n' "$utilisateur" "$systemctl_bin" "$systemctl_bin" > "$tmp"
+  if command -v visudo >/dev/null 2>&1 && ! sudo visudo -cf "$tmp" >/dev/null 2>&1; then
+    rm -f "$tmp"
+    attention "Règle sudo pour Tailscale refusée par visudo" "Tailscale reste allumé"
+    return 0
+  fi
+  sudo install -m 0440 -o root -g root "$tmp" /etc/sudoers.d/edgeslab-tailscale && rm -f "$tmp"
+  sudo systemctl disable --now tailscaled >/dev/null 2>&1 \
+    && ok "Tailscale éteint pour économiser la mémoire" "EdgesLab l'allume quand c'est la route choisie" \
+    || attention "Impossible d'éteindre Tailscale" "il reste allumé"
 }
 
 action_tailscale() {
@@ -645,6 +673,7 @@ Actions
 Options
   --cle-pc "CLÉ"       clé publique SSH du PC (affichée dans EdgesLab, Ajouter un appareil)
   --tailscale          mettre aussi l'appareil dans un tailnet Tailscale (option : n'est jamais fait par défaut)
+  --tailscale-toujours   garder Tailscale allumé en permanence (par défaut : éteint, allumé à la demande par EdgesLab)
   --cle-tailscale "CLÉ"  clé d'appairage Tailscale (créée dans EdgesLab, Comptes et clés) pour le connecter sans navigateur
   --kiosque            ouvrir l'interface de l'edge en plein écran à l'ouverture de session (écran branché à l'appareil)
   --oui                répondre oui aux questions
@@ -684,6 +713,7 @@ main() {
       --pont) [ $# -ge 2 ] || echouer "--pont demande l'adresse du PC"; PONT_URL="$2"; shift ;;
       --jeton) [ $# -ge 2 ] || echouer "--jeton demande le jeton du PC"; PONT_JETON="$2"; shift ;;
       --tailscale) TAILSCALE=true ;;
+      --tailscale-toujours) TAILSCALE=true; TAILSCALE_TOUJOURS=true ;;
       --kiosque) KIOSQUE=true ;;
       --cle-tailscale) [ $# -ge 2 ] || echouer "--cle-tailscale demande la clé"; CLE_TAILSCALE="$2"; TAILSCALE=true; shift ;;
       --oui|-y) OUI=true ;;

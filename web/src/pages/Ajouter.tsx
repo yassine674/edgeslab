@@ -104,8 +104,10 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
     }
   }
 
-  const sonder = (adresse?: string) => {
+  const sonder = (adresse?: string, viaChoisi?: string) => {
     const hoteCible = (adresse ?? hote).trim();
+    const viaUtilise = viaChoisi ?? via;
+    if (viaChoisi !== undefined) setVia(viaChoisi);
     setHote(hoteCible);
     setCible(hoteCible);
     setVoie("ssh");
@@ -114,7 +116,7 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
     setErreur(null);
     setEtape(2);
     return agir(async () => {
-      setSonde(await api<Sonde>("/api/appareils/sonder", { corps: { hote: hoteCible, port, via: via || null } }));
+      setSonde(await api<Sonde>("/api/appareils/sonder", { corps: { hote: hoteCible, port, via: viaUtilise || null } }));
     });
   };
 
@@ -130,7 +132,7 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
       setEtape(3);
     });
 
-  const appairer = (adresse: string, code: string) => {
+  const appairer = (adresse: string, code: string, viaChoisi?: string) => {
     setCible(adresse);
     setVoie("code");
     setSonde(null);
@@ -138,7 +140,7 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
     setErreur(null);
     setEtape(2);
     return agir(async () => {
-      const d = await api<Detection>("/api/appairage", { corps: { adresse, code } });
+      const d = await api<Detection>("/api/appairage", { corps: { adresse, code, via: viaChoisi || null } });
       setDetection(d);
       setNom(d.nom);
       setVariante(d.moteurs.find((o) => o.recommande)?.variante ?? null);
@@ -375,7 +377,7 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
 
   return (
     <div className="aj">
-      <RadarAjout occupe={occupe} ajouter={(a) => { setHote(a); sonder(a); }} appairer={appairer} accueil={accueil} repondre={repondre} />
+      <RadarAjout occupe={occupe} ajouter={(a, v) => { setHote(a); sonder(a, v ?? ""); }} appairer={appairer} accueil={accueil} repondre={repondre} />
       {erreur && etape === 1 && <div className="erreur-bloc">{erreur}</div>}
       {manuel}
       {fenetre}

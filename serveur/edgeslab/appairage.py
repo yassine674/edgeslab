@@ -52,13 +52,15 @@ async def _echanger(lecteur, ecrivain, message, delai=30):
     return json.loads(ligne)
 
 
-async def appairer(adresse, code, cle_publique, port=PORT):
-    """-> {utilisateur, cle_hote, port, nom} ; l'appareil a alors autorisé la clé du PC."""
+async def appairer(adresse, code, cle_publique, port=PORT, tunnel=None):
+    """-> {utilisateur, cle_hote, port, nom} ; l'appareil a alors autorisé la clé du PC.
+    tunnel : connexion SSH vers un appareil relais, quand l'appareil à appairer n'est visible que de lui."""
     code = normaliser_code(code)
     if len(code) != 5:
         raise ErreurAppairage("le code fait 5 caractères", "code")
     try:
-        lecteur, ecrivain = await asyncio.wait_for(asyncio.open_connection(adresse, port), 8)
+        ouverture = tunnel.open_connection(adresse, port) if tunnel else asyncio.open_connection(adresse, port)
+        lecteur, ecrivain = await asyncio.wait_for(ouverture, 8)
     except (OSError, asyncio.TimeoutError) as e:
         raise ErreurAppairage(f"pas d'appairage en cours à {adresse} : lancez « edgeslab-agent appairer » sur l'appareil",
                               "injoignable") from e

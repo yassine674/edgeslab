@@ -178,3 +178,87 @@ def test_route_iroh_sans_dumbpipe_est_en_panne_pas_une_erreur(c, tmp_path, monke
         return await c.sonder_route("pi", route)
     m = asyncio.run(essai())
     assert not m["ok"] and "dumbpipe" in m["erreur"]
+
+
+# --- Tailscale à la demande : installé, éteint tant qu'aucune route n'en a besoin -------------------------------------
+def _commandes(monkeypatch, reponses):
+    """Remplace la commande envoyée à l'agent : enregistre les ordres et renvoie la réponse prévue."""
+    ordres = []
+
+    async def faux(conn, commande, delai=20):
+        ordres.append(commande)
+        return reponses[commande]
+    monkeypatch.setattr("edgeslab.appareils.commande_json", faux)
+    return ordres
+
+
+def _avec_tailscale(c):
+    a = c.stockage.appareil("pi")
+    c.stockage.enregistrer_appareil("pi", connexion={**a["connexion"], "tailscale": "100.88.14.3"})
+    c.liens["pi"] = Faux()
+
+
+def test_tailscale_reste_eteint_tant_qu_aucune_route_n_en_a_besoin(c, monkeypatch):
+    _avec_tailscale(c)
+    c.route_active["pi"] = "pont"
+    c._noter_route("pi", "pont", ok=True, latence_ms=40)
+    ordres = _commandes(monkeypatch, {"tailscale-marche": {"ok": True, "ip": "100.88.14.3"}})
+    asyncio.run(c._gerer_tailscale("pi", c.liens["pi"], {"installe": True, "actif": False}))
+    assert ordres == []                                         # personne n'en a besoin : on ne le démarre pas
+    assert c._tailscale_eteint("pi")
+    m = c.mesures_routes["pi"]["tailscale"]
+    assert m["ok"] is False and "économiser" in m["erreur"]     # la route est marquée « éteinte », pas « cassée »
+
+
+def test_route_tailscale_choisie_le_demarre_puis_une_autre_route_l_eteint(c, monkeypatch):
+    _avec_tailscale(c)
+    c.route_active["pi"] = "pont"
+    ordres = _commandes(monkeypatch, {"tailscale-marche": {"ok": True, "ip": "100.88.14.3"}, "tailscale-arret": {"ok": True}})
+    c.stockage.enregistrer_appareil("pi", connexion={**c.stockage.appareil("pi")["connexion"], "politique": "tailscale"})
+    asyncio.run(c._gerer_tailscale("pi", c.liens["pi"], {"installe": True, "actif": False}))
+    assert ordres == ["tailscale-marche"] and not c._tailscale_eteint("pi")
+    # la liaison passe maintenant par Tailscale : surtout pas l'éteindre
+    c.route_active["pi"] = "tailscale"
+    asyncio.run(c._gerer_tailscale("pi", c.liens["pi"], {"installe": True, "actif": True, "ip": "100.88.14.3"}))
+    assert ordres == ["tailscale-marche"]
+    # on repasse à une autre route : il est éteint
+    c.stockage.enregistrer_appareil("pi", connexion={**c.stockage.appareil("pi")["connexion"], "politique": "auto"})
+    c.route_active["pi"] = "pont"
+    c._noter_route("pi", "pont", ok=True, latence_ms=40)
+    asyncio.run(c._gerer_tailscale("pi", c.liens["pi"], {"installe": True, "actif": True, "ip": "100.88.14.3"}))
+    assert ordres == ["tailscale-marche", "tailscale-arret"] and c._tailscale_eteint("pi")
+
+
+def test_tailscale_en_secours_quand_plus_aucune_autre_route_ne_marche(c, monkeypatch):
+    _avec_tailscale(c)
+    c.route_active["pi"] = "pont"
+    c._noter_route("pi", "pont", ok=False, erreur="coupé")
+    assert not c._veut_tailscale("pi")                          # le chemin direct n'a pas encore été essayé
+    c._noter_route("pi", "direct:192.168.1.20", ok=False, erreur="injoignable")
+    assert c._veut_tailscale("pi")
+    ordres = _commandes(monkeypatch, {"tailscale-marche": {"ok": True, "ip": "100.88.14.3"}})
+    asyncio.run(c._gerer_tailscale("pi", c.liens["pi"], {"installe": True, "actif": False}))
+    assert ordres == ["tailscale-marche"]
+    # un démarrage raté n'est pas retenté en boucle
+    c.ts_info["pi"] = {"installe": True, "actif": False}
+    asyncio.run(c._gerer_tailscale("pi", c.liens["pi"], {"installe": True, "actif": False}))
+    assert ordres == ["tailscale-marche"]
+
+
+def test_appareil_sans_tailscale_n_est_pas_touche(c, monkeypatch):
+    c.liens["pi"] = Faux()
+    ordres = _commandes(monkeypatch, {})
+    asyncio.run(c._gerer_tailscale("pi", c.liens["pi"], {"installe": False, "actif": False}))
+    assert ordres == [] and not c._tailscale_eteint("pi")
+
+
+def test_route_tailscale_eteinte_n_est_pas_sondee(c, monkeypatch):
+    _avec_tailscale(c)
+    c.ts_info["pi"] = {"installe": True, "actif": False}
+    sondees = []
+
+    async def sonder(id_, route):
+        sondees.append(route["id"])
+    monkeypatch.setattr(c, "sonder_route", sonder)
+    asyncio.run(c.sonder_routes("pi"))
+    assert "tailscale" not in sondees and "pont" in sondees

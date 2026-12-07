@@ -2,7 +2,7 @@
 // (mêmes classes, mêmes arcs dégradés, même faisceau qui tourne, voir radar.css), avec les changements
 // demandés : cercle complet, centre sans logo, pastilles avec un motif d'appareil, fils de connexion.
 // Disque extérieur = Internet (boîte aux lettres), disque intérieur = réseau local.
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useRef, useSyncExternalStore } from "react";
 import "./radar.css";
 import * as SVG from "./glyphesSvg";
 
@@ -132,16 +132,28 @@ function Fil({ id, q }: { id: string; q: Pose }) {
   );
 }
 
-export function Radar({ points, actif, onActif, onChoisir, balaye, onScan, titrePc }: {
+export function Radar({ points, actif, onActif, onChoisir, balaye, onScan, onScanProfond, titrePc }: {
   points: PointRadar[];
   actif: string | null;
   onActif: (cle: string | null) => void;
   onChoisir: (cle: string) => void;
   balaye: boolean;
   onScan: () => void;
+  onScanProfond?: () => void;
   titrePc: string;
 }) {
   const { pos, masques } = useMemo(() => placer(points), [points]);
+  // un clic lance le scan simple ; un double clic le scan profond (le premier clic est annulé)
+  const minuteur = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clic = () => {
+    if (minuteur.current) clearTimeout(minuteur.current);
+    minuteur.current = setTimeout(() => { minuteur.current = null; onScan(); }, 260);
+  };
+  const doubleClic = () => {
+    if (minuteur.current) clearTimeout(minuteur.current);
+    minuteur.current = null;
+    (onScanProfond ?? onScan)();
+  };
   return (
     <div className={`rd3${balaye ? " balaye" : ""}`}>
       <Degrades />
@@ -190,9 +202,10 @@ export function Radar({ points, actif, onActif, onChoisir, balaye, onScan, titre
             <button
               type="button"
               className="rd3-centre relative z-30 flex rounded-full border bg-white dark:backdrop-blur-md shadow-black-950/10 dark:bg-background size-16 border-black/20 shadow-xl dark:border-white/25 dark:shadow-white/15"
-              onClick={onScan}
+              onClick={clic}
+              onDoubleClick={doubleClic}
               disabled={balaye}
-              title={balaye ? "Scan en cours…" : "Lancer un scan"}
+              title={balaye ? "Scan en cours…" : "Clic : scan du réseau · double clic : scan profond"}
               aria-label={balaye ? "Scan en cours" : "Lancer un scan du réseau"}
             >
               <div className="m-auto size-fit">

@@ -11,7 +11,7 @@ import { naviguer } from "../outils";
 
 const fr = (f: string, e: string) => (document.documentElement.lang === "en" ? e : f);
 
-type Ligne = PointRadar & { action: "ajouter" | "accepter" | "code" | "ouvrir"; adresse?: string; id?: string };
+type Ligne = PointRadar & { action: "ajouter" | "accepter" | "code" | "ouvrir" | "aucune"; adresse?: string; id?: string; via?: string };
 
 const ORDRE: Record<EtatPoint, number> = { attente: 0, connecte: 1, detecte: 2, hors: 3 };
 const ETIQUETTE: Record<EtatPoint, [string, string]> = {
@@ -23,15 +23,16 @@ const ETIQUETTE: Record<EtatPoint, [string, string]> = {
 
 export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
   occupe: boolean;
-  ajouter: (adresse: string) => void;
-  appairer: (adresse: string, code: string) => void;
+  ajouter: (adresse: string, via?: string) => void;
+  appairer: (adresse: string, code: string, via?: string) => void;
   accueil: any;
   repondre: (id: string, accepter: boolean) => void;
 }) {
   useLangue();
   const appareils = useEtat((e) => e.appareils);
-  const [reseau, setReseau] = useState<any[]>([]);
-  const [codes, setCodes] = useState<any[]>([]);
+  const [hotes, setHotes] = useState<any[]>([]);
+  const [relais, setRelais] = useState<any[]>([]);
+  const [profond, setProfond] = useState(false);
   const [balaye, setBalaye] = useState(true);
   const [actif, setActif] = useState<string | null>(null);
   const [code, setCode] = useState("");
@@ -40,21 +41,22 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
   // Le radar ne tourne que pendant un scan (balaye).
   const enCours = useRef(false);
   const vivant = useRef(true);
-  const scanner = useCallback(async () => {
+  const scanner = useCallback(async (prof = false) => {
     if (enCours.current) return;
     enCours.current = true;
     setBalaye(true);
-    const [r, c] = await Promise.all([api<any[]>("/api/appareils/reseau").catch(() => []), api<any[]>("/api/appairage/radar").catch(() => [])]);
+    setProfond(prof);
+    const r = await api<any>(`/api/radar${prof ? "?profond=true" : ""}`).catch(() => ({ hotes: [], relais: [] }));
     enCours.current = false;
     if (!vivant.current) return;
-    setReseau(r);
-    setCodes(c);
+    setHotes(r.hotes ?? []);
+    setRelais(r.relais ?? []);
     setBalaye(false);
   }, []);
   useEffect(() => {
     vivant.current = true;
     scanner();
-    const t = setInterval(scanner, 8000);
+    const t = setInterval(() => scanner(false), 8000);
     return () => {
       vivant.current = false;
       clearInterval(t);
@@ -75,17 +77,27 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
     for (const x of accueil?.attente ?? []) {
       l.push({ cle: `m:${x.id}`, id: x.id, nom: x.nom, sous: [x.code ? `${fr("code", "code")} ${x.code}` : "", x.modele, x.ip].filter(Boolean).join(" · "), genre: genreDe(`${x.nom} ${x.modele ?? ""}`), etat: "attente", lien: "internet", action: "accepter" });
     }
-    const adressesCodes = new Set<string>();
-    for (const c of codes) {
-      adressesCodes.add(c.adresse);
-      l.push({ cle: `c:${c.adresse}`, adresse: c.adresse, nom: c.nom, sous: c.carte || c.processeur || c.adresse, genre: genreDe(`${c.nom} ${c.carte ?? ""} ${c.processeur ?? ""}`), etat: "attente", lien: "local", action: "code" });
-    }
-    for (const r of reseau) {
-      if (r.deja_ajoute || r.adresses.some((a: string) => adressesCodes.has(a))) continue;
-      l.push({ cle: `r:${r.adresses[0]}`, adresse: r.adresses[0], nom: r.nom || r.hote || r.adresses[0], sous: r.adresses[0], genre: genreDe(`${r.nom ?? ""} ${r.hote ?? ""}`), etat: "detecte", lien: "local", action: "ajouter" });
+    for (const h of hotes) {
+      if (h.deja_ajoute) continue;
+      const via = h.via?.id as string | undefined;
+      const reperage = via ? fr(`vu par ${h.via.nom}`, `seen by ${h.via.nom}`) : "";
+      const cle = `h:${via ?? "pc"}:${h.adresse}`;
+      if (h.edgeslab) {
+        const e = h.edgeslab;
+        l.push({ cle, adresse: h.adresse, via, nom: e.nom || h.adresse, sous: [e.carte || e.processeur || h.adresse, reperage].filter(Boolean).join(" · "), genre: genreDe(`${e.nom} ${e.carte ?? ""} ${e.processeur ?? ""}`), etat: "attente", lien: "local", action: "code" });
+        continue;
+      }
+      const ssh = (h.ports ?? []).includes(22);
+      const nom = h.nom || (h.fabricant && !/aléatoire/.test(h.fabricant) ? `${h.fabricant}` : h.adresse);
+      const type = /aléatoire/.test(h.fabricant ?? "") ? "téléphone" : "";
+      l.push({
+        cle, adresse: h.adresse, via, nom,
+        sous: [h.adresse, ssh ? "SSH" : fr("sans SSH", "no SSH"), h.fabricant && !/aléatoire/.test(h.fabricant) ? "" : "", reperage].filter(Boolean).join(" · "),
+        genre: genreDe(`${nom} ${h.fabricant ?? ""} ${type}`), etat: "detecte", lien: "local", action: ssh ? "ajouter" : "aucune",
+      });
     }
     return l;
-  }, [appareils, accueil, codes, reseau]);
+  }, [appareils, accueil, hotes]);
 
   const liste = [...lignes].sort((a, b) => ORDRE[a.etat] - ORDRE[b.etat]);
   const choisir = (cle: string) => {
@@ -95,13 +107,22 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
 
   return (
     <div className="rd-zone">
-      <Radar points={liste} actif={actif} onActif={setActif} onChoisir={choisir} balaye={balaye} onScan={scanner} titrePc={fr("Ce PC", "This PC")} />
+      <Radar points={liste} actif={actif} onActif={setActif} onChoisir={choisir} balaye={balaye} onScan={() => scanner(false)} onScanProfond={() => scanner(true)} titrePc={fr("Ce PC", "This PC")} />
       <div className="rd2-bas">
         <div className="rd2-statut" role="status">
           {balaye ? <LoaderCircle size={13} className="tourne" /> : <span className="rd-pastille" />}
-          {balaye ? fr("Balayage du réseau…", "Scanning the network…") : fr(`${liste.length} appareil${liste.length > 1 ? "s" : ""} trouvé${liste.length > 1 ? "s" : ""}`, `${liste.length} device${liste.length > 1 ? "s" : ""} found`)}
+          {balaye ? (profond ? fr("Balayage profond du réseau et des relais…", "Deep scan of the network and relays…") : fr("Balayage du réseau…", "Scanning the network…")) : fr(`${liste.length} appareil${liste.length > 1 ? "s" : ""} trouvé${liste.length > 1 ? "s" : ""}`, `${liste.length} device${liste.length > 1 ? "s" : ""} found`)}
         </div>
       </div>
+
+      {relais.filter((r) => !r.ok).map((r) => (
+        <p key={r.id} className="tres-faible petit" role="alert">
+          {fr(`${r.nom} n'a pas pu balayer son réseau : ${r.erreur}`, `${r.nom} could not scan its network: ${r.erreur}`)}
+        </p>
+      ))}
+      <p className="tres-faible petit">
+        {fr("Double clic sur le PC : balayage profond (tous les appareils qui répondent, aussi à travers vos appareils connectés).", "Double-click the PC: deep scan (every device that answers, also through your connected devices).")}
+      </p>
 
       <ul className="rd-liste">
         {liste.length === 0 && (
@@ -128,7 +149,7 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
             <span className={`rd-tag ${p.etat}`}>{fr(...ETIQUETTE[p.etat])}</span>
             <span className="rd-action">
               {p.action === "ajouter" && (
-                <button className="btn petit" disabled={occupe} onClick={() => ajouter(p.adresse!)}>{fr("Ajouter", "Add")}</button>
+                <button className="btn petit" disabled={occupe} onClick={() => ajouter(p.adresse!, p.via)}>{fr("Ajouter", "Add")}</button>
               )}
               {p.action === "accepter" && (
                 <>
@@ -147,9 +168,9 @@ export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {
                     value={actif === p.cle || code ? code : ""}
                     onFocus={() => setActif(p.cle)}
                     onChange={(e) => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""))}
-                    onKeyDown={(e) => e.key === "Enter" && code.length === 5 && !occupe && appairer(p.adresse!, code)}
+                    onKeyDown={(e) => e.key === "Enter" && code.length === 5 && !occupe && appairer(p.adresse!, code, p.via)}
                   />
-                  <button className="btn principal petit" disabled={code.length !== 5 || occupe} onClick={() => appairer(p.adresse!, code)}>{fr("Appairer", "Pair")}</button>
+                  <button className="btn principal petit" disabled={code.length !== 5 || occupe} onClick={() => appairer(p.adresse!, code, p.via)}>{fr("Appairer", "Pair")}</button>
                 </>
               )}
               {p.action === "ouvrir" && (

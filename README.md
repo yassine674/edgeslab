@@ -290,7 +290,12 @@ Les clés restent dans la base du PC et ne sont jamais renvoyées au navigateur 
 - **Hugging Face** (`hf_…`) : modèles à accès restreint et limites de téléchargement plus larges (remplace la variable `HF_TOKEN`).
 
 Tailscale sur un edge est une **option du script d'installation**, jamais lancée par défaut (il occupe de la mémoire) :
-`install.sh --tailscale [--cle-tailscale <clé>]`. L'agent détecte ensuite Tailscale tout seul. Funnel (adresse publique de
+`install.sh --tailscale [--cle-tailscale <clé>]`. L'agent détecte ensuite Tailscale tout seul. Une fois l'appareil dans le tailnet, le
+script **éteint** le service Tailscale (il garde l'installation et la connexion) et autorise l'agent à le rallumer, rien
+d'autre (règle sudo `/etc/sudoers.d/edgeslab-tailscale` : `systemctl start|stop tailscaled`). EdgesLab l'allume quand
+« Tailscale » est la route choisie (ou quand toutes les autres routes ont échoué, en secours) et l'éteint dès qu'une autre
+route prend le relais. Pour le laisser allumé en permanence : `--tailscale-toujours`. Limite : pour le rallumer, il faut
+un lien déjà ouvert avec l'appareil (par une autre route). Funnel (adresse publique de
 l'accueil) reste à la charge de l'utilisateur : son propre Funnel ou son propre domaine.
 
 ## Interface de l'edge
@@ -433,3 +438,15 @@ Aucune mesure n'a encore été faite sur la Raspberry Pi ni sur la Jetson.
 ## Plus tard (version avancée)
 
 - Route iroh (tunnel sans adresse publique) : voir `FEUILLE_DE_ROUTE.md`.
+
+## Radar : détection simple, profonde et à travers les appareils connectés
+
+- **Clic sur le PC** au centre du radar : balayage simple (appareils EdgesLab à appairer, machines SSH).
+- **Double clic** : balayage profond (10 ports, plus tout ce que la table ARP du PC connaît : téléphones, téléviseurs...).
+  Le fabricant est reconnu pour Raspberry Pi et NVIDIA ; une adresse MAC aléatoire est signalée comme téléphone ou
+  portable probable (liste courte, pas une base complète).
+- **Relais** : chaque appareil déjà connecté balaie ses propres réseaux (commande `radar` de l'agent) et le PC fusionne.
+  Une Raspberry Pi branchée en RJ45 sur la Jetson apparaît ainsi, « vue par Jetson ». **Ajouter** ou **Appairer** passe
+  alors par la Jetson (tunnel ouvert par le relais), la route « via Jetson » est créée, et le moteur de routes bascule
+  tout seul vers une route meilleure (directe, iroh, Tailscale) dès qu'elle fonctionne.
+- Un relais qui ne peut pas balayer est signalé sous le radar. API : `GET /api/radar?profond=true`.

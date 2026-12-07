@@ -232,3 +232,10 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - Yassine fait lui-même `git push` et les tags.
 - La Jetson du stage est sous Ubuntu 20.04 (glibc 2.31), L4T 32.6.1, CUDA 10.2, 3,9 Go de RAM.
 - Le jour de la présentation : PC, Jetson et Pi sur le même réseau local.
+
+## Détection des appareils améliorée (2026-12-07, avant la phase 8)
+- [x] Radar profond (double clic sur le PC) : 10 ports + table ARP, fabricant et type probable.
+- [x] Les appareils connectés servent de relais : ils balaient leurs réseaux, le PC fusionne (`radar.py`, commande `radar`).
+- [x] Ajouter / appairer à travers un relais (tunnel), puis bascule automatique vers la meilleure route.
+- [x] Tailscale à la demande : installé et connecté mais éteint ; allumé quand c'est la route choisie ou en secours, éteint sinon.
+- [ ] À vérifier sur les vrais appareils : Raspberry Pi vue par la Jetson, démarrage/arrêt réel de tailscaled, règle sudo.

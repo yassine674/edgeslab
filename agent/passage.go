@@ -25,6 +25,8 @@ package main
 //	iroh                        ticket du tunnel iroh (joindre l'appareil sans adresse publique)
 //	tailscale                   adresse de l'appareil dans le tailnet (si Tailscale est installé et connecté)
 //	voisins                     appareils vus sur ses réseaux (pour trouver ceux branchés derrière)
+//	radar [profond]             balaie ses réseaux locaux et dit ce qu'il y voit (ports, MAC, appareils EdgesLab à appairer)
+//	tailscale-marche | tailscale-arret   démarre ou arrête Tailscale (installé mais éteint tant qu'une route ne l'utilise pas)
 //	sonder <ip> <port>          mesure le temps de connexion TCP vers une adresse privée (relais : le PC compare les routes)
 //	debit <Mo>                  envoie <Mo> Mo de données neutres sur la sortie (le PC en déduit le débit de la route)
 //	oublier-pc                  retire la clé du PC de ~/.ssh/authorized_keys (appareil oublié)
@@ -177,6 +179,15 @@ func Passage(c *Config) int {
 	case "tailscale":
 		// adresse de l'appareil dans le tailnet, si Tailscale est installé et connecté (sinon vide)
 		repondre(DetecterTailscale())
+		return 0
+	case "radar":
+		repondre(map[string]any{"hotes": Balayer(arg(1) == "profond")})
+		return 0
+	case "tailscale-marche":
+		repondre(DemarrerTailscale())
+		return 0
+	case "tailscale-arret":
+		repondre(ArreterTailscale())
 		return 0
 	case "voisins":
 		// appareils vus par celui-ci sur ses réseaux (table ARP) : aide à trouver une Jetson

@@ -150,17 +150,35 @@ async def api_radar():
     return await AP.radar(vus)
 
 
+@app.get("/api/radar")
+async def api_radar_complet(profond: bool = False):
+    """Tous les appareils visibles : depuis le PC et à travers chaque appareil déjà joint (qui balaie ses réseaux).
+    profond=true : montre aussi tout ce qui répond (téléphones, téléviseurs...), pas seulement les appareils ajoutables."""
+    from . import radar as RA
+    return await RA.radar(etat.concentrateur, etat.stockage, profond)
+
+
 @app.post("/api/appairage")
 async def api_appairer(corps: dict):
     """{adresse, code} -> appairage, puis la même détection que l'ajout par mot de passe."""
     adresse = (corps.get("adresse") or "").strip()
     if not adresse:
         raise HTTPException(422, "choisissez un appareil ou entrez son adresse")
+    via = corps.get("via") or None          # appareil relais : l'appareil à appairer n'est visible que de lui
+    tunnel = None
     try:
-        a = await AP.appairer(adresse, corps.get("code"), etat.cle_publique)
+        if via:
+            try:
+                tunnel = await etat.concentrateur.tunnel_vers(via, adresse, AP.PORT)
+            except S.ErreurSSH as e:
+                raise HTTPException(422, str(e)) from e
+        a = await AP.appairer(adresse, corps.get("code"), etat.cle_publique, tunnel=tunnel)
     except AP.ErreurAppairage as e:
         raise HTTPException(422, str(e)) from e
-    return await etat.installations.connecter(adresse, adresse, int(a.get("port") or 22), a["utilisateur"], a["cle_hote"])
+    finally:
+        if tunnel:
+            tunnel.close()
+    return await etat.installations.connecter(adresse, adresse, int(a.get("port") or 22), a["utilisateur"], a["cle_hote"], via=via)
 
 
 @app.get("/api/appareils/{id_}")
