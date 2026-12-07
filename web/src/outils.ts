@@ -89,7 +89,7 @@ export function libelleEtat(e: EtatEdge): string {
     travail: t("En train de travailler"),
     termine: t("Travail terminé"),
     repos: t("Au repos"),
-    hors: t("Hors ligne"),
+    hors: t("Hors connexion"),
     attente: t("En attente d'approbation"),
     erreur: t("Erreur"),
   }[e];

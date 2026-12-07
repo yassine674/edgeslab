@@ -107,3 +107,19 @@ def test_auto_prefere_tailscale_a_internet_et_au_relais_si_vitesse_proche():
     routes = [_r("pont", "pont"), _r("tailscale", "tailscale")]
     m = {"pont": {"ok": True, "latence_ms": 60}, "tailscale": {"ok": True, "latence_ms": 65}}
     assert R.classer(routes, m, "auto")[0]["id"] == "tailscale"
+
+
+def test_une_adresse_100_x_est_reconnue_comme_une_route_tailscale():
+    """Appareil ajouté à la main avec son adresse Tailscale : ce n'est pas une route « réseau local »."""
+    a = {"id": "j", "connexion": {"hote": "100.88.14.3", "port": 22}, "materiel": {"reseau": {"adresses": ["192.168.1.30", "100.88.14.3"]}}}
+    r = R.possibles(a, [a], {})
+    types = {x["id"]: x["type"] for x in r}
+    assert types["tailscale"] == "tailscale"
+    assert "direct:100.88.14.3" not in types                         # plus classée « direct »
+    assert types["direct:192.168.1.30"] == "direct"
+    assert sum(1 for x in r if x["type"] == "tailscale") == 1        # annoncée aussi par l'appareil : une seule route
+
+
+def test_est_tailscale():
+    assert R.est_tailscale("100.64.0.1") and R.est_tailscale("100.127.255.254")
+    assert not R.est_tailscale("100.128.0.1") and not R.est_tailscale("192.168.1.2") and not R.est_tailscale("pas une ip")

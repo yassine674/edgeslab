@@ -64,3 +64,16 @@ def test_decrire_une_image_vide_est_refuse(tmp_path):
     m = M.Media(st, None, None, None, None, tmp_path / "images")
     with pytest.raises(ErreurAppareil):
         m.lancer_dans_discussion(d, "   ")
+
+
+def test_les_reglages_d_image_du_plus_sont_transmis_et_la_graine_vide_reste_aleatoire(tmp_path):
+    from edgeslab.stockage import Stockage
+    st = Stockage(tmp_path / "t.db")
+    d = st.creer_discussion("a1", "m", {})
+    m = M.Media(st, None, None, None, None, tmp_path / "images")
+    vus = []
+    m.lancer_image = lambda app, mod, reg, discussion=None: vus.append(reg) or "t"
+    m.lancer_dans_discussion(d, "un chat", {"etapes": 8, "largeur": 384, "hauteur": 384, "graine": 99, "inconnu": 1})
+    m.lancer_dans_discussion(d, "un chien", {"etapes": 2, "graine": None})
+    assert vus[0] == {"graine": 99, "etapes": 8, "largeur": 384, "hauteur": 384, "prompt": "un chat"}
+    assert vus[1]["etapes"] == 2 and vus[1]["graine"] > 0 and "inconnu" not in vus[0]

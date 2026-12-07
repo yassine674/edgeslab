@@ -1,6 +1,6 @@
 // Assistant de choix de modèle : quelques questions (usage, français, priorité, longueur des textes),
 // puis les modèles classés pour chaque appareil, avec les raisons (serveur/edgeslab/assistant.py).
-import { Brain, Code2, Cpu, FileSearch, FileText, Gauge, Headphones, Image, ImagePlus, Languages, MessageSquare, Mic, PenLine, Search } from "lucide-react";
+import { Brain, Lock, Code2, Cpu, FileSearch, FileText, Gauge, Headphones, Image, ImagePlus, Languages, MessageSquare, Mic, PenLine, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useEtat } from "../api";
 import { MarqueAppareil, Squelette, Verdict } from "../components/commun";
@@ -35,7 +35,7 @@ type Reco = {
   memoire: number; utilisable: number; verdict: string; contexte: number; nb_param: number; raisons: string[]; alertes: string[];
 };
 type Guide = { usage: string; disponible: boolean; message?: string; media?: { id: string; nom: string; taille_octets: number; en_stock: boolean }[]; appareils: ParAppareil[]; etapes: { appareil: string; nom: string; ram: number; trouves: number; lus: number; selection?: number }[] };
-type ParAppareil = { appareil: string; nom: string; recommandes: Reco[]; autres: Reco[]; trop_gros: string[] };
+type ParAppareil = { appareil: string; nom: string; recommandes: Reco[]; autres: Reco[]; trop_gros: string[]; proteges?: { depot: string; nom: string; telechargements: number }[] };
 
 function Segmente({ valeur, options, changer, nom }: { valeur: string; options: [string, string][]; changer: (v: string) => void; nom: string }) {
   return (
@@ -297,6 +297,16 @@ export function Choisir() {
                       </li>
                     ))}
                   </ol>
+                )}
+                {(r.proteges?.length ?? 0) > 0 && (
+                  <div className="petit" style={{ margin: "12px 0 0" }}>
+                    <div className="faible"><Lock size={12} style={{ verticalAlign: -1 }} /> {fr("Protégés sur Hugging Face (licence à accepter, jeton nécessaire dans Paramètres)", "Gated on Hugging Face (licence to accept, token needed in Settings)")}</div>
+                    <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 6 }}>
+                      {r.proteges!.map((x) => (
+                        <a key={x.depot} className="etiquette" href={`https://huggingface.co/${x.depot}`} target="_blank" rel="noreferrer" title={x.depot}><Lock size={11} /> {x.nom}</a>
+                      ))}
+                    </div>
+                  </div>
                 )}
                 {(r.autres.length > 0 || r.trop_gros.length > 0) && (
                   <p className="tres-faible petit" style={{ margin: "10px 0 0" }}>

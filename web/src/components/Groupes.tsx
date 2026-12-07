@@ -45,7 +45,7 @@ export function GroupesEdges({ appareils }: { appareils: Appareil[] }) {
             <span style={{ display: "grid", gap: 2 }}>
               {g.membres_detail.map((m) => (
                 <span key={m.id} className="num">
-                  {m.nom} · {m.en_ligne ? (m.modele ? nomModele(m.modele) : fr("aucun modèle chargé", "no model loaded")) : t("Hors ligne")}
+                  {m.nom} · {m.en_ligne ? (m.modele ? nomModele(m.modele) : fr("aucun modèle chargé", "no model loaded")) : t("Hors connexion")}
                   {m.file > 0 ? ` · ${m.file} ${fr("en cours", "running")}` : ""}
                 </span>
               ))}
@@ -114,7 +114,7 @@ function FormulaireGroupe({ existant, appareils, fermer, apres }: { existant: G 
           <label key={a.id} className={`repartition-aide${a.en_ligne ? "" : " hors"}`}>
             <input type="checkbox" checked={membres.includes(a.id)} onChange={() => basculer(a.id)} />
             <span>{a.nom}</span>
-            <span className="tres-faible petit">{a.en_ligne ? a.fiche.nom_carte : t("Hors ligne")}</span>
+            <span className="tres-faible petit">{a.en_ligne ? a.fiche.nom_carte : t("Hors connexion")}</span>
           </label>
         ))}
       </div>

@@ -233,6 +233,12 @@ async def api_accueil_url(corps: dict):
     return etat.accueil.etat()
 
 
+@app.post("/api/accueil/auto")
+async def api_accueil_auto(corps: dict):
+    etat.accueil.regler_acceptation_auto(bool(corps.get("actif")))
+    return etat.accueil.etat()
+
+
 @app.post("/api/accueil/lien/regenerer")
 async def api_accueil_regenerer():
     etat.accueil.regenerer()
@@ -967,9 +973,12 @@ async def api_assistant(corps: dict):
     par appareil, avec les raisons. Vitesses mesurées lues dans les tests déjà faits."""
     if corps.get("usage") not in AS.USAGES:
         raise HTTPException(422, "usage inconnu")
+    voulus = set(corps.get("appareils") or ([corps["appareil"]] if corps.get("appareil") else []))
     etats = [e for e in etat.concentrateur.etats() if e["statut"] == "approuve" and (e["materiel"] or {}).get("ram_totale")
-             and (not corps.get("appareil") or e["id"] == corps["appareil"])]
+             and (not voulus or e["id"] in voulus)]
     appareils = [{"id": e["id"], "nom": e["nom"], "profil": _profil_appareil(e)} for e in etats]
+    if corps.get("groupe"):
+        appareils = GD.groupe(appareils)
     mesurees = AS.vitesses_mesurees(etat.stockage.taches(None, "test", 500))
     return AS.recommander(corps, etat.catalogue.selection(), appareils, mesurees)
 
@@ -1159,7 +1168,7 @@ async def api_message(id_: str, corps: dict):
         raise HTTPException(404, "discussion introuvable")
     modele = etat.stockage.modele(d["modele"]) or {}
     if modele.get("categorie") == "generation":      # Discuter avec un modèle d'images : le message est la description de l'image
-        return {"tache": etat.media.lancer_dans_discussion(id_, corps["contenu"])}
+        return {"tache": etat.media.lancer_dans_discussion(id_, corps["contenu"], corps.get("reglages_image"))}
     tache = etat.execution.lancer_reponse(id_, corps["contenu"], corps.get("image"))
     return {"tache": tache}
 

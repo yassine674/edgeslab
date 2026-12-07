@@ -73,6 +73,14 @@ class Accueil:
         self.ouvert_jusqua = time.time() + secondes
 
     @property
+    def acceptation_auto(self) -> bool:
+        return bool(self.reglages.get("acceptation_auto", True))
+
+    def regler_acceptation_auto(self, actif: bool):
+        self.reglages["acceptation_auto"] = bool(actif)
+        self._ecrire()
+
+    @property
     def ouvert(self):
         return time.time() < self.ouvert_jusqua
 
@@ -95,7 +103,7 @@ class Accueil:
         return f"curl -fsSL {base}/i/{self.jeton} | bash" if base else None
 
     def etat(self):
-        return {"url": self.reglages.get("url"), "jeton": self.jeton, "commande": self.commande(), "lien": self.lien,
+        return {"url": self.reglages.get("url"), "jeton": self.jeton, "acceptation_auto": self.acceptation_auto, "commande": self.commande(), "lien": self.lien,
                 "attente": [{"id": i, "nom": a["nom"], "modele": (a.get("materiel") or {}).get("modele"),
                              "architecture": (a.get("materiel") or {}).get("architecture"), "ip": a.get("ip"),
                              "code": a.get("code") or "", "vu": a["vu"], "etat": a["etat"]} for i, a in self.attente.items() if a["etat"] == "attente"]}
@@ -126,6 +134,12 @@ class Accueil:
                              "version": corps.get("version"), "code": re.sub(r"[^A-Z0-9]", "", str(corps.get("code") or "").upper())[:5],
                              "secret_hash": _empreinte_secret(secret), "ip": ip,
                              "vu": time.time(), "etat": (deja or {}).get("etat", "attente")}
+        # le jeton long est la clé d'entrée et la porte n'est ouverte que pendant « Ajouter un appareil » : un appareil
+        # qui frappe avec cette clé est accepté tout de suite (réglage « acceptation_auto », actif par défaut)
+        a = self.attente[id_]
+        if a["etat"] == "attente" and self.acceptation_auto and self.ouvert and a["utilisateur"] and a["cle_hote"]:
+            self.accepter(id_)
+            return {"etat": "accepte"}
         if nouveau:
             self._publier()
         return {"etat": self.attente[id_]["etat"]}

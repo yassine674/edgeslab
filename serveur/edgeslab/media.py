@@ -148,7 +148,7 @@ class Media:
         return self.taches.lancer("image", travail, appareil=appareil_id, modele=modele_id, parametres=reglages)
 
     # --- images dans une discussion (Discuter) ---------------------------------------------------
-    def lancer_dans_discussion(self, discussion_id, contenu):
+    def lancer_dans_discussion(self, discussion_id, contenu, reglages=None):
         """Un message d'une discussion dont le modèle crée des images : le texte est la description de l'image."""
         d = self.stockage.discussion(discussion_id)
         if not d:
@@ -158,7 +158,8 @@ class Media:
         self.stockage.ajouter_message(discussion_id, "user", contenu)
         if not d["titre"]:
             self.stockage.modifier_discussion(discussion_id, titre=contenu.strip().splitlines()[0][:60])
-        return self.lancer_image(d["appareil"], d["modele"], {"prompt": contenu, "graine": random.randrange(1, 10 ** 9)},
+        r = {k: v for k, v in (reglages or {}).items() if k in ("etapes", "largeur", "hauteur", "graine") and v}
+        return self.lancer_image(d["appareil"], d["modele"], {"graine": random.randrange(1, 10 ** 9), **r, "prompt": contenu},
                                  discussion=discussion_id)
 
     def noter_dans_discussion(self, discussion_id, image_id, params, reponse):

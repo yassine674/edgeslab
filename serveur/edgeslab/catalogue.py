@@ -115,6 +115,10 @@ class Catalogue:
         self._cache = {}
         self._en_cours = {}
 
+    @property
+    def a_jeton_hf(self) -> bool:
+        return "Authorization" in self._http.headers
+
     def definir_jeton_hf(self, jeton):
         """Jeton Hugging Face saisi dans l'interface (None : le retirer)."""
         if jeton:

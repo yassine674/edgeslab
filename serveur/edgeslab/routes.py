@@ -37,6 +37,18 @@ def adresses_locales(a):
     return [x for x in toutes if _locale(x)]
 
 
+TAILSCALE_PLAGE = ipaddress.ip_network("100.64.0.0/10")      # adresses distribuées par Tailscale (CGNAT)
+
+
+def est_tailscale(ip):
+    """Une adresse 100.64.0.0/10 est une adresse de tailnet : la route qui l'utilise est une route Tailscale, même si
+    l'appareil a été ajouté à la main avec cette adresse."""
+    try:
+        return ipaddress.ip_address(ip) in TAILSCALE_PLAGE
+    except ValueError:
+        return False
+
+
 def possibles(a, appareils, voisins):
     """Routes possibles pour l'appareil `a`.
 
@@ -47,6 +59,10 @@ def possibles(a, appareils, voisins):
     routes, vus = [], set()
 
     def ajouter(r):
+        if r["type"] == "direct" and est_tailscale(r["hote"]):
+            r = {"id": "tailscale", "type": "tailscale", "hote": r["hote"], "port": r["port"]}
+        if r["type"] == "tailscale" and any(x["type"] == "tailscale" for x in routes):
+            return                                  # une seule route Tailscale par appareil
         if r["id"] not in vus:
             vus.add(r["id"])
             routes.append(r)

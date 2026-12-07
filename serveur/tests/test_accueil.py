@@ -26,6 +26,7 @@ def accueil(tmp_path):
     stockage = Stockage(tmp_path / "t.db")
     a = Accueil(tmp_path, agents, "ssh-ed25519 AAAAcle pc", Evenements(), stockage)
     a.ouvrir_inscription()
+    a.regler_acceptation_auto(False)   # les tests d'acceptation manuelle ; l'automatique a son propre test
     return a, application(a, agents)
 
 
@@ -111,3 +112,17 @@ def test_inscription_fermee_sauf_page_ajouter_ouverte(accueil):
     a.ouvert_jusqua = 0   # déjà en attente : il peut continuer d'interroger son statut et se réinscrire
     assert c.post("/inscrire", json=_corps(a)).json() == {"etat": "attente"}
     assert c.get("/statut/7e6af7ec43a0f316", params={"secret": "s" * 32}).json() == {"etat": "attente"}
+
+
+def test_acceptation_automatique_pendant_l_ajout(accueil):
+    a, app = accueil
+    c = TestClient(app)
+    a.regler_acceptation_auto(True)
+    assert c.post("/inscrire", json=_corps(a)).json() == {"etat": "accepte"}
+    assert a.etat()["attente"] == [] and a.stockage.appareil("7e6af7ec43a0f316")["statut"] == "approuve"
+    # sans clé SSH de l'appareil : reste en attente (rien à autoriser)
+    r = c.post("/inscrire", json=_corps(a, id="aaaaaaaaaaaaaaaa", cle_hote="")).json()
+    assert r == {"etat": "attente"}
+    # réglage coupé : retour à l'acceptation manuelle
+    a.regler_acceptation_auto(False)
+    assert c.post("/inscrire", json=_corps(a, id="bbbbbbbbbbbbbbbb")).json() == {"etat": "attente"}

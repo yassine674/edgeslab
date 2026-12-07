@@ -169,7 +169,7 @@ export function Repartition({ depot, principal, formats, format: formatPropose, 
                 <input type="checkbox" checked={aides.includes(a.id)} disabled={!a.en_ligne} onChange={() => basculer(a.id)} />
                 <MarqueAppareil a={a} petite />
                 <span>{a.nom}</span>
-                <span className="tres-faible petit">{a.en_ligne ? a.fiche.nom_carte : t("Hors ligne")}</span>
+                <span className="tres-faible petit">{a.en_ligne ? a.fiche.nom_carte : t("Hors connexion")}</span>
               </label>
             ))}
           </div>

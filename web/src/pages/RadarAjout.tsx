@@ -18,7 +18,7 @@ const ETIQUETTE: Record<EtatPoint, [string, string]> = {
   detecte: ["Détecté", "Detected"],
   attente: ["En attente", "Waiting"],
   connecte: ["Connecté", "Connected"],
-  hors: ["Hors ligne", "Offline"],
+  hors: ["Hors connexion", "Disconnected"],
 };
 
 export function RadarAjout({ occupe, ajouter, appairer, accueil, repondre }: {

@@ -5,6 +5,7 @@ import remarkGfm from "remark-gfm";
 import { api, rechargerStock, toast, useEtat, type Appareil } from "../api";
 import { Barre, MarqueAppareil, Squelette, Verdict } from "../components/commun";
 import { BarreMemoire } from "../components/graphiques";
+import { AssistantCatalogue, type SortieAssistant } from "../components/AssistantCatalogue";
 import { langueActuelle, raison, t, useLangue } from "../i18n";
 import { Choisir } from "./Choisir";
 import { Executer } from "./Executer";
@@ -85,6 +86,37 @@ export function CadreModeles({ actif, children }: { actif: string; children: Rea
   );
 }
 
+function ResultatGuide({ guide }: { guide: SortieAssistant }) {
+  const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
+  const par = guide.guide.appareils?.[0];
+  const reco: any[] = par?.recommandes ?? [];
+  return (
+    <div className="section">
+      <div className="section-tete">
+        <h2>{fr("Pour votre configuration", "For your setup")}</h2>
+        <span className="aide">{par?.nom} · {octets(guide.ram)}</span>
+      </div>
+      <div className="cartes-modeles">
+        {reco.length === 0 && <p className="tres-faible">{fr("Rien ne tient avec ces critères.", "Nothing fits these criteria.")}</p>}
+        {reco.map((r) => {
+          const url = `/modeles/fiche?depot=${encodeURIComponent(r.depot)}`;
+          return (
+            <a key={r.depot} className="carte-modele" href={url} onClick={(e) => lien(e, url)}>
+              <LogoModele nom={r.nom} />
+              <span className="carte-modele-texte">
+                <span className="carte-modele-nom">{r.nom}</span>
+                <span className="carte-modele-sous num">{r.format} · ≈ {octets(r.memoire)}{r.vitesse ? ` · ≈ ${Math.round(r.vitesse)} tok/s` : ""}</span>
+                <span className="carte-modele-desc">{(r.raisons ?? []).slice(0, 2).join(" · ")}</span>
+              </span>
+              <Verdict v={r.verdict} />
+            </a>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function Catalogue() {
   useLangue();
   const { params } = useRoute();
@@ -97,6 +129,10 @@ function Catalogue() {
   const [erreur, setErreur] = useState<string | null>(null);
   const appareils = useEtat((e) => e.appareils);
   const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
+  // fenêtre guidée : une fois par session à l'ouverture, ou à la demande
+  const [assistant, setAssistant] = useState(() => sessionStorage.getItem("catalogue-guide") !== "vu");
+  const [guide, setGuide] = useState<SortieAssistant | null>(null);
+  const fermerAssistant = () => (sessionStorage.setItem("catalogue-guide", "vu"), setAssistant(false));
 
   useEffect(() => {
     api<any[]>("/api/catalogue/selection").then(setSelection).catch(() => setSelection([]));
@@ -139,6 +175,10 @@ function Catalogue() {
 
   return (
     <CadreModeles actif="catalogue">
+          {assistant && <AssistantCatalogue onFermer={fermerAssistant} onFini={(s) => (setGuide(s), fermerAssistant())} />}
+          <p style={{ margin: "0 0 12px" }}>
+            <button className="btn petit" onClick={() => setAssistant(true)}>{t("Guide du catalogue")}</button>
+          </p>
           <div className="grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) auto", ["--gap" as any]: "12px", alignItems: "center" }}>
             <div className="recherche">
               <Search size={16} />
@@ -152,6 +192,8 @@ function Catalogue() {
               ))}
             </div>
           </div>
+
+          {guide && <ResultatGuide guide={guide} />}
 
           <div className="section">
             <div className="section-tete">

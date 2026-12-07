@@ -99,7 +99,7 @@ function Lanceur() {
               <Rangee
                 icone={<Cpu {...ic} />}
                 titre={t("Appareil")}
-                description={a ? `${a.fiche.nom_carte} · ${a.en_ligne ? t("En ligne") : t("Hors ligne")}` : t("Choisissez un appareil")}
+                description={a ? `${a.fiche.nom_carte} · ${a.en_ligne ? t("En ligne") : t("Hors connexion")}` : t("Choisissez un appareil")}
                 droite={
                   <select className="champ" value={appareil} onChange={(e) => setAppareil(e.target.value)} style={{ width: 240 }}>
                     <option value="" disabled>
@@ -108,7 +108,7 @@ function Lanceur() {
                     {approuves.map((x) => (
                       <option key={x.id} value={x.id}>
                         {x.nom}
-                        {x.en_ligne ? "" : ` (${t("Hors ligne").toLowerCase()})`}
+                        {x.en_ligne ? "" : ` (${t("Hors connexion").toLowerCase()})`}
                       </option>
                     ))}
                   </select>
@@ -184,11 +184,22 @@ function RaisonnementOptimisation({ x, r, etape, onInterrompre }: { x: Tache; r:
     { cle: "choix", titre: fr ? "Choix" : "Choice", sous: fr ? "Meilleur mesuré" : "Best measured" },
     { cle: "proposition", titre: "Proposition", sous: fr ? "Réglage" : "Setting" },
   ];
+  const [applique, setApplique] = useState<any | null>(null);
+  useEffect(() => {
+    if (!x.appareil || !x.modele) return;
+    const lire = () => api<any[]>(`/api/appareils/${x.appareil}/reglages-appliques`).then((l) => setApplique(l.find((y) => y.modele === x.modele) ?? null)).catch(() => {});
+    lire();
+    window.addEventListener("reglages-appliques", lire);
+    return () => window.removeEventListener("reglages-appliques", lire);
+  }, [x.appareil, x.modele]);
   const lignes: LigneRz[] = [];
   const enCours = x.etat === "en_cours";
-  let actif = 4;
+  // l'étape « Application » apparaît quand les réglages ont été appliqués, et reste dans l'historique du test
+  if (applique && !enCours) etapes.push({ cle: "application", titre: fr ? "Application" : "Applied", sous: fr ? "Gardé" : "Kept" });
+  let actif = etapes.length;
   const vit = (e: any) => (e.ecriture_tokens_s ? `${nombre(e.ecriture_tokens_s, 1)} tok/s` : "–");
   if (enCours) {
+    actif = 4;
     const m = /(\d+)\/(\d+)/.exec(etape);
     actif = m ? 1 : 0;
     lignes.push(m
@@ -206,6 +217,9 @@ function RaisonnementOptimisation({ x, r, etape, onInterrompre }: { x: Tache; r:
     lignes.push(r.ameliore
       ? { etape: "proposition", niveau: "ok", texte: fr ? "Gain mesuré par rapport aux réglages actuels" : "Measured gain over current settings", valeur: `${nombre(r.gain_pct, 0)} %` }
       : { etape: "proposition", niveau: "info", texte: fr ? "Les réglages actuels sont déjà les meilleurs mesurés : rien à changer" : "Current settings are already the best measured: nothing to change" });
+  }
+  if (!enCours && applique) {
+    lignes.push({ etape: "application", niveau: "ok", texte: fr ? "Réglages appliqués à ce modèle sur cet appareil (pris en compte aux prochains lancements)" : "Settings applied to this model on this device (used from the next launch)", valeur: applique.gain_pct != null ? `+${nombre(applique.gain_pct, 0)} %` : undefined });
   }
   return (
     <Raisonnement
@@ -427,7 +441,7 @@ function AppliquerReglages({ appareil, modele, reglages, gain }: { appareil: str
   const [occupe, setOccupe] = useState(false);
   const charger = () =>
     api<any[]>(`/api/appareils/${appareil}/reglages-appliques`)
-      .then((l) => setAppliques(l.find((x) => x.modele === modele) ?? null))
+      .then((l) => (setAppliques(l.find((x) => x.modele === modele) ?? null), window.dispatchEvent(new Event("reglages-appliques"))))
       .catch(() => setAppliques(null));
   useEffect(() => {
     charger();

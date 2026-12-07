@@ -79,3 +79,30 @@ async def test_le_curseur_change_les_requetes_de_tri():
     cat = FauxCatalogue([], {})
     await GD.guider(cat, {"usage": "code", "curseur": "rapidite"}, [APPAREIL], {})
     assert all(tri == "trendingScore" for _, _, tri in cat.requetes) and {q for q, _, _ in cat.requetes} == {"coder", "code"}
+
+
+def test_un_groupe_additionne_la_memoire_et_garde_la_bande_passante_la_plus_faible():
+    b = {**APPAREIL, "id": "a2", "nom": "pi", "profil": {**APPAREIL["profil"], "ram_totale": 8 * 1024 ** 3, "ram_disponible": 6 * 1024 ** 3, "bande_passante_go_s": 17}}
+    g = GD.groupe([APPAREIL, b])
+    assert len(g) == 1 and g[0]["id"] == "groupe" and g[0]["nom"] == "jetson + pi"
+    assert g[0]["profil"]["ram_totale"] == 12 * 1024 ** 3 and g[0]["profil"]["ram_disponible"] == 9 * 1024 ** 3
+    assert g[0]["profil"]["bande_passante_go_s"] == 17
+    assert GD.groupe([APPAREIL]) == [APPAREIL]
+
+
+@pytest.mark.asyncio
+async def test_un_depot_protege_sans_jeton_est_montre_avec_cadenas_pas_cache():
+    cat = FauxCatalogue([], {})
+
+    async def recherche(q, categorie, tri, limite):
+        return [{"depot": "meta/Llama-3.2-1B", "telechargements": 900, "protege": True},
+                {"depot": "ouvert/Petit-1B", "telechargements": 10, "protege": False}]
+    cat.rechercher = recherche
+    proteges = []
+    trouves = await GD.candidats(cat, "discussion", 4 * 1024 ** 3, "downloads", proteges)
+    assert [d["depot"] for d in trouves] == ["ouvert/Petit-1B"]
+    assert proteges == [{"depot": "meta/Llama-3.2-1B", "nom": "Llama-3.2-1B", "telechargements": 900}]
+    cat.a_jeton_hf = True
+    proteges.clear()
+    trouves = await GD.candidats(cat, "discussion", 4 * 1024 ** 3, "downloads", proteges)
+    assert {d["depot"] for d in trouves} == {"meta/Llama-3.2-1B", "ouvert/Petit-1B"} and proteges == []

@@ -70,8 +70,11 @@ def modele_depuis_fiche(fiche, usage, francais_demande):
             "usages": [usage], "francais": francais, "source_langues": source, "vision": fiche.get("vision", False)}
 
 
-async def candidats(catalogue, usage, ram_totale, tri="downloads"):
-    """Dépôts trouvés sur Hugging Face pour cet usage et qui peuvent tenir : [{depot, telechargements}]."""
+async def candidats(catalogue, usage, ram_totale, tri="downloads", proteges=None):
+    """Dépôts trouvés sur Hugging Face pour cet usage et qui peuvent tenir : [{depot, telechargements}].
+    Un dépôt protégé (licence à accepter) n'est lisible qu'avec un jeton Hugging Face : sans jeton il est mis dans
+    `proteges` (s'il est fourni) pour être montré avec un cadenas, au lieu d'être caché."""
+    a_jeton = getattr(catalogue, "a_jeton_hf", False)
     cfg = USAGES_LIVE[usage]
     reponses = await asyncio.gather(*(catalogue.rechercher(q, cfg["categorie"], tri, 20) for q in cfg["requetes"]),
                                     return_exceptions=True)
@@ -81,9 +84,13 @@ async def candidats(catalogue, usage, ram_totale, tri="downloads"):
             continue
         for d in r:
             nom = d["depot"].split("/", 1)[1]
-            if d["depot"] in vus or d.get("protege") or not tient_peut_etre(nom, ram_totale):
+            if d["depot"] in vus or not tient_peut_etre(nom, ram_totale):
                 continue
             vus.add(d["depot"])
+            if d.get("protege") and not a_jeton:
+                if proteges is not None:
+                    proteges.append({"depot": d["depot"], "nom": nom, "telechargements": d.get("telechargements", 0)})
+                continue
             sortie.append(d)
     sortie.sort(key=lambda d: -d.get("telechargements", 0))
     return sortie[:MAX_CANDIDATS]
@@ -118,12 +125,28 @@ async def guider(catalogue, besoin, appareils, mesurees, media=()):
     sortie, etapes = [], []
     for a in appareils:
         ram = a["profil"]["ram_totale"]
-        trouves = await candidats(catalogue, usage, ram, "trendingScore" if curseur == "rapidite" else "downloads")
+        proteges = []
+        trouves = await candidats(catalogue, usage, ram, "trendingScore" if curseur == "rapidite" else "downloads", proteges)
         lus = await fiches(catalogue, trouves, usage, besoin.get("francais"))
         etapes.append({"appareil": a["id"], "nom": a["nom"], "ram": ram, "trouves": len(trouves), "lus": len(lus)})
         deja = {m["depot"] for m in lus}
         retenus = [s for s in catalogue.selection() if usage in (s.get("usages") or []) and s["depot"] not in deja]
         etapes[-1]["selection"] = len(retenus)          # la sélection fixe de l'application complète la recherche (et marche hors ligne)
         reco = AS.recommander({**besoin, "usage": usage, "priorite": priorite}, lus + retenus, [a], mesurees, AS.GARDES_GUIDE)[0]
-        sortie.append({**reco, "ram": ram})
-    return {"usage": usage, "disponible": True, "curseur": curseur, "appareils": sortie, "etapes": etapes}
+        sortie.append({**reco, "ram": ram, "proteges": sorted(proteges, key=lambda p: -p["telechargements"])[:6]})
+    return {"usage": usage, "disponible": True, "curseur": curseur, "appareils": sortie, "etapes": etapes,
+            "jeton_hf": bool(getattr(catalogue, "a_jeton_hf", False))}
+
+
+def groupe(appareils):
+    """Plusieurs appareils vus comme un seul : les poids se répartissent, donc la mémoire s'additionne ; la vitesse
+    est limitée par le plus lent (couches enchaînées d'un appareil à l'autre)."""
+    if len(appareils) < 2:
+        return appareils
+    profils = [a["profil"] for a in appareils]
+    bandes = [p["bande_passante_go_s"] for p in profils if p.get("bande_passante_go_s")]
+    tete = max(appareils, key=lambda a: a["profil"]["ram_totale"])["profil"]
+    return [{"id": "groupe", "nom": " + ".join(a["nom"] for a in appareils),
+             "profil": {**tete, "ram_totale": sum(p["ram_totale"] for p in profils),
+                        "ram_disponible": sum(p["ram_disponible"] or 0 for p in profils),
+                        "bande_passante_go_s": min(bandes) if bandes else None, "coeurs": None}}]

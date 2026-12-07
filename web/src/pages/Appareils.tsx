@@ -326,7 +326,9 @@ function FicheAppareil({ a }: { a: Appareil }) {
   const liaison =
     a.liaison?.type === "passerelle" || a.liaison?.type === "via"
       ? `${t("via")} ${appareils[a.liaison.via!]?.nom ?? a.liaison.via ?? a.liaison.adresse ?? ""}`
-      : a.liaison?.type === "pont" || a.liaison?.type === "iroh"
+      : a.liaison?.type === "tailscale"
+        ? "Tailscale"
+        : a.liaison?.type === "pont" || a.liaison?.type === "iroh"
         ? fr("Internet", "Internet")
         : fr("réseau local", "local network");
   const accel =
@@ -467,8 +469,14 @@ function FicheAppareil({ a }: { a: Appareil }) {
             style={{ flex: "none", marginTop: 2, color: "var(--warn)" }}
           />
           <span>
-            <span className="gras">{t("Hors ligne")}</span> ·{" "}
+            <span className="gras">{t("Hors connexion")}</span> ·{" "}
             {a.probleme.message}
+            <span className="petit faible" style={{ display: "block", marginTop: 4 }}>
+              {fr(
+                "EdgesLab réessaie toutes les routes connues (réseau local, Tailscale, via un autre appareil, Internet) et reprend dès que l'une répond.",
+                "EdgesLab keeps retrying every known route (local network, Tailscale, via another device, Internet) and resumes as soon as one answers.",
+              )}
+            </span>
             {a.probleme.code === "empreinte" && (
               <span
                 className="petit faible"
@@ -507,6 +515,8 @@ function FicheAppareil({ a }: { a: Appareil }) {
         </a>
       )}
 
+      <RoutesAppareil a={a} />
+
       <Groupe titre={fr("En direct", "Live")}>
         {a.en_ligne && <Sante a={a} />}
         {a.en_ligne && a.moteur?.etat === "pret" && a.moteur.modele && <RooflineAppareil appareil={a.id} modele={a.moteur.modele} />}
@@ -526,7 +536,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
                   "Mémoire, processeur, température, puissance, chaque seconde",
                   "Memory, CPU, temperature, power, every second",
                 )
-              : `${t("Hors ligne")} · ${depuis(a.vu)}`
+              : `${t("Hors connexion")} · ${depuis(a.vu)}`
           }
           ouvert={a.en_ligne}
         >
@@ -708,8 +718,6 @@ function FicheAppareil({ a }: { a: Appareil }) {
         />
         <InterfaceEdge a={a} />
       </Groupe>
-
-      <RoutesAppareil a={a} />
 
       <Groupe titre={fr("Inférence", "Inference")}>
         <Depliable

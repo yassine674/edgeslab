@@ -1,4 +1,4 @@
-import { ArrowUp, Plus, Square, Trash2 } from "lucide-react";
+import { ArrowUp, FileText, Plus, Square, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -125,7 +125,7 @@ function NouvelleDiscussion() {
                   <select className="champ" value={appareil} onChange={(e) => setAppareil(e.target.value)}>
                     {approuves.map((x) => (
                       <option key={x.id} value={x.id}>
-                        {x.nom}{x.en_ligne ? "" : ` (${t("Hors ligne")})`}
+                        {x.nom}{x.en_ligne ? "" : ` (${t("Hors connexion")})`}
                       </option>
                     ))}
                     {groupes.length > 0 && (
@@ -225,13 +225,17 @@ function DiscussionOuverte({ id }: { id: string }) {
     });
   }
 
+  const estImage = stock.find((m) => m.id === d?.modele)?.categorie === "generation";
+  const [plus, setPlus] = useState(false);
+  const [imageReg, setImageReg] = useState({ etapes: 4, graine: "", taille: 512 });
+
   async function envoyer() {
     const c = texte.trim();
     if (!c || tache) return;
     setTexte("");
     setD((x: any) => ({ ...x, messages: [...x.messages, { id: "local", role: "user", contenu: c }] }));
     try {
-      const r = await api(`/api/discussions/${id}/messages`, { corps: { contenu: c } });
+      const r = await api(`/api/discussions/${id}/messages`, { corps: { contenu: c, ...(estImage ? { reglages_image: { etapes: imageReg.etapes, largeur: imageReg.taille, hauteur: imageReg.taille, graine: imageReg.graine ? +imageReg.graine : undefined } } : {}) } });
       suivre(r.tache);
     } catch (e: any) {
       toast(e.message, "erreur");
@@ -319,6 +323,37 @@ function DiscussionOuverte({ id }: { id: string }) {
                 envoyer();
               }}
             >
+              <div style={{ position: "relative" }}>
+                <button type="button" className="btn fantome icone" aria-label={fr("Ajouter", "Add")} aria-expanded={plus} title={fr("Ajouter", "Add")} onClick={() => setPlus(!plus)}>
+                  <Plus size={16} />
+                </button>
+                {plus && (
+                  <div className="cadre" role="dialog" style={{ position: "absolute", bottom: "calc(100% + 8px)", left: 0, width: 280, padding: 14, display: "grid", gap: 10, zIndex: 20, background: "var(--card)" }}>
+                    <button type="button" className="btn fantome" disabled style={{ justifyContent: "flex-start" }}>
+                      <FileText size={14} /> {fr("Ajouter un document", "Add a document")} <span className="tres-faible petit">· {fr("pas encore disponible", "not available yet")}</span>
+                    </button>
+                    {estImage && (
+                      <>
+                        <div className="gras petit">{fr("Réglages de l'image", "Image settings")}</div>
+                        <label className="petit" style={{ display: "grid", gap: 4 }}>
+                          {fr("Étapes", "Steps")} · <span className="num">{imageReg.etapes}</span>
+                          <input type="range" min={1} max={12} value={imageReg.etapes} onChange={(e) => setImageReg({ ...imageReg, etapes: +e.target.value })} />
+                        </label>
+                        <label className="petit" style={{ display: "grid", gap: 4 }}>
+                          {fr("Taille", "Size")}
+                          <select className="champ" value={imageReg.taille} onChange={(e) => setImageReg({ ...imageReg, taille: +e.target.value })}>
+                            {[256, 384, 512, 640].map((v) => <option key={v} value={v}>{v} × {v}</option>)}
+                          </select>
+                        </label>
+                        <label className="petit" style={{ display: "grid", gap: 4 }}>
+                          {fr("Graine (vide : au hasard)", "Seed (empty: random)")}
+                          <input className="champ" inputMode="numeric" value={imageReg.graine} onChange={(e) => setImageReg({ ...imageReg, graine: e.target.value.replace(/\D/g, "") })} />
+                        </label>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
               <textarea
                 className="champ"
                 style={{ border: 0, background: "transparent", resize: "none", minHeight: 44, maxHeight: 200, padding: "10px 10px", boxShadow: "none", height: "auto" }}
@@ -369,7 +404,7 @@ function SelecteurEdge({ d, apres, actif }: { d: any; apres: () => void; actif: 
     const { forcer: _x, ...reste } = d.reglages;
     api(`/api/discussions/${d.id}`, { methode: "PATCH", corps: { reglages: v ? { ...reste, forcer: v } : reste } }).then(apres, (e) => toast(e.message, "erreur"));
   };
-  const etiquette = (m: any) => `${m.nom}${m.en_ligne ? "" : ` (${t("Hors ligne")})`}${m.file ? ` · ${m.file} ${langueActuelle() === "fr" ? "en cours" : "running"}` : ""}`;
+  const etiquette = (m: any) => `${m.nom}${m.en_ligne ? "" : ` (${t("Hors connexion")})`}${m.file ? ` · ${m.file} ${langueActuelle() === "fr" ? "en cours" : "running"}` : ""}`;
   return (
     <label className="petit faible" style={{ display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }} title={langueActuelle() === "fr" ? "Edge qui répond : le répartiteur du groupe, ou un edge forcé" : "Edge that answers: the group's balancer, or a forced edge"}>
       {g.nom}
