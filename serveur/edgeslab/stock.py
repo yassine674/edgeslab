@@ -271,7 +271,13 @@ class Stock:
         cible = self.archive_moteur(nom)
         if cible.exists():
             return cible
-        if nom == f"{MO.JETSON_CUDA10}.tar.gz":
+        if nom == f"{MO.GROUPE}.tar.gz":
+            source = Path(os.environ.get("EDGESLAB_GROUPE", "/opt/groupe")) / nom
+            if not source.exists():
+                raise ErreurStock("moteur de groupe absent : reconstruisez EdgesLab", "introuvable")
+            cible.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, cible)
+        elif nom == f"{MO.JETSON_CUDA10}.tar.gz":
             await self._assembler_jetson_cuda10(ctx, cible)
         else:
             await self._telecharger_fichier(f"{URL_LLAMA}/{cible.name}", cible, ctx, 0, 0)

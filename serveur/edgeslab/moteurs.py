@@ -19,6 +19,11 @@ JETSON_CUDA10_SOURCE = "https://raw.githubusercontent.com/kreier/llama.cpp-jetso
 JETSON_CUDA10_FICHIERS = ("llama-server", "libllama.so", "libggml.so", "libggml-base.so", "libggml-cpu.so",
                           "libggml-cuda.so")
 GLIBC_JETSON_CUDA10 = (2, 27)  # compilé sur Ubuntu 18.04 (JetPack 4.6)
+# Moteur de groupe : llama.cpp à la version du PC, avec le serveur réseau (RPC), processeur seul, compilé par le
+# Dockerfile pour les arm64 anciens (glibc 2.31). Il sert seulement quand un appareil ne peut pas rejoindre un groupe
+# avec son propre moteur (Jetson Nano : version différente et sans RPC). Hors groupe, rien ne change.
+GROUPE = f"groupe-arm64-{VERSION_LLAMA}"
+SANS_RPC = (JETSON_CUDA10,)
 CUDA_MIN = {"x64": (12, 8), "arm64": (13, 5)}
 
 
@@ -33,8 +38,8 @@ def _texte(v):
 
 def archives(variante):
     """Archives à envoyer pour une version toute prête (CUDA : moteur + bibliothèques CUDA)."""
-    if variante == JETSON_CUDA10:
-        return [f"{JETSON_CUDA10}.tar.gz"]   # assemblée sur le PC (voir stock.preparer_archive)
+    if variante in (JETSON_CUDA10, GROUPE):
+        return [f"{variante}.tar.gz"]   # préparées sur le PC (voir stock.preparer_archive)
     noms = [f"llama-{VERSION_LLAMA}-bin-{variante}.tar.gz"]
     if "-cuda-" in variante:
         noms.append(f"cudart-llama-{VERSION_LLAMA}-bin-{variante}.tar.gz")

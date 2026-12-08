@@ -15,6 +15,7 @@ from . import anomalies as AN
 from . import repartiteur as RT
 from . import roofline as RL
 from . import repartition as RP
+from . import moteurs as MO
 from .appareils import ErreurAppareil
 from .stock import dossier_modele
 
@@ -201,6 +202,13 @@ class Execution:
             await self.envoyer(ctx, appareil_id, modele_id)
         r = self.reglages_complets(appareil_id, modele, reglages)
         choisi = (self.c.etat(appareil_id) or {}).get("moteur_choisi") or {}
+        # en groupe, un appareil dont le moteur ne convient pas (version, pas de RPC) lance le moteur de groupe
+        aides = [a for a in (r.get("aides") or []) if a != appareil_id]
+        etats = [self.c.etat(a) for a in [appareil_id] + aides]
+        variantes = RP.moteurs_du_groupe(etats)[0] if aides and None not in etats else {}
+        change = variantes.get(appareil_id) == MO.GROUPE
+        if change:
+            choisi = {"variante": MO.GROUPE, "compat": None}
         compat = choisi.get("compat")
         args = O.arguments_llama(r, "{MODELES}/" + chemin_sur_appareil(modele), compat=compat,
                                  journal_detaille=choisi.get("variante") != "systeme")
@@ -209,14 +217,14 @@ class Execution:
         lien = self.c.liens.get(appareil_id)
         etat = self.c.etat(appareil_id)
         est = E.estimer(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], r["type_v"],
-                        r["micro_lot"], r["flash"], etat["acceleration"],
+                        r["micro_lot"], r["flash"], "cpu" if change else etat["acceleration"],
                         (modele.get("projecteur") or {}).get("taille_octets", 0), compat, etat.get("surcout_moteur"))
         vitesse = E.vitesse_estimee(modele["taille_octets"], etat["fiche"].get("bande_passante_go_s"),
                                     etat.get("rendement") or O.RENDEMENT_DEFAUT.get(etat["acceleration"], 0.45),
                                     modele["format"], compat)
         aides = [a for a in (r.get("aides") or []) if a != appareil_id]
         if aides:
-            return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est)
+            return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes)
         await self.arreter_aides(appareil_id)
         if lien and lien.moteur.get("etat") == "pret" and lien.moteur.get("modele") == modele_id \
                 and lien.moteur.get("args") == args:
@@ -259,7 +267,7 @@ class Execution:
             except ErreurAppareil:
                 pass
 
-    async def _demarrer_reparti(self, ctx, appareil_id, modele, modele_id, r, args, aides, est):
+    async def _demarrer_reparti(self, ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes):
         etats = [self.c.etat(a) for a in [appareil_id] + aides]
         if None in etats:
             raise ErreurAppareil("appareil inconnu", "introuvable")
@@ -276,7 +284,7 @@ class Execution:
             joints[e["id"]] = j
         try:
             p = RP.plan(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], profils, r["micro_lot"],
-                        r["flash"], etats[0].get("compat"), manuel=r.get("couches"), rtt_ms=[joints[e["id"]]["ms"] for e in etats[1:]])
+                        r["flash"], None if variantes.get(appareil_id) == MO.GROUPE else etats[0].get("compat"), manuel=r.get("couches"), rtt_ms=[joints[e["id"]]["ms"] for e in etats[1:]])
         except RP.ErreurRepartition as e:
             raise ErreurAppareil(str(e), "repartition")
         if not p["possible"]:
@@ -293,15 +301,18 @@ class Execution:
         # un serveur RPC par aide qui reçoit des couches, sur son adresse du réseau local seulement
         adresses, utilises, ts = [], [], []
         self.repartitions[appareil_id] = {"aides": utilises, "base": args, "plan": p}
-        choix = etats[0].get("moteur_choisi") or {}
         self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
         try:
+            for id_, v in variantes.items():
+                if v == MO.GROUPE:
+                    await ctx.evenement({"type": "etape", "etape": "moteur", "detail": "moteur de groupe"})
+                    await self.c.assurer_moteur_groupe(id_, self.stock, ctx)
             for e, ligne in zip(etats[1:], p["appareils"][1:]):
                 if not ligne["couches"]:
                     continue
                 ip = joints[e["id"]]["ip"]
                 rep = await self.c.appeler(e["id"], "rpc.demarrer", {
-                    "variante": (e.get("moteur_choisi") or {}).get("variante"), "hote": ip,
+                    "variante": variantes[e["id"]], "hote": ip,
                     "threads": (e["materiel"] or {}).get("coeurs_physiques") or (e["materiel"] or {}).get("coeurs")}, delai=60)
                 adresses.append(f"{rep['hote']}:{rep['port']}")
                 utilises.append(e["id"])
@@ -309,7 +320,7 @@ class Execution:
             await ctx.evenement({"type": "etape", "etape": "chargement"})
             rep = await self.c.appeler(appareil_id, "moteur.demarrer", {
                 "modele": modele_id, "args": RP.arguments(args, adresses, {"ngl": p["ngl"], "ts": ts}),
-                "variante": choix["variante"]}, delai=1000)
+                "variante": variantes[appareil_id]}, delai=1000)
         except Exception:
             await self.arreter_aides(appareil_id)
             raise

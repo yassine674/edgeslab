@@ -996,6 +996,19 @@ class Concentrateur:
                 "ok": bool(r.get("ok")), "sortie": r.get("sortie"), "peripheriques": r.get("peripheriques"),
                 "diagnostic": None if r.get("ok") else MO.diagnostic(r.get("sortie")), "t": time.time()}
 
+    async def assurer_moteur_groupe(self, id_, stock, ctx):
+        """Pose le moteur de groupe à côté du moteur choisi (qui reste celui de l'appareil), une seule fois."""
+        from . import moteurs as MO
+        lien = self._lien(id_)
+        try:
+            if (await commande_json(lien.conn, f"moteur-verifier {MO.GROUPE}", delai=90)).get("ok"):
+                return
+        except ErreurAppareil:
+            pass
+        choix = await self.installer_moteur(lien.conn, {"variante": MO.GROUPE, "acceleration": "cpu"}, stock, ctx)
+        if not choix["ok"]:
+            raise ErreurAppareil(f"le moteur de groupe ne démarre pas sur l'appareil : {(choix.get('sortie') or '')[-300:]}", "moteur")
+
     # --- partage d'écran -------------------------------------------------------------------------
     async def ouvrir_ecran(self, id_, port):
         """Transfert de port SSH vers le serveur d'écran local de l'appareil."""

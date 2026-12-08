@@ -21,7 +21,22 @@ RUN for c in linux/arm64 linux/amd64 linux/arm darwin/arm64; do \
       CGO_ENABLED=0 GOOS=$os GOARCH=$ar GOARM=7 go build -trimpath -ldflags="-s -w" -o dist/edgeslab-agent-$os-$ar . ; \
     done
 
-# 3. serveur
+# 3. moteur de groupe (llama.cpp à la version du PC, avec RPC, processeur) pour les arm64 anciens (glibc 2.31) :
+# la Jetson Nano en a besoin pour travailler avec d'autres edges. Compilé en croisé, une dizaine de minutes la première fois.
+FROM ubuntu:20.04 AS groupe
+ARG LLAMA=b12852
+RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      ca-certificates curl make python3-pip g++-10-aarch64-linux-gnu gcc-10-aarch64-linux-gnu binutils-aarch64-linux-gnu && pip3 install -q cmake==3.28.4
+RUN mkdir /src && curl -fsSL "https://github.com/ggml-org/llama.cpp/archive/refs/tags/${LLAMA}.tar.gz" | tar -xz -C /src --strip-components=1
+RUN cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+      -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc-10 -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++-10 \
+      -DBUILD_SHARED_LIBS=OFF -DGGML_RPC=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF \
+      -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_UI=OFF -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
+    && cmake --build /build -j"$(nproc)" --target llama-server ggml-rpc-server
+RUN n="groupe-arm64-${LLAMA}"; mkdir -p "/sortie/$n" && cp /build/bin/llama-server /build/bin/ggml-rpc-server "/sortie/$n/" \
+    && aarch64-linux-gnu-strip "/sortie/$n/"* && tar -czf "/sortie/$n.tar.gz" -C /sortie "$n" && rm -rf "/sortie/$n"
+
+# 4. serveur
 FROM python:3.14-slim
 ARG LLAMA=b12852
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 fonts-dejavu-core \
@@ -51,6 +66,7 @@ RUN pip install --no-cache-dir ./serveur
 COPY --from=web /web/dist /opt/web
 COPY --from=agent /agent/dist /opt/agents
 COPY agent/install.sh /opt/agents/install.sh
+COPY --from=groupe /sortie /opt/groupe
 ENV EDGESLAB_DONNEES=/donnees EDGESLAB_WEB=/opt/web EDGESLAB_AGENTS=/opt/agents EDGESLAB_OUTILS_MEDIA=/opt/outils-media \
     EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_PORT=8484 \
     HOME=/tmp PYTHONDONTWRITEBYTECODE=1

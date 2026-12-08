@@ -6,6 +6,7 @@ import { Coquille } from "./components/Coquille";
 import { Toasts } from "./components/commun";
 import { t, useLangue } from "./i18n";
 import { naviguer, useRoute } from "./outils";
+import { Groupe } from "./pages/Groupe";
 import { Accueil } from "./pages/Accueil";
 import { Appareils } from "./pages/Appareils";
 import { Parametres } from "./pages/Parametres";
@@ -29,6 +30,8 @@ function Page() {
       return <Modeles />;
     case "appareils":
       return <Appareils />;
+    case "groupe":
+      return <Groupe />;
     case "discuter":
       return <Discussion />;
     case "images":          // l'ancienne page Images : la création d'images se fait maintenant dans Discuter

@@ -967,13 +967,38 @@ async def api_repartition(corps: dict):
             joignables = False
             if principal.get("en_ligne") and e.get("en_ligne"):
                 problemes.append(f"{principal['nom']} ne joint {e['nom']} sur aucune adresse du réseau local")
+    variantes = RP.moteurs_du_groupe([principal] + aides)[0] if aides else {}
+    moteur_groupe = [i for i, v in variantes.items() if v == MO.GROUPE]
     try:
         p = RP.plan(arch, taille, int(corps.get("contexte") or 4096), corps.get("type_kv") or "q8_0",
-                    [RP.profil(e) for e in [principal] + aides], compat=principal.get("compat"),
+                    [RP.profil(e) for e in [principal] + aides], compat=None if principal["id"] in moteur_groupe else principal.get("compat"),
                     manuel=corps.get("couches"), rtt_ms=rtt if joignables and aides else None)
     except RP.ErreurRepartition as e:
         raise HTTPException(422, str(e))
-    return {"problemes": problemes, "plan": p}
+    return {"problemes": problemes, "plan": p, "moteur_groupe": moteur_groupe}
+
+
+@app.post("/api/groupe/modeles")
+async def api_groupe_modeles(corps: dict):
+    """Modèles que ces appareils peuvent faire tourner ensemble : {appareils: [principal, aides...], contexte}."""
+    etats = [e for a in corps.get("appareils") or [] if (e := etat.concentrateur.etat(a))]
+    if len(etats) < 2:
+        raise HTTPException(422, "un groupe a besoin d'au moins deux appareils")
+    candidats = {}
+    for m in etat.stockage.modeles():
+        if (m.get("architecture") or {}).get("num_layers"):
+            candidats[m["id"]] = {"depot": m["depot"], "nom": m["depot"].split("/")[-1].removesuffix("-GGUF"),
+                                  "architecture": m["architecture"], "stock": True,
+                                  "versions": [{"format": m["format"], "taille_octets": m["taille_octets"]}]}
+    for s in etat.catalogue.selection():
+        if (s.get("architecture") or {}).get("num_layers") and s.get("categorie") not in ("parole", "generation"):
+            candidats[s["depot"]] = {"depot": s["depot"], "nom": s["nom"], "architecture": s["architecture"], "versions": s["versions"]}
+    liste = RP.modeles_du_groupe(list(candidats.values()), [RP.profil(e) for e in etats], int(corps.get("contexte") or 4096))
+    uniques = {}
+    for m in liste:
+        uniques.setdefault((m["depot"], m["format"]), m)
+        uniques[(m["depot"], m["format"])]["dans_stock"] |= m["dans_stock"]
+    return {"modeles": list(uniques.values())}
 
 
 @app.post("/api/assistant")

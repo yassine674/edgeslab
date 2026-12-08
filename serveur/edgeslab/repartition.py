@@ -11,6 +11,8 @@ import re
 import socket
 
 from . import estimation as E
+from . import moteurs as MO
+from .stock import VERSION_LLAMA
 
 MIO = 1024 ** 2
 SURCOUT_AIDE = 30 * MIO     # processus ggml-rpc-server (mesuré : 25 à 30 Mio sur le PC)
@@ -45,25 +47,62 @@ def profil(e):
             "bande_passante_go_s": (e.get("fiche") or {}).get("bande_passante_go_s"), "rendement": e.get("rendement")}
 
 
+def _variante(e):
+    return (e.get("moteur_choisi") or {}).get("variante")
+
+
+def moteurs_du_groupe(appareils):
+    """({id: variante à lancer}, problèmes). Si tous les moteurs choisis ont le RPC et la même version, chacun garde le
+    sien. Sinon ceux qui diffèrent de la version du PC prennent le moteur de groupe (arm64 Linux seulement)."""
+    builds = {e["id"]: build_moteur(e) for e in appareils}
+    if all(_variante(e) not in MO.SANS_RPC for e in appareils) and None not in builds.values() and len(set(builds.values())) == 1:
+        return {e["id"]: _variante(e) for e in appareils}, []
+    version = VERSION_LLAMA.lstrip("b")
+    choix, refus = {}, []
+    for e in appareils:
+        mat = e.get("materiel") or {}
+        if _variante(e) not in MO.SANS_RPC and builds[e["id"]] == version:
+            choix[e["id"]] = _variante(e)
+        elif mat.get("os") == "linux" and mat.get("architecture") == "arm64":
+            choix[e["id"]] = MO.GROUPE
+        else:
+            refus.append(e["nom"])
+    if not refus:
+        return choix, []
+    detail = ", ".join(f"{e['nom']} : {'b' + builds[e['id']] if builds[e['id']] else 'inconnue'}" for e in appareils)
+    return choix, [f"llama.cpp doit être de la même version sur tous les appareils ({detail})"]
+
+
 def verifier(principal, aides):
     """Liste des raisons qui empêchent la répartition (vide si tout va bien)."""
     problemes = []
     if not aides:
-        problemes.append("choisissez au moins un appareil aide")
+        return ["choisissez au moins un appareil aide"]
     tous = [principal] + list(aides)
     for e in tous:
         if not e.get("en_ligne"):
             problemes.append(f"{e['nom']} est hors ligne")
         elif not (e.get("moteur_choisi") or {}).get("ok"):
             problemes.append(f"{e['nom']} n'a pas de moteur llama.cpp installé")
-    builds = {e["nom"]: build_moteur(e) for e in tous}
-    if None in builds.values():
-        inconnus = [n for n, b in builds.items() if b is None]
-        problemes.append(f"version de llama.cpp inconnue sur {', '.join(inconnus)}")
-    elif len(set(builds.values())) > 1:
-        detail = ", ".join(f"{n} : b{b}" for n, b in builds.items())
-        problemes.append(f"llama.cpp doit être de la même version sur tous les appareils ({detail})")
-    return problemes
+    return problemes + moteurs_du_groupe(tous)[1]
+
+
+def modeles_du_groupe(candidats, appareils, contexte=4096):
+    """Quels modèles le groupe peut faire tourner. candidats : [{depot, nom, architecture, versions:[{format,
+    taille_octets}], stock: bool}] ; appareils : profils, le principal en premier. Pour chaque modèle, la plus grosse
+    version qui tient dans le groupe ; « seul » dit si elle tient déjà sur le principal."""
+    sortie = []
+    for c in candidats:
+        for v in sorted(c["versions"], key=lambda v: -v["taille_octets"]):
+            p = plan(c["architecture"], v["taille_octets"], contexte, "q8_0", appareils)
+            if not p["possible"]:
+                continue
+            seul = E.verdict(p["seul"], {"utilisable": appareils[0]["utilisable"]}) != "trop_gros"
+            sortie.append({"depot": c["depot"], "nom": c["nom"], "format": v["format"], "taille_octets": v["taille_octets"],
+                           "memoire": p["total"], "seul": seul, "dans_stock": bool(c.get("stock"))})
+            break
+    # d'abord ce que seul le groupe permet, du plus gros au plus petit
+    return sorted(sortie, key=lambda m: (m["seul"], -m["memoire"]))
 
 
 def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=True, compat=None, manuel=None, rtt_ms=None):

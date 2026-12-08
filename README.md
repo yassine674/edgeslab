@@ -293,6 +293,15 @@ même sur toutes les routes (même clé du PC, même empreinte d'hôte vérifié
 - **Banc d'essai** : `banc/lancer.sh` monte PC, Pi et Jetson simulés dans Docker (la Jetson n'est branchée que sur
   la Pi) avec les vrais agents et rejoue la découverte, la liaison à travers le relais et les mesures.
 
+## Groupe : un modèle découpé entre plusieurs edges
+
+Page « Groupe » : choisissez au moins deux appareils en ligne qui se voient sur un réseau local ; EdgesLab liste les
+modèles que le groupe peut faire tourner (« seulement en groupe » : trop gros pour le principal seul), montre les couches
+et la mémoire de chacun, puis lance la discussion (mode RPC de llama.cpp). La Jetson Nano (moteur b5050 sans RPC) reçoit
+au premier lancement un « moteur de groupe » (même version que le PC, processeur seul, compilé par le Dockerfile) ; hors
+groupe, elle garde son moteur GPU. Chaque token traverse le réseau : un groupe permet un plus gros modèle, pas une
+réponse plus rapide.
+
 ## Comptes et clés (facultatif)
 
 Page « Comptes et clés » : chaque personne y saisit SES clés, qui débloquent des options. Sans clé, tout le reste marche.

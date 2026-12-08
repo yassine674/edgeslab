@@ -41,7 +41,7 @@ def test_arguments_remplacent_ngl():
 
 
 def etat(nom, build="12852", en_ligne=True, via=None):
-    return {"nom": nom, "en_ligne": en_ligne, "connexion": {"via": via},
+    return {"id": nom, "nom": nom, "en_ligne": en_ligne, "connexion": {"via": via},
             "moteur_choisi": {"ok": True, "sortie": f"version: 1.1.0-dev (build {build}, commit bb5aacd61)"}}
 
 
@@ -131,3 +131,26 @@ def test_api_repartition_curseurs_et_trajet_mesure(monkeypatch):
     r = c.post("/api/repartition", json={**corps, "couches": [L - 3, 3]}).json()
     assert r["plan"]["manuel"] and r["plan"]["ts"] == [3]
     assert c.post("/api/repartition", json={**corps, "couches": [1, 1]}).status_code == 422
+
+
+def test_moteur_de_groupe_pour_la_jetson_nano():
+    arm = {"os": "linux", "architecture": "arm64"}
+    nano = {**etat("n", build="5050"), "materiel": arm}
+    nano["moteur_choisi"] = {**nano["moteur_choisi"], "variante": "jetson-cuda10-b5050"}
+    pi = {**etat("p", build=R.VERSION_LLAMA.lstrip("b")), "materiel": arm}
+    pi["moteur_choisi"] = {**pi["moteur_choisi"], "variante": "ubuntu-arm64"}
+    variantes, problemes = R.moteurs_du_groupe([nano, pi])
+    assert problemes == [] and variantes == {"n": R.MO.GROUPE, "p": "ubuntu-arm64"}
+    assert R.verifier(nano, [pi]) == []
+
+
+def test_modeles_du_groupe_indique_ce_que_seul_le_groupe_permet():
+    gio = 1024 ** 3
+    arch = {"num_layers": 28, "num_heads": 16, "num_kv_heads": 2, "head_dim": 128, "embedding": 2048, "vocab": 150000,
+            "context_max": 32768, "nb_param": 3_000_000_000}
+    candidats = [{"depot": "a/gros", "nom": "gros", "architecture": arch, "versions": [{"format": "Q4", "taille_octets": 2 * gio}]},
+                 {"depot": "a/petit", "nom": "petit", "architecture": arch, "versions": [{"format": "Q2", "taille_octets": gio // 2}]},
+                 {"depot": "a/enorme", "nom": "enorme", "architecture": arch, "versions": [{"format": "F16", "taille_octets": 20 * gio}]}]
+    profils = [{"id": "n", "nom": "n", "utilisable": 2 * gio}, {"id": "p", "nom": "p", "utilisable": 2 * gio}]
+    liste = R.modeles_du_groupe(candidats, profils)
+    assert [(m["nom"], m["seul"]) for m in liste] == [("gros", False), ("petit", True)]

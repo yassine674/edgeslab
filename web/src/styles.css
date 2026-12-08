@@ -3731,3 +3731,21 @@ textarea.champ {
 
 /* interrupteur Tailscale du panneau Connexion */
 .rt-ts { margin-left: auto; display: flex; align-items: center; gap: 10px; text-transform: none; letter-spacing: normal; font-weight: 400; }
+
+/* page Groupe : le plan de travail prend les couleurs de l'application */
+.groupe-flux { --color-background: var(--ground); --color-card: var(--inset-focus); --color-foreground: var(--ink); --color-muted-foreground: var(--ink-3); --color-border: var(--hairline-strong); --color-primary: var(--accent); --color-primary-foreground: var(--accent-ink); --color-chart-2: var(--m-calcul); --color-chart-3: var(--m-kv); }
+.groupe-flux .wb-header-actions button { display: inline-flex; align-items: center; gap: 6px; }
+.groupe-flux .wb-editor p { margin: 0 0 4px; }
+.groupe-liste { display: grid; gap: 4px; margin: 10px 0 0; align-content: start; }
+.groupe-flux .wb-root .wb-canvas { height: 300px; }
+.groupe-flux .wb-root .wb-stack { gap: 24px; }
+.groupe-edge { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; }
+.groupe-edge label { display: flex; align-items: center; gap: 8px; }
+.groupe-edge small { color: var(--ink-3); }
+.groupe-flux .groupe-edge button { min-height: 28px; padding: 3px 8px; font-size: 11px; }
+.groupe-modeles { max-height: 240px; overflow: auto; }
+.groupe-flux .groupe-modeles button { display: grid; gap: 2px; text-align: left; font-size: 12px; padding: 8px 10px; }
+.groupe-modeles button i { font-style: normal; color: var(--ink-3); font-size: 11px; }
+.groupe-modeles small { color: var(--ink-3); font-size: 11px; }
+.groupe-modeles small.seulement { color: var(--accent); }
+.groupe-flux .groupe-modeles button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }

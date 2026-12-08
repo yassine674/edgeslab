@@ -262,5 +262,6 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 ## Revue 9
 - [x] Fiche appareil : tous les moyens de connexion affichés, y compris ceux qui manquent
 - [x] Tests : seuls les modèles présents sur l'appareil sont lançables
-- [ ] Regroupement d'edges plus utile (même version de llama.cpp, recherche de modèles pour le groupe)
-- [ ] Parcours repris sur le nouveau design
+- [x] Page « Groupe » : modèles que les edges font tourner ensemble, moteur de groupe pour la Jetson Nano
+- [ ] Essai réel du groupe et vitesse mesurée
+- [x] Nouveau design (plan à noeuds) sur la page Groupe
