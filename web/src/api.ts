@@ -85,6 +85,7 @@ export type ModeleStock = {
   origine: string;
   perplexite: number | null;
   cree: number;
+  projecteur?: { fichier: string; taille_octets: number } | null;
 };
 
 // modèles de parole (Whisper) et d'images (SD-Turbo) : dans le stock, mais pas des LLM

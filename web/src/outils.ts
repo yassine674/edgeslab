@@ -136,3 +136,10 @@ export function sourcePuissance(source: string | null | undefined, fr: boolean):
   const s = source ? SOURCES_PUISSANCE[source] : null;
   return s ? s[fr ? 0 : 1] : "";
 }
+
+// Le modèle (tous ses fichiers) est-il déjà sur l'appareil ? Même nom de dossier que stock.dossier_modele côté PC.
+export function surAppareil(a: { modeles_locaux?: { chemin: string }[] } | undefined, m: { id: string; fichiers: string[]; projecteur?: { fichier: string } | null }) {
+  const dossier = m.id.replace(/[\/:]/g, "--").replace(/[^A-Za-z0-9._-]/g, "--");
+  const presents = new Set((a?.modeles_locaux ?? []).map((f) => f.chemin));
+  return [...m.fichiers, ...(m.projecteur ? [m.projecteur.fichier] : [])].every((f) => presents.has(`${dossier}/${f.split("/").pop()}`));
+}

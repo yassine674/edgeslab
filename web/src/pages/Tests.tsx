@@ -1,4 +1,4 @@
-import { BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskConical, Layers, MemoryStick, Play, ScrollText, SlidersHorizontal, Square, Timer, Zap } from "lucide-react";
+import { BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskConical, Layers, MemoryStick, Play, ScrollText, Send, SlidersHorizontal, Square, Timer, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, estLLM, suivreTache, toast, useEtat, type Tache } from "../api";
 import { Raisonnement, type LigneRz } from "../components/Raisonnement";
@@ -7,7 +7,8 @@ import { Groupe, Rangee } from "../components/Fluent";
 import { Constats, compteConstats } from "../components/Constats";
 import { Barres, Courbe } from "../components/graphiques";
 import { langueActuelle, nomTest, questionTest, t, useLangue } from "../i18n";
-import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, sourcePuissance, useRoute } from "../outils";
+import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, sourcePuissance, surAppareil, useRoute } from "../outils";
+import { DebitEnvoi } from "../components/DebitEnvoi";
 import { EtatTache } from "./Accueil";
 
 const BASE = ["rapide", "general"];
@@ -28,9 +29,16 @@ function Lanceur() {
   const definitions = useEtat((e) => e.tests);
   const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
   const [appareil, setAppareil] = useState(params.get("appareil") ?? approuves[0]?.id ?? "");
-  const [modele, setModele] = useState(params.get("modele") ?? stock[0]?.id ?? "");
+  const [choisi, setModele] = useState(params.get("modele") ?? "");
   const [dureeChauffe, setDureeChauffe] = useState(300);
   const a = appareils[appareil];
+  // seuls les modèles déjà sur l'appareil sont testables ; les autres s'envoient d'abord, à la demande
+  const presents = stock.filter((m) => surAppareil(a, m));
+  const absents = stock.filter((m) => !surAppareil(a, m));
+  const modele = choisi || presents[0]?.id || stock[0]?.id || "";
+  const fiche = stock.find((m) => m.id === modele);
+  const pret = !!fiche && surAppareil(a, fiche);
+  const envoi = Object.values(taches).find((x) => x.type === "envoi" && x.etat === "en_cours" && x.appareil === appareil && x.modele === modele);
   const tests = Object.values(taches)
     .filter((x) => x.type === "test")
     .sort((x, y) => y.cree - x.cree);
@@ -39,6 +47,14 @@ function Lanceur() {
     try {
       const r = await api("/api/tests", { corps: { type, appareil, modele, reglages: { objectif: "equilibre" }, options: type === "chauffe" ? { duree_s: dureeChauffe } : {} } });
       naviguer(`/tests/${r.tache}`);
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
+
+  async function envoyer() {
+    try {
+      await api("/api/stock/envoyer", { corps: { appareil, modele } });
     } catch (e: any) {
       toast(e.message, "erreur");
     }
@@ -80,7 +96,7 @@ function Lanceur() {
               </select>
             )}
             <span className="num tres-faible petit">{impossible ? t("Pas de GPU sur cet appareil") : type === "chauffe" ? "" : def.duree}</span>
-            <button className="btn" disabled={!appareil || !modele || !a?.en_ligne || impossible} onClick={() => lancer(type)}>
+            <button className="btn" disabled={!appareil || !pret || !a?.en_ligne || impossible} onClick={() => lancer(type)}>
               <Play size={13} /> {t("Lancer")}
             </button>
           </>
@@ -101,7 +117,7 @@ function Lanceur() {
                 titre={t("Appareil")}
                 description={a ? `${a.fiche.nom_carte} · ${a.en_ligne ? t("En ligne") : t("Hors connexion")}` : t("Choisissez un appareil")}
                 droite={
-                  <select className="champ" value={appareil} onChange={(e) => setAppareil(e.target.value)} style={{ width: 240 }}>
+                  <select className="champ" value={appareil} onChange={(e) => (setAppareil(e.target.value), setModele(""))} style={{ width: 240 }}>
                     <option value="" disabled>
                       {t("Choisissez un appareil")}
                     </option>
@@ -117,20 +133,45 @@ function Lanceur() {
               <Rangee
                 icone={<Boxes {...ic} />}
                 titre={t("Modèle")}
-                description={t("Stock du PC")}
+                description={!a?.en_ligne ? t("Stock du PC") : fr(`${presents.length} sur ${a.nom}, ${absents.length} à envoyer`, `${presents.length} on ${a.nom}, ${absents.length} to send`)}
                 droite={
                   <select className="champ" value={modele} onChange={(e) => setModele(e.target.value)} style={{ width: 240 }}>
                     <option value="" disabled>
                       {t("Choisissez un modèle")}
                     </option>
-                    {stock.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {nomModele(m.id)} · {octets(m.taille_octets)}
-                      </option>
-                    ))}
+                    {[
+                      [fr(`Sur ${a?.nom ?? "l'appareil"}`, `On ${a?.nom ?? "the device"}`), presents] as const,
+                      [fr("Sur le PC seulement (à envoyer)", "On the PC only (to send)"), absents] as const,
+                    ].map(([titre, liste]) =>
+                      liste.length ? (
+                        <optgroup key={titre} label={titre}>
+                          {liste.map((m) => (
+                            <option key={m.id} value={m.id}>
+                              {nomModele(m.id)} · {octets(m.taille_octets)}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ) : null,
+                    )}
                   </select>
                 }
               />
+              {fiche && a?.en_ligne && !pret && (
+                <Rangee
+                  icone={<Send {...ic} />}
+                  titre={envoi ? fr(`Envoi vers ${a.nom}…`, `Sending to ${a.nom}…`) : fr(`Ce modèle n'est pas sur ${a.nom}`, `This model is not on ${a.nom}`)}
+                  description={envoi ? <DebitEnvoi progression={envoi.progression} taille={fiche.taille_octets} /> : fr("Envoyez-le pour pouvoir lancer un test.", "Send it to be able to run a test.")}
+                  droite={
+                    envoi ? (
+                      <button className="btn" onClick={() => api(`/api/taches/${envoi.id}/annuler`, { methode: "POST" })}>{fr("Annuler", "Cancel")}</button>
+                    ) : (
+                      <button className="btn principal" onClick={envoyer}>
+                        <Send size={13} /> {fr("Envoyer", "Send")} · {octets(fiche.taille_octets)}
+                      </button>
+                    )
+                  }
+                />
+              )}
             </Groupe>
             {stock.length === 0 && (
               <div className="info-bloc" style={{ marginTop: 12 }}>

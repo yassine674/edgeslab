@@ -258,3 +258,9 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [x] Saisie de Discuter, moteur installé automatiquement, limite de sessions SSH, recherche rapide avec page de résultats
 - [x] Bouton Tailscale sur la fiche appareil ; accueil du PC (Funnel) en secours seulement ; téléchargements repris
 - [ ] Vérification sur la vraie Nano ; avis sur le design du workflow
+
+## Revue 9
+- [x] Fiche appareil : tous les moyens de connexion affichés, y compris ceux qui manquent
+- [x] Tests : seuls les modèles présents sur l'appareil sont lançables
+- [ ] Regroupement d'edges plus utile (même version de llama.cpp, recherche de modèles pour le groupe)
+- [ ] Parcours repris sur le nouveau design

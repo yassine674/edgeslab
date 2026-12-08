@@ -3582,12 +3582,15 @@ textarea.champ {
 .rt { display: grid; gap: 10px; padding: 4px 0 2px; }
 .rt-tete { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .rt-liste { margin: 0 -14px; display: grid; }
-.rt-grp { padding: 10px 14px 6px; font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; border-top: 1px solid var(--hairline); }
+.rt-grp { display: flex; align-items: center; gap: 12px; min-height: 36px; padding: 10px 14px 6px; font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; border-top: 1px solid var(--hairline); }
 .rt-groupe:first-child .rt-grp { border-top: 0; }
 .rt-ligne { display: grid; grid-template-columns: 22px 28px minmax(0, 1.5fr) 170px 110px 100px; gap: 12px; align-items: center; padding: 9px 14px; position: relative; }
 .rt-ligne.on { background: color-mix(in srgb, var(--accent) 8%, transparent); }
 .rt-ligne.on::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--accent); }
 .rt-ligne.panne { opacity: 0.6; }
+.rt-ligne.absent .rt-large { grid-column: 3 / 6; }
+.rt-ligne.absent .rt-large .petit { white-space: normal; }
+.rt-ligne.absent .rt-icone { opacity: 0.45; }
 .rt-radio { all: unset; box-sizing: border-box; width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--ink-3); display: grid; place-items: center; cursor: pointer; }
 .rt-radio:disabled { cursor: default; }
 .rt-radio:not(:disabled):hover { border-color: var(--accent); }
@@ -3605,7 +3608,7 @@ textarea.champ {
 .rt-lien { all: unset; cursor: pointer; font-size: 12px; color: var(--accent); }
 .rt-lien:hover { text-decoration: underline; }
 .rt-lien:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
-@media (max-width: 860px) { .rt-ligne { grid-template-columns: 22px 28px minmax(0, 1fr); } .rt-lat, .rt-debit, .rt-tag { grid-column: 3; } }
+@media (max-width: 860px) { .rt-ligne { grid-template-columns: 22px 28px minmax(0, 1fr); } .rt-lat, .rt-debit, .rt-tag, .rt-ligne.absent .rt-large { grid-column: 3; } }
 
 /* Répartition sur plusieurs appareils : barre des couches, curseurs de frontière, vitesse prédite */
 .rp-barre { display: grid; gap: 10px; }
@@ -3727,5 +3730,4 @@ textarea.champ {
 }
 
 /* interrupteur Tailscale du panneau Connexion */
-.rt-ts { display: flex; align-items: center; gap: 10px; margin: 10px 0; padding: 10px 12px; border: 1px solid var(--hairline); border-radius: 8px; }
-.rt-ts .rt-texte { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rt-ts { margin-left: auto; display: flex; align-items: center; gap: 10px; text-transform: none; letter-spacing: normal; font-weight: 400; }

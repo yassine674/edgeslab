@@ -31,12 +31,32 @@ export function libelleRoute(r: Pick<Route, "type" | "hote" | "via">, nom: (id: 
   }
 }
 
-const GROUPES: { cle: string; types: Route["type"][]; titre: () => string }[] = [
-  { cle: "local", types: ["direct"], titre: () => fr("Sur le réseau local", "On the local network") },
-  { cle: "chiffre", types: ["tailscale", "iroh"], titre: () => fr("Chiffré, sans adresse publique", "Encrypted, no public address") },
-  { cle: "relais", types: ["via"], titre: () => fr("À travers un autre appareil", "Through another device") },
-  { cle: "internet", types: ["pont"], titre: () => fr("Secours par internet (adresse publique)", "Internet fallback (public address)") },
+// Tous les moyens de connexion, toujours affichés dans le même ordre, pour chaque appareil : ce qui manque est dit
+// (pas installé, pas configuré) au lieu d'être caché.
+const MOYENS: { type: Route["type"]; titre: () => string }[] = [
+  { type: "direct", titre: () => fr("Réseau local", "Local network") },
+  { type: "via", titre: () => fr("À travers un autre appareil", "Through another device") },
+  { type: "tailscale", titre: () => "Tailscale" },
+  { type: "iroh", titre: () => "iroh" },
+  { type: "pont", titre: () => fr("Accueil du PC (adresse publique)", "PC gateway (public address)") },
 ];
+
+const MENU_INSTALLATION = "curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh -o install.sh && bash install.sh";
+
+// état d'un moyen sans route : [étiquette, explication]
+function manque(type: Route["type"], ts: EtatRoutes["tailscale"]): [string, string] {
+  switch (type) {
+    case "direct": return [fr("Aucune adresse", "No address"), fr("L'appareil n'a annoncé aucune adresse de réseau local.", "The device has announced no local address.")];
+    case "via": return [fr("Aucun relais", "No relay"), fr("Aucun autre appareil joint ne voit celui-ci sur son réseau.", "No other connected device sees this one on its network.")];
+    case "tailscale":
+      if (!ts) return [fr("Inconnu", "Unknown"), fr("Connu dès que l'appareil est joint.", "Known once the device is reached.")];
+      return ts.installe
+        ? [fr("Pas connecté", "Not signed in"), fr("Installé, mais l'appareil n'est dans aucun compte Tailscale.", "Installed, but the device is in no Tailscale account.")]
+        : [fr("Pas installé", "Not installed"), fr("Option du script d'installation (menu « Tailscale »), à lancer sur l'appareil.", "Option of the install script (\"Tailscale\" menu), run on the device.")];
+    case "iroh": return [fr("Pas installé", "Not installed"), fr("L'agent de l'appareil n'a pas annoncé de tunnel iroh.", "The device agent announced no iroh tunnel.")];
+    default: return [fr("Non configuré", "Not set up"), fr("Sert seulement aux appareils ajoutés par le lien d'installation public. Rien à faire.", "Only for devices added with the public install link. Nothing to do.")];
+  }
+}
 
 const SURETE = [
   [fr("Rien d'ouvert", "Nothing exposed"), "ok"],
@@ -105,34 +125,46 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
               <RefreshCw size={13} className={occupe === "sonder" ? "tourne" : undefined} /> {fr("Mesurer", "Measure")}
             </button>
           </div>
-          {e.tailscale?.installe && (
-            <div className="rt-ts">
-              <span className="rt-icone"><Network size={16} strokeWidth={1.7} /></span>
-              <span className="rt-texte">
-                <span className="gras">Tailscale {e.tailscale.actif ? fr("allumé", "on") : fr("éteint", "off")}</span>
-                <span className="petit tres-faible">
-                  {e.tailscale.actif
-                    ? e.tailscale.voulu ? fr("Reste allumé jusqu'à ce que vous l'éteigniez.", "Stays on until you turn it off.") : fr("Allumé pour la liaison en cours.", "On for the current link.")
-                    : fr("Installé sur l'appareil. Éteint, il ne prend pas de mémoire.", "Installed on the device. When off it uses no memory.")}
-                </span>
-              </span>
-              <button
-                className="btn petit"
-                disabled={occupe !== null}
-                onClick={() => agir("ts", "tailscale", { actif: !e.tailscale!.actif })}
-              >
-                {occupe === "ts" ? <RefreshCw size={13} className="tourne" /> : null}
-                {e.tailscale.actif ? fr("Éteindre", "Turn off") : fr("Allumer Tailscale", "Turn Tailscale on")}
-              </button>
-            </div>
-          )}
           <div className="rt-liste" role="radiogroup" aria-label={fr("Routes vers l'appareil", "Routes to the device")}>
-            {GROUPES.map((g) => {
-              const lignes = e.routes.filter((r) => g.types.includes(r.type));
-              if (!lignes.length) return null;
+            {MOYENS.map((g) => {
+              const lignes = e.routes.filter((r) => r.type === g.type);
+              const ts = g.type === "tailscale" ? e.tailscale : null;
+              const absent = lignes.length ? null : manque(g.type, e.tailscale);
               return (
-                <div key={g.cle} className="rt-groupe">
-                  <div className="rt-grp">{g.titre()}</div>
+                <div key={g.type} className="rt-groupe">
+                  <div className="rt-grp">
+                    <span>{g.titre()}</span>
+                    {ts?.installe && (
+                      <span className="rt-ts">
+                        <span className="petit tres-faible">
+                          {ts.actif
+                            ? ts.voulu ? fr("Allumé, reste allumé", "On, stays on") : fr("Allumé pour la liaison en cours", "On for the current link")
+                            : fr("Éteint, ne prend pas de mémoire", "Off, uses no memory")}
+                        </span>
+                        <button className="btn petit" disabled={occupe !== null} onClick={() => agir("ts", "tailscale", { actif: !ts.actif })}>
+                          {occupe === "ts" ? <RefreshCw size={13} className="tourne" /> : null}
+                          {ts.actif ? fr("Éteindre", "Turn off") : fr("Allumer Tailscale", "Turn Tailscale on")}
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                  {absent && (
+                    <div className="rt-ligne absent">
+                      <span />
+                      <span className="rt-icone"><Icone type={g.type} /></span>
+                      <span className="rt-texte rt-large">
+                        <span className="gras">{absent[0]}</span>
+                        <span className="petit tres-faible">{absent[1]}</span>
+                      </span>
+                      <span className="rt-tag">
+                        {g.type === "tailscale" && e.tailscale && !e.tailscale.installe && (
+                          <button className="rt-lien" onClick={() => navigator.clipboard.writeText(MENU_INSTALLATION).then(() => toast(fr("Commande copiée : collez-la sur l'appareil", "Command copied: paste it on the device")))}>
+                            {fr("Copier la commande", "Copy command")}
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                  )}
                   {lignes.map((r) => {
                     const m = r.mesure;
                     const etat = !m ? "inconnue" : m.ok ? "ok" : "panne";
