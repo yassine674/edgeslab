@@ -262,6 +262,8 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 ## Revue 9
 - [x] Fiche appareil : tous les moyens de connexion affichés, y compris ceux qui manquent
 - [x] Tests : seuls les modèles présents sur l'appareil sont lançables
-- [x] Page « Groupe » : modèles que les edges font tourner ensemble, moteur de groupe pour la Jetson Nano
+- [x] Un groupe d'edges compte comme un appareil : mémoire totale, recherche de modèles, discussion ; découpage automatique si le modèle ne tient sur aucun membre ; moteur de groupe pour la Jetson Nano
 - [ ] Essai réel du groupe et vitesse mesurée
-- [x] Nouveau design (plan à noeuds) sur la page Groupe
+- [x] Plan à noeuds (design reçu, couleurs de la démo officielle) à la place de l'ancienne animation ; page « Groupe » retirée
+- [x] « Choisir pour moi » détaillé : phrase libre, domaines, langue, famille, taille, licence, groupe ; bouton Discuter ; recherche d'environ 6 à 18 s
+- [ ] Assistant vocal qui pilote l'application : à discuter (portée à valider avec le tuteur)

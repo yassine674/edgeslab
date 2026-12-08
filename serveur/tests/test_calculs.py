@@ -112,3 +112,15 @@ def test_arguments_llama():
     p = {"contexte": 4096, "type_k": "q8_0", "type_v": "q8_0", "micro_lot": 256, "threads": 4, "couches_gpu": 99, "flash": True}
     args = O.arguments_llama(p, "/m.gguf")
     assert args[args.index("-ctk") + 1] == "q8_0" and args[args.index("-fa") + 1] == "on" and args[args.index("-ub") + 1] == "256"
+
+
+def test_entete_coupe_garde_la_taille_du_vocabulaire():
+    """Le début de l'en-tête suffit : la taille du vocabulaire est annoncée avant ses mots."""
+    def chaine(s):
+        return struct.pack("<Q", len(s)) + s.encode()
+
+    octets = b"GGUF" + struct.pack("<IQQ", 3, 1, 2) + chaine("general.architecture") + struct.pack("<I", 8) + chaine("llama")
+    octets += chaine("tokenizer.ggml.tokens") + struct.pack("<IIQ", 9, 8, 32000) + chaine("a") * 10
+    meta, complet = gguf.lire_entete(octets)
+    assert not complet
+    assert meta["tokenizer.ggml.tokens"] == {"taille": 32000}

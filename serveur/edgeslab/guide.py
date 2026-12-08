@@ -67,7 +67,81 @@ def modele_depuis_fiche(fiche, usage, francais_demande):
         francais, source = "non_garanti", "la fiche du dépôt n'indique pas les langues"
     return {"depot": fiche["depot"], "nom": fiche["depot"].split("/", 1)[1], "categorie": fiche.get("categorie"),
             "nb_param": arch.get("nb_param"), "architecture": arch, "versions": fiche["versions"],
-            "usages": [usage], "francais": francais, "source_langues": source, "vision": fiche.get("vision", False)}
+            "usages": [usage], "langues": langues, "francais": francais, "source_langues": source, "vision": fiche.get("vision", False)}
+
+
+# --- recherche précise : n'importe quel besoin écrit librement ---------------------------------------------------------
+# thème -> (comment on le dit en français ou en anglais, mots que les dépôts mettent dans leur nom ou leurs étiquettes)
+THEMES = {
+    "sans_censure": (r"sans censure|non[ -]censur\w*|d[ée]censur\w*|uncensored|abliterat\w*", ["uncensored", "abliterated"]),
+    "cybersecurite": (r"cyber\w*|s[ée]curit[ée] informatique|pentest\w*|hack\w*|security", ["cybersecurity", "cyber", "security", "pentest"]),
+    "medecine": (r"m[ée]dec\w*|m[ée]dic\w*|sant[ée]|health|medical", ["medical", "biomedical", "med"]),
+    "droit": (r"\bdroit\b|juridi\w*|legal|\blaw\b", ["legal", "law"]),
+    "finance": (r"financ\w*|bourse|comptab\w*|trading", ["finance", "financial"]),
+    "histoires": (r"jeu de r[ôo]le|role.?play|histoires?|roman|fiction", ["roleplay", "story", "creative"]),
+    "maths": (r"\bmaths?\b|math[ée]mati\w*", ["math"]),
+    "traduction": (r"tradu\w*|translat\w*", ["translation", "translate"]),
+    "outils": (r"function.?calling|appel d'outils|\bagents?\b|tool.?use", ["function-calling", "tool"]),
+    "education": (r"\bcours\b|[ée]duca\w*|enseign\w*|tuteur|tutor\w*|apprendre", ["education", "tutor"]),
+    "sql": (r"\bsql\b|bases? de donn[ée]es", ["sql"]),
+    "embarque": (r"embarqu\w*|arduino|esp32|robot\w*|embedded", ["embedded", "robot"]),
+}
+# mots d'une phrase qui ne désignent pas un modèle : mots de liaison, et critères déjà réglés ailleurs
+IGNORES = set("""je j veux voudrais cherche chercher trouver besoin aide aider moi mon ma mes un une des les le la de du pour avec sans qui que quoi
+dans sur en et ou est soit tres trop vraiment aussi quelque chose peu importe modele modèle modeles modèles model models llm ia ai
+intelligence artificielle texte textes rapide rapidité vite leger léger petit gros intelligent precis précis meilleur puissant
+français francais french anglais english arabe code coder programmer discuter discussion chat assistant résumer rediger rédiger
+ecrire écrire document documents long longs generer génerer générer genere génère creer créer faire donne veux the for with and""".split())
+FAMILLES = ("llama", "qwen", "gemma", "mistral", "phi", "smollm", "deepseek", "granite", "falcon")
+LICENCES_LIBRES = {"apache-2.0", "mit", "bsd-3-clause", "bsd-2-clause", "cc0-1.0", "cc-by-4.0"}
+MAX_PRECIS = 20
+
+
+def termes(mots="", themes=()):
+    """Ce qu'on cherche : [[variantes d'un même besoin]], d'après les thèmes cochés et la phrase libre."""
+    texte = (mots or "").lower()[:300]
+    groupes, vus = [], set()
+    for nom, (motif, variantes) in THEMES.items():
+        if nom in themes or re.search(motif, texte):
+            groupes.append(variantes)
+            vus.add(nom)
+        texte = re.sub(motif, " ", texte)
+    libres = [m for m in re.findall(r"[a-z0-9àâçéèêëîïôûù][a-z0-9àâçéèêëîïôûù.+-]{2,}", texte) if m not in IGNORES]
+    groupes += [[m] for m in dict.fromkeys(libres)][:3]
+    return groupes
+
+
+def convient(d, besoin, ram_totale):
+    """Filtres demandés (famille, licence, taille), appliqués avant de lire la fiche."""
+    nom = d["depot"].split("/", 1)[1]
+    famille, taille = besoin.get("famille"), taille_annoncee(nom)
+    if famille in FAMILLES and famille not in d["depot"].lower():
+        return False
+    if besoin.get("licence") == "libre" and d.get("licence") not in LICENCES_LIBRES:
+        return False
+    if besoin.get("taille_max") and taille and taille > float(besoin["taille_max"]):
+        return False
+    return tient_peut_etre(nom, ram_totale)
+
+
+async def candidats_precis(catalogue, groupes, besoin, ram_totale):
+    """Cherche chaque mot par nom et par étiquette ; les dépôts qui répondent à plus de besoins passent devant."""
+    mots = list(dict.fromkeys(m for g in groupes for m in g))[:8]
+    demandes = [catalogue.rechercher(m, None, "downloads", 30, libre=True) for m in mots]
+    demandes += [catalogue.rechercher("", None, "downloads", 30, etiquette=m, libre=True) for m in mots[:4]]
+    trouves = {}
+    for r in await asyncio.gather(*demandes, return_exceptions=True):
+        if isinstance(r, BaseException):
+            continue
+        for d in r:
+            if d.get("protege") and not getattr(catalogue, "a_jeton_hf", False):
+                continue
+            if d["depot"] not in trouves and convient(d, besoin, ram_totale):
+                texte = " ".join([d["depot"].lower(), *d.get("etiquettes", [])])
+                correspond = [next(m for m in g if m in texte) for g in groupes if any(m in texte for m in g)]
+                if correspond:
+                    trouves[d["depot"]] = {**d, "correspond": correspond}
+    return sorted(trouves.values(), key=lambda d: (-len(d["correspond"]), -d.get("telechargements", 0)))[:MAX_PRECIS]
 
 
 async def candidats(catalogue, usage, ram_totale, tri="downloads", proteges=None):
@@ -99,7 +173,7 @@ async def candidats(catalogue, usage, ram_totale, tri="downloads", proteges=None
 _EN_FOND = set()      # lectures de fiches qui continuent après la réponse : elles remplissent le cache pour la fois suivante
 
 
-async def fiches(catalogue, depots, usage, francais, budget=None):
+async def fiches(catalogue, depots, usage, francais, budget=None, en_attente=None):
     """Lit les fiches en parallèle (8 à la fois). Un dépôt illisible est ignoré, pas fatal. `budget` (secondes) : au-delà
     on répond avec ce qui est prêt ; les autres lectures continuent en arrière-plan."""
     verrou = asyncio.Semaphore(8)
@@ -115,6 +189,8 @@ async def fiches(catalogue, depots, usage, francais, budget=None):
         return []
     taches = [asyncio.ensure_future(une(d)) for d in depots]
     faites, restantes = await asyncio.wait(taches, timeout=budget)
+    if en_attente is not None:
+        en_attente += [d for t, d in zip(taches, depots) if t in restantes]
     for t in restantes:
         _EN_FOND.add(t)
         t.add_done_callback(_EN_FOND.discard)
@@ -133,26 +209,44 @@ async def guider(catalogue, besoin, appareils, mesurees, media=(), rapide=False,
         raise ValueError("usage inconnu")
     curseur = besoin.get("curseur") if besoin.get("curseur") in CURSEURS else "equilibre"
     priorite = CURSEUR_VERS_PRIORITE[curseur]
+    groupes = termes(besoin.get("mots"), besoin.get("themes") or ())
+    langue = besoin.get("langue")
+
+    def parle(m):
+        return not langue or not m.get("langues") or langue in m["langues"] or "multilingual" in m["langues"]
+
     async def pour(a):
         ram = a["profil"]["ram_totale"]
-        proteges, trouves, lus = [], [], []
+        proteges, trouves, lus, attente = [], [], [], []
         if not rapide:        # rapide : la sélection de l'application seulement, sans réseau (réponse immédiate)
             try:
-                trouves = await asyncio.wait_for(candidats(catalogue, usage, ram, "trendingScore" if curseur == "rapidite" else "downloads", proteges), budget)
+                recherche = (candidats_precis(catalogue, groupes, besoin, ram) if groupes else
+                             candidats(catalogue, usage, ram, "trendingScore" if curseur == "rapidite" else "downloads", proteges))
+                trouves = await asyncio.wait_for(recherche, budget)
             except asyncio.TimeoutError:
                 trouves = []
-            lus = await fiches(catalogue, trouves, usage, besoin.get("francais"), budget)
-        etape = {"appareil": a["id"], "nom": a["nom"], "ram": ram, "trouves": len(trouves), "lus": len(lus)}
+            if not groupes:
+                trouves = [d for d in trouves if convient(d, besoin, ram)]
+            lus = [m for m in await fiches(catalogue, trouves, usage, besoin.get("francais"), budget, attente) if parle(m)]
+        # dépôts trouvés dont la fiche n'est pas encore lue : l'interface redemande, la liste se complète
+        etape = {"appareil": a["id"], "nom": a["nom"], "ram": ram, "trouves": len(trouves), "lus": len(lus), "a_lire": len(attente)}
         deja = {m["depot"] for m in lus}
-        retenus = [s for s in catalogue.selection() if usage in (s.get("usages") or []) and s["depot"] not in deja]
-        etape["selection"] = len(retenus)          # la sélection fixe de l'application complète la recherche (et marche hors ligne)
+        # la sélection fixe complète une recherche générale (et marche hors ligne) ; jamais une recherche précise
+        retenus = [] if groupes else [s for s in catalogue.selection() if usage in (s.get("usages") or []) and s["depot"] not in deja
+                                      and convient({**s, "licence": s.get("licence")}, besoin, ram)]
+        etape["selection"] = len(retenus)
         reco = AS.recommander({**besoin, "usage": usage, "priorite": priorite}, lus + retenus, [a], mesurees, AS.GARDES_GUIDE)[0]
+        infos = {d["depot"]: d for d in trouves}
+        tous = [{**x, **{k: (infos.get(x["depot"]) or {}).get(k) for k in ("correspond", "telechargements", "licence")}}
+                for x in reco["recommandes"] + reco["autres"]]
+        tous.sort(key=lambda x: -len(x["correspond"] or []))          # tri stable : à égalité, la note d'origine
+        reco = {**reco, "recommandes": tous[:AS.GARDES_GUIDE], "autres": tous[AS.GARDES_GUIDE:]}
         return etape, {**reco, "ram": ram, "proteges": sorted(proteges, key=lambda p: -p["telechargements"])[:6]}
 
     resultats = await asyncio.gather(*(pour(a) for a in appareils))
     etapes, sortie = [r[0] for r in resultats], [r[1] for r in resultats]
     return {"usage": usage, "disponible": True, "curseur": curseur, "appareils": sortie, "etapes": etapes,
-            "jeton_hf": bool(getattr(catalogue, "a_jeton_hf", False))}
+            "jeton_hf": bool(getattr(catalogue, "a_jeton_hf", False)), "termes": [g[0] for g in groupes]}
 
 
 def groupe(appareils):

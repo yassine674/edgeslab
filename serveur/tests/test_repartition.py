@@ -144,13 +144,30 @@ def test_moteur_de_groupe_pour_la_jetson_nano():
     assert R.verifier(nano, [pi]) == []
 
 
-def test_modeles_du_groupe_indique_ce_que_seul_le_groupe_permet():
+def test_groupe_decoupe_seulement_si_aucun_edge_ne_suffit():
+    from edgeslab.execution import Execution
     gio = 1024 ** 3
     arch = {"num_layers": 28, "num_heads": 16, "num_kv_heads": 2, "head_dim": 128, "embedding": 2048, "vocab": 150000,
             "context_max": 32768, "nb_param": 3_000_000_000}
-    candidats = [{"depot": "a/gros", "nom": "gros", "architecture": arch, "versions": [{"format": "Q4", "taille_octets": 2 * gio}]},
-                 {"depot": "a/petit", "nom": "petit", "architecture": arch, "versions": [{"format": "Q2", "taille_octets": gio // 2}]},
-                 {"depot": "a/enorme", "nom": "enorme", "architecture": arch, "versions": [{"format": "F16", "taille_octets": 20 * gio}]}]
-    profils = [{"id": "n", "nom": "n", "utilisable": 2 * gio}, {"id": "p", "nom": "p", "utilisable": 2 * gio}]
-    liste = R.modeles_du_groupe(candidats, profils)
-    assert [(m["nom"], m["seul"]) for m in liste] == [("gros", False), ("petit", True)]
+    ram = {"n": 4 * gio, "p": 4 * gio}
+
+    class C:
+        def etat(self, id_):
+            return {"id": id_, "nom": id_, "materiel": {"ram_totale": ram[id_], "ram_disponible": ram[id_]}, "mesure": None, "fiche": {}}
+
+    class S:
+        def __init__(self, taille):
+            self.taille = taille
+
+        def modele(self, id_):
+            return {"architecture": arch, "taille_octets": self.taille}
+
+    def decoupage(taille, tient):
+        x = Execution.__new__(Execution)
+        x.c, x.stockage = C(), S(taille)
+        x.candidats_groupe = lambda g, m: [{"id": i, "en_ligne": True, "tient": tient} for i in ("n", "p")]
+        return x.decoupage_groupe("g", "m")
+
+    assert decoupage(gio, True) is None                    # tient sur un edge : requêtes réparties
+    assert sorted(decoupage(4 * gio, False)) == ["n", "p"]  # trop gros pour chacun : découpé
+    assert decoupage(30 * gio, False) is None              # ne tient pas, même réuni

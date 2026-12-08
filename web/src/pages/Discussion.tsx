@@ -70,11 +70,11 @@ function NouvelleDiscussion() {
   }, [textes.length]);
   useEffect(() => {
     setApercu(null);
-    if (!choisi || !cible || choisi.categorie === "generation") return;
+    if (!choisi || !cible || groupe || choisi.categorie === "generation") return;
     api<any[]>("/api/optimiser", { corps: { depot: choisi.depot, appareil: cible, imposer: { format: choisi.format } } })
       .then((r) => setApercu(r[0] ?? null))
       .catch(() => setApercu(null));
-  }, [modele, cible]);
+  }, [modele, cible, !!groupe]);
 
   async function commencer() {
     if (!choisi || !appareil) return;
@@ -159,7 +159,7 @@ function NouvelleDiscussion() {
                   )}
                 </span>
                 {!enLigne && <p className="petit tres-faible" style={{ margin: 0 }}>{groupe ? fr("Aucun edge du groupe n'est en ligne.", "No edge in the group is online.") : fr("L'appareil est hors ligne.", "The device is offline.")}</p>}
-                {groupe && <p className="petit tres-faible" style={{ margin: 0 }}>{fr("Chaque réponse part vers l'edge du groupe qui a la file la plus courte, et reprend sur un autre si celui-là tombe.", "Each answer goes to the group's edge with the shortest queue, and moves to another one if that edge drops.")}</p>}
+                {groupe && <p className="petit tres-faible" style={{ margin: 0 }}>{fr("Si le modèle tient sur un edge, chaque réponse part vers celui qui a la file la plus courte. S'il est trop gros pour chacun, il est découpé entre eux (plus lent).", "If the model fits on one edge, each answer goes to the one with the shortest queue. If it is too big for each, it is split across them (slower).")}</p>}
               </div>
             )}
           </div>

@@ -495,6 +495,20 @@ class Execution:
                                                        modele["format"], (e.get("moteur_choisi") or {}).get("compat"))})
         return RT.classer(liste, forcer)
 
+    def decoupage_groupe(self, groupe_id, modele_id):
+        """Le groupe compte comme un appareil. Si un edge en ligne peut porter le modèle seul, on répartit les requêtes
+        (None). Sinon, s'il tient dans leur mémoire réunie : [principal, aides...] pour le découper entre eux."""
+        liste = self.candidats_groupe(groupe_id, modele_id)
+        if any(c["tient"] and c["en_ligne"] for c in liste):
+            return None
+        modele = self.stockage.modele(modele_id)
+        if not (modele.get("architecture") or {}).get("num_layers"):
+            return None
+        profils = sorted((RP.profil(self.c.etat(c["id"])) for c in liste if c["en_ligne"]), key=lambda p: -p["utilisable"])
+        if len(profils) < 2 or not RP.plan(modele["architecture"], modele["taille_octets"], 4096, "q8_0", profils)["possible"]:
+            return None
+        return [p["id"] for p in profils]
+
     def _ordre(self, d, groupe_id, exclus):
         """Edges à essayer pour cette discussion, dans l'ordre : ceux du groupe classés par le répartiteur (sauf ceux déjà
         essayés), ou l'appareil de la discussion."""
@@ -508,7 +522,8 @@ class Execution:
         if not d:
             raise ErreurAppareil("discussion introuvable", "introuvable")
         groupe_id = (d["reglages"] or {}).get("groupe")
-        premier = self._ordre(d, groupe_id, [])      # refuse tout de suite si aucun edge ne peut répondre
+        decoupe = self.decoupage_groupe(groupe_id, d["modele"]) if groupe_id else None
+        premier = decoupe[:1] if decoupe else self._ordre(d, groupe_id, [])      # refuse tout de suite si personne ne peut répondre
         if not premier:
             raise ErreurAppareil("aucun edge du groupe ne peut répondre (hors ligne, trop petit ou occupé à découper un modèle)", "hors_ligne")
         self.stockage.ajouter_message(discussion_id, "user", contenu, {"image": bool(image)} if image else None)
@@ -517,11 +532,15 @@ class Execution:
 
         async def travail(ctx):
             reglages = d["reglages"] or {}
+            if groupe_id:      # le découpage se décide à chaque réponse : on oublie celui de la précédente
+                reglages = {k: v for k, v in reglages.items() if k not in ("aides", "couches")}
+                if decoupe:
+                    reglages["aides"] = decoupe[1:]
             essayes = []
             while True:
                 # le choix et la réservation dans la file se font sans attente entre les deux : des requêtes
                 # simultanées voient chacune la file telle que les précédentes l'ont laissée
-                ordre = self._ordre(d, groupe_id, essayes)
+                ordre = [a for a in decoupe[:1] if a not in essayes] if decoupe else self._ordre(d, groupe_id, essayes)
                 if not ordre:
                     raise ErreurAppareil("aucun edge du groupe ne peut répondre", "hors_ligne")
                 appareil = ordre[0]
@@ -559,7 +578,7 @@ class Execution:
                     break
                 except ErreurAppareil:
                     # un autre edge du groupe peut reprendre, tant que rien n'a été écrit à l'écran
-                    if recu or not groupe_id or not self._ordre(d, groupe_id, essayes):
+                    if recu or decoupe or not groupe_id or not self._ordre(d, groupe_id, essayes):
                         raise
                     journal.warning("edge %s en échec, reprise sur un autre edge du groupe", appareil)
                 finally:

@@ -1,8 +1,8 @@
-import { Boxes, ChartSpline, Cpu, FlaskConical, House, MessageSquare, Plus, Settings, Network } from "lucide-react";
+import { Boxes, ChartSpline, Cpu, FlaskConical, House, MessageSquare, Plus, Settings, Layers } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { useEtat } from "../api";
+import { api, useEtat } from "../api";
 import { t } from "../i18n";
-import { etatEdge, libelleEtat, lien, nomModele, useRoute } from "../outils";
+import { etatEdge, libelleEtat, lien, nomModele, useRoute, octets } from "../outils";
 import { BarreRam } from "./graphiques";
 import { MarqueAppareil } from "./commun";
 
@@ -20,7 +20,6 @@ const NAV: { groupe?: string; liens: { chemin: string; nom: string; icone: typeo
     liens: [
       { chemin: "/modeles", nom: "Modèles", icone: Boxes },
       { chemin: "/appareils", nom: "Appareils", icone: Cpu },
-      { chemin: "/groupe", nom: "Groupe", icone: Network },
     ],
   },
   {
@@ -62,6 +61,10 @@ export function Coquille({ children }: { children: ReactNode }) {
   const taches = useEtat((e) => e.taches);
   const liste = Object.values(appareils).sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne) || a.nom.localeCompare(b.nom));
   const actif = (c: string) => (c === "/" ? chemin === "/" : chemin.startsWith(c));
+  const [groupes, setGroupes] = useState<{ id: string; nom: string; membres: string[]; memoire?: number }[]>([]);
+  useEffect(() => {
+    api<typeof groupes>("/api/groupes").then(setGroupes, () => {});
+  }, [chemin, liste.length]);
   return (
     <div className="app">
       <BarreHorsLigne />
@@ -120,6 +123,14 @@ export function Coquille({ children }: { children: ReactNode }) {
               </a>
             );
           })}
+          {groupes.map((g) => (
+            <a key={g.id} href={`/discuter?appareil=groupe:${g.id}`} className="side-device" onClick={(ev) => lien(ev, `/discuter?appareil=groupe:${g.id}`)}>
+              <span className="side-groupe"><Layers size={15} strokeWidth={1.7} /></span>
+              <span className="nom">{g.nom}</span>
+              <span className={`point ${g.membres.some((m) => appareils[m]?.en_ligne) ? "repos" : "hors"}`} />
+              <span className="sous">{`Groupe · ${g.membres.length} edges${g.memoire ? ` · ${octets(g.memoire)}` : ""}`}</span>
+            </a>
+          ))}
         </div>
         <div className="side-foot">
           <a href="/parametres" className="side-param" aria-current={chemin.startsWith("/parametres") ? "page" : undefined} onClick={(e) => lien(e, "/parametres")} title={t("Paramètres")}>

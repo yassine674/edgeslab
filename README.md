@@ -39,19 +39,19 @@ Interface en français et en anglais, thème clair et sombre.
 
 ## Choisir un modèle
 
-Page Modèles, « Quel modèle choisir ? » : on dit ce qu'on veut faire (discuter, rédiger et
-résumer, écrire du code, raisonner, comprendre des images, chercher dans des documents), si on a
-besoin du français, sa priorité (rapidité, qualité, économie) et la longueur des textes. EdgesLab
-classe les modèles de la sélection pour chaque appareil (`serveur/edgeslab/assistant.py`) :
+Modèles > « Choisir pour moi ». Deux façons de dire ce qu'on cherche, combinables :
 
-- usages et langues relevés dans les fiches officielles des modèles (`selection.json` : `usages`,
-  `francais`, `source_langues`) ; les modèles qui ne parlent qu'anglais sont écartés si le français
-  est demandé ;
-- version, contexte et mémoire calculés comme dans Modèles > Optimiser ; les versions de moins de
-  3,5 bits par poids ne passent que si rien d'autre ne tient, et c'est signalé ;
-- vitesse mesurée si un test rapide ou général a déjà tourné sur l'appareil avec cette version,
-  sinon estimée (≈) d'après la bande passante mémoire de la carte ;
-- note : qualité (taille du modèle, compression) et vitesse pesées selon la priorité.
+- une phrase libre (« un modèle sans censure », « des cours de cybersécurité », « écrire des requêtes SQL ») et des
+  domaines à cocher (sans censure, cybersécurité, médecine, droit, finance, cours, maths, histoires, traduction, SQL,
+  appel d'outils, embarqué) : EdgesLab cherche ces mots dans les noms et étiquettes des dépôts GGUF de Hugging Face,
+  affiche les mots cherchés et ceux que chaque modèle porte, ses téléchargements, son auteur et sa licence ;
+- des critères : usage, langue, famille, taille maximale, licence réutilisable, priorité intelligence ou rapidité,
+  longueur des textes, appareil ou groupe d'edges.
+
+Les fiches se lisent au fil de l'eau (la liste se complète) ; seul le premier Mo de chaque en-tête GGUF est téléchargé.
+Sur chaque résultat, « Discuter » télécharge le modèle sur le PC si besoin puis ouvre la discussion. Version, contexte
+et mémoire sont calculés comme dans Modèles > Optimiser ; la vitesse est mesurée si un test a déjà tourné, sinon estimée
+(≈). Les modèles trouvés par mots viennent d'auteurs variés : leur qualité n'est pas vérifiée par EdgesLab.
 
 ## Parole et images
 
@@ -96,22 +96,19 @@ edge, d'autres edges du même réseau prêtent leur mémoire (mode RPC de llama.
   (Gemma 3 270M Q8_0) : 2,3 tokens/s sur un seul (swap, modèle relu depuis le disque),
   28,8 à 30,3 tokens/s réparti sur les deux.
 
-## Groupes d'edges : répartir les requêtes
+## Groupes d'edges : un groupe compte comme un appareil
 
-Appareils > « Groupes d'edges » : plusieurs edges qui portent chacun le modèle en entier forment un groupe
-(`serveur/edgeslab/repartiteur.py`). À ne pas confondre avec « Répartir sur plusieurs appareils » ci-dessus, qui
-coupe un seul modèle entre plusieurs edges.
+Appareils > « Groupes d'edges ». Le groupe apparaît avec les edges (barre de gauche) avec sa mémoire totale ; on peut
+chercher un modèle pour lui et discuter avec lui.
 
-- Dans Discuter, le groupe apparaît dans la liste des appareils. À chaque réponse, le PC choisit l'edge qui
-  l'écrira : coût = requêtes déjà en cours sur l'edge, plus une si le modèle n'y est pas encore chargé ;
-  à coût égal, le plus rapide gagne. Les edges hors ligne, trop petits pour le modèle ou aides d'un modèle
-  découpé sont écartés.
-- L'edge qui a répondu est affiché sur chaque réponse. Le sélecteur « Auto » en haut de la discussion permet
-  d'en forcer un.
-- Si l'edge choisi tombe avant le premier mot, la requête repart sur un autre edge du groupe ; une fois du texte
-  affiché, l'erreur est montrée (on ne recommence pas une réponse à moitié écrite).
-- Limite : la file est comptée par le PC. Les requêtes envoyées directement à un edge (depuis son interface
-  locale) ne comptent pas. Seul le mode « répartir » existe ; le découpage se règle dans Modèles > Optimiser.
+- Modèle qui tient sur au moins un membre : répartition des requêtes (`serveur/edgeslab/repartiteur.py`). Le PC choisit
+  l'edge le moins occupé (une requête de plus si le modèle n'y est pas chargé ; à égalité, le plus rapide). L'edge qui a
+  répondu est affiché, « Auto » permet d'en forcer un ; s'il tombe avant le premier mot, la requête repart ailleurs.
+- Modèle qui ne tient sur aucun membre : il est découpé entre eux (mode RPC de llama.cpp), sans réglage. La Jetson Nano
+  (moteur b5050 sans RPC) reçoit au premier lancement un « moteur de groupe » (même version que le PC, processeur seul,
+  compilé par le Dockerfile) ; hors groupe, elle garde son moteur GPU. Les membres doivent se voir sur un réseau local.
+  Chaque token traverse le réseau : le découpage permet un plus gros modèle, pas une réponse plus rapide.
+- Limite : la file est comptée par le PC ; les requêtes envoyées directement à un edge ne comptent pas.
 
 ## Paramètres
 
@@ -292,15 +289,6 @@ même sur toutes les routes (même clé du PC, même empreinte d'hôte vérifié
   jamais utilisée. Un relais ne passe jamais par la cible elle-même.
 - **Banc d'essai** : `banc/lancer.sh` monte PC, Pi et Jetson simulés dans Docker (la Jetson n'est branchée que sur
   la Pi) avec les vrais agents et rejoue la découverte, la liaison à travers le relais et les mesures.
-
-## Groupe : un modèle découpé entre plusieurs edges
-
-Page « Groupe » : choisissez au moins deux appareils en ligne qui se voient sur un réseau local ; EdgesLab liste les
-modèles que le groupe peut faire tourner (« seulement en groupe » : trop gros pour le principal seul), montre les couches
-et la mémoire de chacun, puis lance la discussion (mode RPC de llama.cpp). La Jetson Nano (moteur b5050 sans RPC) reçoit
-au premier lancement un « moteur de groupe » (même version que le PC, processeur seul, compilé par le Dockerfile) ; hors
-groupe, elle garde son moteur GPU. Chaque token traverse le réseau : un groupe permet un plus gros modèle, pas une
-réponse plus rapide.
 
 ## Comptes et clés (facultatif)
 
@@ -498,10 +486,7 @@ Aucune mesure n'a encore été faite sur la Raspberry Pi ni sur la Jetson.
 - **Radar** : 2 clics sur le PC = scan du réseau (et des edges relais) ; 3 clics = scan **ultime** (ping, UDP pour remplir l'ARP,
   SSDP, NetBIOS, relais, vérification de Funnel avec avertissement), faisceau rouge. Un seul clic ne fait rien.
   Si le Wi-Fi isole les appareils entre eux (école), le PC ne peut pas les voir : l'application le signale.
-- **Chercher pour mon besoin** (Modèles > Choisir pour moi) : `POST /api/guide`. Cherche sur Hugging Face au moment de la demande, pour
-  l'appareil choisi (RAM réelle), complète avec la sélection de l'application (marche hors ligne), classe selon le curseur
-  Intelligence / Équilibré / Rapidité. Une phrase libre (« résumer des PDF en français, rapide ») remplit les critères par mots-clés et
-  montre ce qui a été compris. Voix vers voix : « pas encore disponible ».
+- **Chercher pour mon besoin** (Modèles > Choisir pour moi) : `POST /api/guide`, voir « Choisir un modèle ».
 - **Discuter** accepte aussi un modèle d'images (SD-Turbo) : le message est la description, la réponse est l'image. La page Images
   n'existe plus (l'ancienne adresse renvoie vers Discuter). Whisper et SD-Turbo se téléchargent dans Paramètres > Modèles et stockage.
 - **Barre hors ligne** en haut quand le navigateur perd Internet ; la barre latérale n'affiche plus la version ni l'état du serveur.

@@ -3677,26 +3677,6 @@ textarea.champ {
 .rz-pt { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: rz-pul 1.6s infinite; }
 .rz-pt.fini { background: #34d399; animation: none; }
 @keyframes rz-pul { 50% { opacity: 0.2; } }
-.rz-pipe { display: flex; align-items: center; padding: 24px 18px 20px; }
-.rz-bloc { display: flex; align-items: center; flex: 1; min-width: 0; }
-.rz-bloc:first-child { flex: 1; }
-.rz-etape { all: unset; box-sizing: border-box; cursor: pointer; flex: 1; min-width: 0; position: relative; text-align: center; padding: 10px 8px 9px; border: 1px solid var(--hairline); border-radius: 11px; background: color-mix(in srgb, var(--ink) 3%, transparent); transition: border-color 0.2s, box-shadow 0.2s, background 0.2s; }
-.rz-etape:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.rz-etape small { display: block; font-size: 9px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); margin-bottom: 4px; }
-.rz-etape b { font-size: 13px; font-weight: 500; color: var(--ink-3); transition: color 0.2s; }
-.rz-pts { display: flex; justify-content: center; gap: 4px; height: 5px; margin-top: 6px; opacity: 0; }
-.rz-pts i { width: 4px; height: 4px; border-radius: 50%; background: var(--accent); animation: rz-pul 1.2s infinite; }
-.rz-pts i:nth-child(2) { animation-delay: 0.4s; } .rz-pts i:nth-child(3) { animation-delay: 0.8s; }
-.rz-ok { position: absolute; top: -8px; right: -8px; width: 18px; height: 18px; border-radius: 50%; background: #34d399; color: #04130c; display: grid; place-items: center; transform: scale(0); transition: transform 0.22s cubic-bezier(0.3, 1.6, 0.5, 1); }
-.rz-etape.cours { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 12%, transparent), 0 0 26px -8px var(--accent); }
-.rz-etape.cours b { color: var(--ink); } .rz-etape.cours .rz-pts { opacity: 1; }
-.rz-etape.fait { border-color: color-mix(in srgb, #34d399 60%, transparent); background: color-mix(in srgb, #34d399 8%, transparent); box-shadow: 0 0 22px -12px #34d399; }
-.rz-etape.fait b { color: var(--ink); } .rz-etape.fait small { color: #34d399; } .rz-etape.fait .rz-ok { transform: scale(1); }
-.rz-etape.sel { outline: 1px solid color-mix(in srgb, var(--ink) 35%, transparent); outline-offset: 3px; }
-.rz-lien { flex: 0 0 26px; height: 2px; position: relative; background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--ink) 22%, transparent) 0 3px, transparent 3px 8px); }
-.rz-lien::after { content: ""; position: absolute; left: 0; top: -1px; height: 4px; width: 0; border-radius: 2px; background: #34d399; box-shadow: 0 0 10px #34d39999; transition: width 0.25s; }
-.rz-lien.fait::after { width: 100%; }
-.rz-lien.cours i { position: absolute; top: -1.5px; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px var(--accent); animation: rz-cir 1s linear infinite; }
 @keyframes rz-cir { from { left: -4px; opacity: 0; } 20% { opacity: 1; } to { left: 24px; opacity: 0; } }
 .rz-lignes { border-top: 1px solid var(--hairline); padding: 12px 18px 8px; min-height: 90px; }
 .rz-titre { display: flex; justify-content: space-between; font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; margin-bottom: 6px; }
@@ -3716,7 +3696,6 @@ textarea.champ {
 .curseur-objectif input { width: 100%; accent-color: var(--accent); margin: 0; }
 .curseur-objectif span { display: flex; justify-content: space-between; font-size: 11px; color: var(--ink-3); font-style: normal; }
 .curseur-objectif span i { font-style: normal; } .curseur-objectif span i.on { color: var(--ink); font-weight: 600; }
-.rz-lien.fait { background: none; }
 
 /* petite fenêtre d'attente de « Chercher pour mon besoin » */
 .attente-recherche {
@@ -3731,21 +3710,8 @@ textarea.champ {
 
 /* interrupteur Tailscale du panneau Connexion */
 .rt-ts { margin-left: auto; display: flex; align-items: center; gap: 10px; text-transform: none; letter-spacing: normal; font-weight: 400; }
-
-/* page Groupe : le plan de travail prend les couleurs de l'application */
-.groupe-flux { --color-background: var(--ground); --color-card: var(--inset-focus); --color-foreground: var(--ink); --color-muted-foreground: var(--ink-3); --color-border: var(--hairline-strong); --color-primary: var(--accent); --color-primary-foreground: var(--accent-ink); --color-chart-2: var(--m-calcul); --color-chart-3: var(--m-kv); }
-.groupe-flux .wb-header-actions button { display: inline-flex; align-items: center; gap: 6px; }
-.groupe-flux .wb-editor p { margin: 0 0 4px; }
-.groupe-liste { display: grid; gap: 4px; margin: 10px 0 0; align-content: start; }
-.groupe-flux .wb-root .wb-canvas { height: 300px; }
-.groupe-flux .wb-root .wb-stack { gap: 24px; }
-.groupe-edge { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 38px; }
-.groupe-edge label { display: flex; align-items: center; gap: 8px; }
-.groupe-edge small { color: var(--ink-3); }
-.groupe-flux .groupe-edge button { min-height: 28px; padding: 3px 8px; font-size: 11px; }
-.groupe-modeles { max-height: 240px; overflow: auto; }
-.groupe-flux .groupe-modeles button { display: grid; gap: 2px; text-align: left; font-size: 12px; padding: 8px 10px; }
-.groupe-modeles button i { font-style: normal; color: var(--ink-3); font-size: 11px; }
-.groupe-modeles small { color: var(--ink-3); font-size: 11px; }
-.groupe-modeles small.seulement { color: var(--accent); }
-.groupe-flux .groupe-modeles button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.side-groupe { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); }
+.besoin-puces { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.puce { font: inherit; font-size: 12.5px; color: var(--ink-2); background: var(--card); border: 1px solid var(--hairline-strong); border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+.puce:hover { background: var(--card-hover); }
+.puce[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }

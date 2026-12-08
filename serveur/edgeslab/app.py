@@ -496,7 +496,8 @@ async def api_retirer_reglages(id_: str, corps: dict):
 
 def _groupe_vue(g, modele=None, forcer=None):
     """Un groupe avec l'état de ses edges ; avec un modèle, le classement que le répartiteur appliquerait maintenant."""
-    vue = {**g, "membres_detail": []}
+    vue = {**g, "membres_detail": [], "memoire": sum(((etat.concentrateur.etat(m) or {}).get("materiel") or {}).get("ram_totale") or 0
+                                                   for m in g["membres"])}
     detail = {}
     if modele and etat.stockage.modele(modele):
         detail = {c["id"]: c for c in etat.execution.candidats_groupe(g["id"], modele, forcer)}
@@ -978,29 +979,6 @@ async def api_repartition(corps: dict):
     return {"problemes": problemes, "plan": p, "moteur_groupe": moteur_groupe}
 
 
-@app.post("/api/groupe/modeles")
-async def api_groupe_modeles(corps: dict):
-    """Modèles que ces appareils peuvent faire tourner ensemble : {appareils: [principal, aides...], contexte}."""
-    etats = [e for a in corps.get("appareils") or [] if (e := etat.concentrateur.etat(a))]
-    if len(etats) < 2:
-        raise HTTPException(422, "un groupe a besoin d'au moins deux appareils")
-    candidats = {}
-    for m in etat.stockage.modeles():
-        if (m.get("architecture") or {}).get("num_layers"):
-            candidats[m["id"]] = {"depot": m["depot"], "nom": m["depot"].split("/")[-1].removesuffix("-GGUF"),
-                                  "architecture": m["architecture"], "stock": True,
-                                  "versions": [{"format": m["format"], "taille_octets": m["taille_octets"]}]}
-    for s in etat.catalogue.selection():
-        if (s.get("architecture") or {}).get("num_layers") and s.get("categorie") not in ("parole", "generation"):
-            candidats[s["depot"]] = {"depot": s["depot"], "nom": s["nom"], "architecture": s["architecture"], "versions": s["versions"]}
-    liste = RP.modeles_du_groupe(list(candidats.values()), [RP.profil(e) for e in etats], int(corps.get("contexte") or 4096))
-    uniques = {}
-    for m in liste:
-        uniques.setdefault((m["depot"], m["format"]), m)
-        uniques[(m["depot"], m["format"])]["dans_stock"] |= m["dans_stock"]
-    return {"modeles": list(uniques.values())}
-
-
 @app.post("/api/assistant")
 async def api_assistant(corps: dict):
     """Assistant de choix : {usage, francais, priorite, textes_longs, appareil?} -> modèles classés
@@ -1017,6 +995,19 @@ async def api_assistant(corps: dict):
     return AS.recommander(corps, etat.catalogue.selection(), appareils, mesurees)
 
 
+def _appareils_de_recherche(choisi=None):
+    """Appareils pour lesquels chercher un modèle. Un groupe est un appareil de plus : mémoire additionnée."""
+    from . import guide as GD
+    tous = {e["id"]: {"id": e["id"], "nom": e["nom"], "profil": _profil_appareil(e)} for e in etat.concentrateur.etats()
+            if e["statut"] == "approuve" and (e["materiel"] or {}).get("ram_totale")}
+    groupes = []
+    for g in etat.stockage.groupes():
+        membres = [tous[m] for m in g["membres"] if m in tous]
+        if len(membres) >= 2:
+            groupes.append({**GD.groupe(membres)[0], "id": f"groupe:{g['id']}", "nom": g["nom"]})
+    return [a for a in list(tous.values()) + groupes if not choisi or a["id"] == choisi]
+
+
 @app.post("/api/guide")
 async def api_guide(corps: dict):
     """Chercher pour mon besoin : {usage, curseur: intelligence|equilibre|rapidite, francais, textes_longs, appareil?}.
@@ -1024,9 +1015,7 @@ async def api_guide(corps: dict):
     from . import guide as GD
     if corps.get("usage") not in GD.USAGES_LIVE and corps.get("usage") not in GD.AUTRES:
         raise HTTPException(422, "usage inconnu")
-    etats = [e for e in etat.concentrateur.etats() if e["statut"] == "approuve" and (e["materiel"] or {}).get("ram_totale")
-             and (not corps.get("appareil") or e["id"] == corps["appareil"])]
-    appareils = [{"id": e["id"], "nom": e["nom"], "profil": _profil_appareil(e)} for e in etats]
+    appareils = _appareils_de_recherche(corps.get("appareil"))
     mesurees = AS.vitesses_mesurees(etat.stockage.taches(None, "test", 500))
     en_stock = {m["id"] for m in etat.stockage.modeles()}
     media = [{**m, "en_stock": m["id"] in en_stock} for m in MEDIA]
@@ -1168,7 +1157,9 @@ async def api_creer_discussion(corps: dict):
         if not g:
             raise HTTPException(404, "groupe introuvable")
         reglages = {**reglages, "groupe": g["id"]}
-        appareil = next((c["id"] for c in etat.execution.candidats_groupe(g["id"], corps["modele"]) if not c["exclu"]), g["membres"][0])
+        decoupe = etat.execution.decoupage_groupe(g["id"], corps["modele"])
+        appareil = decoupe[0] if decoupe else next(
+            (c["id"] for c in etat.execution.candidats_groupe(g["id"], corps["modele"]) if not c["exclu"]), g["membres"][0])
     id_ = etat.stockage.creer_discussion(appareil, corps["modele"], reglages)
     return etat.stockage.discussion(id_)
 

@@ -159,8 +159,9 @@ class Catalogue:
     def selection(self, categorie=None):
         return [s for s in SELECTION if not categorie or s.get("categorie") == categorie]
 
-    async def rechercher(self, q="", categorie=None, tri="downloads", limite=30):
-        cle = ("recherche", q, categorie, tri, limite)
+    async def rechercher(self, q="", categorie=None, tri="downloads", limite=30, etiquette=None, libre=False):
+        """libre : garder aussi les dépôts sans tâche annoncée (beaucoup de GGUF spécialisés n'en ont pas)."""
+        cle = ("recherche", q, categorie, tri, limite, etiquette, libre)
         if (c := self._lire_cache(cle)) is not None:
             return c
         params = [("filter", "gguf"), ("sort", tri), ("direction", "-1"), ("limit", str(limite)),
@@ -170,11 +171,13 @@ class Catalogue:
             params.append(("search", q))
         if categorie in CATEGORIES:
             params.append(("pipeline_tag", CATEGORIES[categorie]))
+        if etiquette:
+            params.append(("filter", etiquette))
         donnees = await self._get("/api/models", params)
         resultats = []
         for m in donnees:
             cat = TACHE_VERS_CATEGORIE.get(m.get("pipeline_tag"))
-            if categorie is None and cat is None:
+            if categorie is None and cat is None and not (libre and not m.get("pipeline_tag")):
                 continue  # synthèse vocale, diffusion... : pas pour llama.cpp
             tags = m.get("tags") or []
             resultats.append({
@@ -183,6 +186,7 @@ class Catalogue:
                 "protege": bool(m.get("gated")), "modifie": m.get("lastModified"),
                 "base": next((t.split(":", 2)[-1] for t in tags if t.startswith("base_model:quantized:")), None),
                 "licence": next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), None),
+                "etiquettes": [t.lower() for t in tags if ":" not in t],
             })
         return self._garder(cle, resultats)
 
@@ -208,7 +212,7 @@ class Catalogue:
         infos, arbre = await asyncio.gather(
             self._get(f"/api/models/{depot}", [("expand[]", x) for x in
                                                ("downloads", "likes", "pipeline_tag", "gated", "cardData", "lastModified",
-                                                "tags", "author")]),
+                                                "tags", "author", "gguf")]),
             self._get(f"/api/models/{depot}/tree/main", {"recursive": "true"}),
         )
         versions = versions_depuis_arbre(arbre)
@@ -229,7 +233,7 @@ class Catalogue:
         async def lire_arch():
             if connu:
                 return connu["architecture"]
-            return await self.architecture(depot, legere["fichiers"][0])
+            return await self.architecture(depot, legere["fichiers"][0], infos.get("gguf"))
 
         # architecture (en-tête GGUF) et description en parallèle
         resultats = await asyncio.gather(lire_arch(), self._description(depot, base), return_exceptions=True)
@@ -264,7 +268,9 @@ class Catalogue:
                 return {"source": d, "texte": texte}
         return None
 
-    async def architecture(self, depot, fichier):
+    async def architecture(self, depot, fichier, resume=None):
+        """resume : le champ « gguf » de Hugging Face (architecture, nombre de paramètres). Avec lui, le premier Mo de
+        l'en-tête suffit : le reste n'est que le vocabulaire, des dizaines de Mo par modèle."""
         cle = ("arch", depot, fichier)
         if (c := self._lire_cache(cle)) is not None:
             return c
@@ -277,6 +283,11 @@ class Catalogue:
             except gguf.ErreurGGUF as e:
                 raise ErreurCatalogue(str(e), "gguf") from e
             if complet or n >= LECTURE_MAX or len(octets) < n:
+                break
+            r_ = resume or {}
+            if r_.get("total") and r_.get("architecture") == meta.get("general.architecture") \
+                    and gguf.architecture_complete(meta) and "tokenizer.ggml.tokens" in meta:
+                meta["_nb_param_tenseurs"] = r_["total"]
                 break
             n *= 4
         if not gguf.architecture_complete(meta):

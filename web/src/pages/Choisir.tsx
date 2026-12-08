@@ -1,8 +1,8 @@
 // Assistant de choix de modèle : quelques questions (usage, français, priorité, longueur des textes),
 // puis les modèles classés pour chaque appareil, avec les raisons (serveur/edgeslab/assistant.py).
-import { Brain, LoaderCircle, Lock, Code2, Cpu, FileSearch, FileText, Gauge, Headphones, Image, ImagePlus, Languages, MessageSquare, Mic, PenLine, Search } from "lucide-react";
+import { Boxes, Brain, LoaderCircle, Lock, Ruler, Scale, Code2, Cpu, FileSearch, FileText, Gauge, Headphones, Image, ImagePlus, Languages, MessageSquare, Mic, PenLine, Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { api, useEtat } from "../api";
+import { api, toast, useEtat } from "../api";
 import { MarqueAppareil, Squelette, Verdict } from "../components/commun";
 import { Groupe, Rangee } from "../components/Fluent";
 import { langueActuelle, useLangue } from "../i18n";
@@ -22,6 +22,18 @@ const USAGES = [
   { cle: "parole_vers_parole", icone: Headphones, nom: ["Voix vers voix", "Voice to voice"], desc: ["Pas encore disponible", "Not available yet"] },
   { cle: "documents", icone: FileSearch, nom: ["Chercher dans des documents", "Search documents"], desc: ["Embeddings pour la recherche (RAG)", "Embeddings for search (RAG)"] },
 ];
+const THEMES: [string, string, string][] = [
+  ["sans_censure", "Sans censure", "Uncensored"], ["cybersecurite", "Cybersécurité", "Cybersecurity"], ["medecine", "Médecine", "Medicine"],
+  ["droit", "Droit", "Law"], ["finance", "Finance", "Finance"], ["education", "Cours et tutorat", "Teaching"], ["maths", "Maths", "Maths"],
+  ["histoires", "Histoires et jeu de rôle", "Stories and roleplay"], ["traduction", "Traduction", "Translation"], ["sql", "SQL", "SQL"],
+  ["outils", "Appel d'outils", "Tool use"], ["embarque", "Robotique et embarqué", "Robotics and embedded"],
+];
+const EXEMPLES: [string, string][] = [
+  ["un modèle sans censure", "an uncensored model"], ["des cours de cybersécurité", "cybersecurity lessons"],
+  ["un tuteur de maths en français", "a maths tutor"], ["écrire des requêtes SQL", "write SQL queries"],
+];
+const LANGUES: [string, string, string][] = [["", "Peu importe", "Any"], ["fr", "Français", "French"], ["en", "Anglais", "English"], ["ar", "Arabe", "Arabic"], ["es", "Espagnol", "Spanish"], ["de", "Allemand", "German"]];
+const FAMILLES = ["llama", "qwen", "gemma", "mistral", "phi", "smollm", "deepseek", "granite", "falcon"];
 const CURSEURS: [string, string, string][] = [
   ["intelligence", "Intelligence", "Intelligence"],
   ["equilibre", "Équilibré", "Balanced"],
@@ -32,8 +44,9 @@ const OBJECTIF: Record<string, string> = { intelligence: "equilibre", equilibre:
 type Reco = {
   depot: string; nom: string; format: string; modele: string; note: number; vitesse: number | null; vitesse_mesuree: boolean;
   memoire: number; utilisable: number; verdict: string; contexte: number; nb_param: number; raisons: string[]; alertes: string[];
+  correspond?: string[] | null; telechargements?: number | null; licence?: string | null;
 };
-type Guide = { usage: string; disponible: boolean; message?: string; media?: { id: string; nom: string; taille_octets: number; en_stock: boolean }[]; appareils: ParAppareil[]; etapes: { appareil: string; nom: string; ram: number; trouves: number; lus: number; selection?: number }[] };
+type Guide = { usage: string; disponible: boolean; message?: string; media?: { id: string; nom: string; taille_octets: number; en_stock: boolean }[]; appareils: ParAppareil[]; termes?: string[]; etapes: { appareil: string; nom: string; ram: number; trouves: number; lus: number; a_lire?: number; selection?: number }[] };
 type ParAppareil = { appareil: string; nom: string; recommandes: Reco[]; autres: Reco[]; trop_gros: string[]; proteges?: { depot: string; nom: string; telechargements: number }[] };
 
 function Segmente({ valeur, options, changer, nom }: { valeur: string; options: [string, string][]; changer: (v: string) => void; nom: string }) {
@@ -55,14 +68,25 @@ export function Choisir() {
   const appareils = useEtat((e) => e.appareils);
   const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
   const usage = params.get("usage") ?? "discussion";
-  const francais = params.get("fr") !== "0";
+  const mots = params.get("q") ?? "";
+  const themes = (params.get("themes") ?? "").split(",").filter(Boolean);
+  // un domaine précis est rarement documenté en français : on ne filtre par la langue que si on le demande
+  const langue = params.get("langue") ?? (mots || themes.length ? "" : "fr");
+  const francais = langue === "fr";
+  const famille = params.get("famille") ?? "";
+  const licence = params.get("licence") ?? "";
+  const taille = params.get("taille") ?? "";
   const curseur = params.get("curseur") ?? "equilibre";
   const longs = params.get("longs") === "1";
   const choisi = params.get("appareil") ?? "";
   const [guide, setGuide] = useState<Guide | null>(null);
   const res = guide?.appareils ?? null;
-  const [phrase, setPhrase] = useState("");
+  const [phrase, setPhrase] = useState(mots);
   const [puces, setPuces] = useState<string[]>([]);
+  const [groupes, setGroupes] = useState<{ id: string; nom: string; membres: string[] }[]>([]);
+  useEffect(() => {
+    api<typeof groupes>("/api/groupes").then(setGroupes, () => {});
+  }, []);
   const [erreur, setErreur] = useState<string | null>(null);
   const demande = useRef(0);
 
@@ -77,7 +101,8 @@ export function Choisir() {
   const cleAppareils = approuves.map((a) => a.id).join(",");
   const [enLigneHF, setEnLigneHF] = useState<"cours" | "fini" | "echec">("cours");
   const [fenetre, setFenetre] = useState(false);
-  const corps = () => ({ usage, francais, curseur, textes_longs: longs, appareil: choisi || undefined });
+  const corps = (q = mots) => ({ usage, francais, curseur, textes_longs: longs, appareil: choisi || undefined,
+    mots: q, themes, langue, famille, licence, taille_max: taille ? Number(taille) : undefined });
   useEffect(() => {
     if (!resultats) return;
     const n = ++demande.current;
@@ -88,33 +113,83 @@ export function Choisir() {
     api<Guide>("/api/guide", { corps: { ...corps(), rapide: true } })
       .then((r) => n === demande.current && setGuide((g) => g ?? r))
       .catch(() => {});
-    api<Guide>("/api/guide", { corps: corps() })
-      .then((r) => n === demande.current && (setGuide(r), setEnLigneHF("fini")))
-      .catch((e) => n === demande.current && (setEnLigneHF("echec"), setErreur(e.message)));
-  }, [resultats, usage, francais, curseur, longs, choisi, cleAppareils]);
+    // tant qu'il reste des fiches à lire côté PC, on redemande : la liste se complète
+    const chercherEnLigne = (essai: number) =>
+      api<Guide>("/api/guide", { corps: corps() })
+        .then((r) => {
+          if (n !== demande.current) return;
+          setGuide(r);
+          if (essai < 15 && r.etapes.some((e) => e.a_lire)) setTimeout(() => n === demande.current && chercherEnLigne(essai + 1), 3000);
+          else setEnLigneHF("fini");
+        })
+        .catch((e) => n === demande.current && (setEnLigneHF("echec"), setErreur(e.message)));
+    chercherEnLigne(0);
+    return () => {
+      demande.current++;
+    };
+  }, [resultats, usage, langue, curseur, longs, choisi, cleAppareils, mots, themes.join(","), famille, licence, taille]);
 
   // petite fenêtre d'attente : elle se ferme toute seule dès que la première réponse est là
-  async function chercher() {
+  async function chercher(u = params) {
     setFenetre(true);
     const debut = Date.now();
-    await api("/api/guide", { corps: { ...corps(), rapide: true } }).catch(() => {});
+    await api("/api/guide", { corps: { ...corps(u.get("q") ?? ""), rapide: true } }).catch(() => {});
     setTimeout(() => {
       setFenetre(false);
-      naviguer(`/modeles/choisir/resultats?${params}`);
+      naviguer(`/modeles/choisir/resultats?${u}`);
     }, Math.max(0, 900 - (Date.now() - debut)));
   }
 
-  // la phrase libre remplit les critères (mots-clés) et dit ce qui a été compris
-  const appliquerPhrase = () => {
-    const b = comprendre(phrase);
+  // la phrase libre est cherchée telle quelle sur Hugging Face, et ses mots connus règlent aussi les critères
+  const avecPhrase = (texte: string) => {
+    const b = comprendre(texte);
     setPuces(b.puces);
     const u = new URLSearchParams(params);
+    if (texte.trim()) u.set("q", texte.trim());
+    else u.delete("q");
     if (b.usage) u.set("usage", b.usage);
     if (b.curseur) u.set("curseur", b.curseur);
-    if (b.francais !== undefined) u.set("fr", b.francais ? "1" : "0");
+    if (b.francais !== undefined) u.set("langue", b.francais ? "fr" : "en");
     if (b.longs) u.set("longs", "1");
-    naviguer(`/modeles/choisir?${u}`, true);
+    return u;
   };
+  const basculerTheme = (t: string) => regler("themes", (themes.includes(t) ? themes.filter((x) => x !== t) : [...themes, t]).join(","));
+
+  // de la recherche à la discussion en un clic : télécharger sur le PC si besoin, puis ouvrir la discussion
+  const [enCours, setEnCours] = useState<{ cle: string; tache: string; cible: string; modele: string } | null>(null);
+  const taches = useEtat((e) => e.taches);
+  const stock = useEtat((e) => e.stock);
+  const preparation = enCours ? taches[enCours.tache] : null;
+  async function ouvrir(cible: string, modele: string) {
+    try {
+      const corpsD = cible.startsWith("groupe:") ? { groupe: cible.slice(7), modele, reglages: {} } : { appareil: cible, modele, reglages: {} };
+      const d = await api<any>("/api/discussions", { corps: corpsD });
+      naviguer(`/discuter/${d.id}`);
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
+  async function discuter(cible: string, x: Reco) {
+    const modele = `${x.depot}:${x.format}`;
+    if (stock.some((m) => m.id === modele)) return ouvrir(cible, modele);
+    try {
+      const r = await api<any>("/api/stock/preparer", { corps: { depot: x.depot, format: x.format } });
+      if (r.tache) setEnCours({ cle: cible + modele, tache: r.tache, cible, modele });
+      else ouvrir(cible, modele);
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
+  useEffect(() => {
+    if (!enCours) return;
+    if (preparation?.etat === "termine") {
+      setEnCours(null);
+      ouvrir(enCours.cible, enCours.modele);
+    } else if (preparation?.etat === "erreur" || preparation?.etat === "annule") {
+      toast(preparation.message ?? fr("Téléchargement impossible", "Download failed"), "erreur");
+      setEnCours(null);
+    }
+  }, [preparation?.etat]);
 
   const objectif = OBJECTIF[curseur] ?? "equilibre";
   const lecture = usage === "documents";
@@ -130,19 +205,36 @@ export function Choisir() {
             )}
           </p>
 
-          <form className="besoin-phrase" onSubmit={(e) => { e.preventDefault(); appliquerPhrase(); }}>
+          <form className="besoin-phrase" onSubmit={(e) => { e.preventDefault(); chercher(avecPhrase(phrase)); }}>
             <Search size={16} strokeWidth={1.8} aria-hidden="true" />
-            <input className="champ" value={phrase} onChange={(e) => setPhrase(e.target.value)} aria-label={fr("Décrivez votre besoin", "Describe your need")}
-                   placeholder={fr("Décrivez votre besoin : résumer des PDF en français, rapide…", "Describe your need: summarize PDFs in French, fast…")} />
-            <button className="btn petit" type="submit" disabled={!phrase.trim()}>{fr("Remplir", "Fill in")}</button>
+            <input className="champ" value={phrase} onChange={(e) => setPhrase(e.target.value)} onBlur={() => phrase !== mots && naviguer(`/modeles/choisir?${avecPhrase(phrase)}`, true)}
+                   aria-label={fr("Décrivez ce que vous cherchez", "Describe what you are looking for")}
+                   placeholder={fr("N'importe quoi : sans censure, cybersécurité, tajine, poésie arabe…", "Anything: uncensored, cybersecurity, cooking, poetry…")} />
+            <button className="btn petit principal" type="submit" disabled={approuves.length === 0 || fenetre}>{fr("Chercher", "Search")}</button>
           </form>
+          <div className="besoin-puces">
+            <span className="petit tres-faible">{fr("Exemples", "Examples")}</span>
+            {EXEMPLES.map(([f, e]) => (
+              <button key={f} type="button" className="puce" onClick={() => { setPhrase(fr(f, e)); naviguer(`/modeles/choisir?${avecPhrase(fr(f, e))}`, true); }}>{fr(f, e)}</button>
+            ))}
+          </div>
           {puces.length > 0 && (
             <p className="petit tres-faible" style={{ margin: "8px 0 0" }}>
-              {fr("J'ai compris : ", "I understood: ")}{puces.map((p) => <span key={p} className="etiquette accent" style={{ marginRight: 6 }}>{p}</span>)}
-              {fr("Corrigez ci-dessous si ce n'est pas ça.", "Fix below if that is not it.")}
+              {fr("Critères réglés d'après votre phrase : ", "Criteria set from your sentence: ")}{puces.map((p) => <span key={p} className="etiquette accent" style={{ marginRight: 6 }}>{p}</span>)}
             </p>
           )}
-          {phrase && puces.length === 0 && <p className="petit tres-faible" style={{ margin: "8px 0 0" }}>{fr("Aucun mot connu dans cette phrase : choisissez ci-dessous.", "No known word in that sentence: choose below.")}</p>}
+
+          <div className="section">
+            <div className="section-tete">
+              <h2>{fr("Dans quel domaine ?", "Which field?")}</h2>
+              <span className="aide">{fr("plusieurs choix possibles", "several allowed")}</span>
+            </div>
+            <div className="besoin-puces" role="group">
+              {THEMES.map(([k, f, e]) => (
+                <button key={k} type="button" className="puce" aria-pressed={themes.includes(k)} onClick={() => basculerTheme(k)}>{fr(f, e)}</button>
+              ))}
+            </div>
+          </div>
 
           <div className="section">
             <div className="section-tete">
@@ -166,8 +258,34 @@ export function Choisir() {
             <Rangee
               icone={<Languages size={20} strokeWidth={1.6} />}
               titre={fr("Langue des échanges", "Language")}
-              description={fr("Les modèles qui ne parlent qu'anglais sont écartés", "English-only models are left out")}
-              droite={<Segmente nom="langue" valeur={francais ? "1" : "0"} changer={(v) => regler("fr", v)} options={[["1", fr("Français", "French")], ["0", fr("Peu importe", "Any")]]} />}
+              description={fr("D'après la fiche du modèle, quand elle l'indique", "From the model card, when it says")}
+              droite={
+                <select className="champ" value={langue} onChange={(e) => { const u = new URLSearchParams(params); u.set("langue", e.target.value); naviguer(`/modeles/choisir?${u}`, true); }} style={{ width: 200 }}>
+                  {LANGUES.map(([k, f, e]) => <option key={k} value={k}>{fr(f, e)}</option>)}
+                </select>
+              }
+            />
+            <Rangee
+              icone={<Boxes size={20} strokeWidth={1.6} />}
+              titre={fr("Famille de modèle", "Model family")}
+              droite={
+                <select className="champ" value={famille} onChange={(e) => regler("famille", e.target.value)} style={{ width: 200 }}>
+                  <option value="">{fr("Peu importe", "Any")}</option>
+                  {FAMILLES.map((f) => <option key={f} value={f}>{f}</option>)}
+                </select>
+              }
+            />
+            <Rangee
+              icone={<Ruler size={20} strokeWidth={1.6} />}
+              titre={fr("Taille maximale", "Maximum size")}
+              description={fr("En milliards de paramètres ; « Selon la mémoire » écarte seulement ce qui ne tient pas", "In billions of parameters")}
+              droite={<Segmente nom="taille" valeur={taille} changer={(v) => regler("taille", v)} options={[["", fr("Selon la mémoire", "By memory")], ["1", "≤ 1"], ["3", "≤ 3"], ["8", "≤ 8"]]} />}
+            />
+            <Rangee
+              icone={<Scale size={20} strokeWidth={1.6} />}
+              titre={fr("Licence", "Licence")}
+              description={fr("« Réutilisable » : Apache, MIT, BSD, CC-BY", "\"Reusable\": Apache, MIT, BSD, CC-BY")}
+              droite={<Segmente nom="licence" valeur={licence} changer={(v) => regler("licence", v)} options={[["", fr("Peu importe", "Any")], ["libre", fr("Réutilisable", "Reusable")]]} />}
             />
             <Rangee
               icone={<Gauge size={20} strokeWidth={1.6} />}
@@ -191,13 +309,13 @@ export function Choisir() {
               <Rangee
                 icone={<Cpu size={20} strokeWidth={1.6} />}
                 titre={fr("Appareil", "Device")}
-                droite={<Segmente nom="appareil" valeur={choisi} changer={(v) => regler("appareil", v)} options={[["", fr("Tous", "All")], ...approuves.map((a) => [a.id, a.nom] as [string, string])]} />}
+                droite={<Segmente nom="appareil" valeur={choisi} changer={(v) => regler("appareil", v)} options={[["", fr("Tous", "All")], ...approuves.map((a) => [a.id, a.nom] as [string, string]), ...groupes.map((g) => [`groupe:${g.id}`, `${g.nom} (${fr("groupe", "group")})`] as [string, string])]} />}
               />
             )}
           </Groupe>
 
           <div style={{ marginTop: 18 }}>
-            <button className="btn principal" onClick={chercher} disabled={approuves.length === 0 || fenetre}>
+            <button className="btn principal" onClick={() => chercher(avecPhrase(phrase))} disabled={approuves.length === 0 || fenetre}>
               <Search size={15} /> {fr("Chercher des modèles", "Search models")}
             </button>
           </div>
@@ -224,11 +342,19 @@ export function Choisir() {
               {fr("Modifier les critères", "Change criteria")}
             </a>
             <span className="faible petit" role="status" style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              {enLigneHF === "cours" && <><LoaderCircle size={13} className="tourne" /> {fr("Recherche sur Hugging Face en cours : la liste va se compléter.", "Searching Hugging Face: the list will fill up.")}</>}
+              {enLigneHF === "cours" && <><LoaderCircle size={13} className="tourne" /> {guide?.etapes.some((e) => e.a_lire)
+                ? fr(`Lecture des fiches : encore ${Math.max(...guide.etapes.map((e) => e.a_lire ?? 0))}, la liste se complète.`, `Reading cards: ${Math.max(...guide.etapes.map((e) => e.a_lire ?? 0))} left.`)
+                : fr("Recherche sur Hugging Face en cours : la liste va se compléter.", "Searching Hugging Face: the list will fill up.")}</>}
               {enLigneHF === "fini" && guide?.disponible && !guide.message && fr(`Hugging Face consulté : ${guide.etapes.reduce((n, e) => n + e.lus, 0)} fiche(s) lue(s).`, `Hugging Face checked: ${guide.etapes.reduce((n, e) => n + e.lus, 0)} card(s) read.`)}
               {enLigneHF === "echec" && fr("Hugging Face injoignable : sélection de l'application seulement.", "Hugging Face unreachable: app selection only.")}
             </span>
           </div>
+          {(guide?.termes?.length ?? 0) > 0 && (
+            <p className="petit faible" style={{ margin: "10px 0 0" }}>
+              {fr("Cherché dans les noms et étiquettes : ", "Searched in names and tags: ")}{guide!.termes!.map((x) => <span key={x} className="etiquette accent" style={{ marginRight: 6 }}>{x}</span>)}
+              {fr("Les modèles trouvés viennent d'auteurs variés : lisez la fiche avant de vous y fier.", "Found models come from various authors: read the card before relying on them.")}
+            </p>
+          )}
           {erreur && <div className="erreur-bloc" style={{ marginTop: 16 }}>{erreur}</div>}
           {res === null && approuves.length > 0 && (
             <div style={{ display: "grid", gap: 12, marginTop: 24 }}>
@@ -253,6 +379,7 @@ export function Choisir() {
           )}
           {res?.map((r) => {
             const a = appareils[r.appareil];
+            const estGroupe = r.appareil.startsWith("groupe:");
             // une alerte commune à tous les modèles (vitesse inconnue...) : écrite une fois, au-dessus
             const communes = r.recommandes.length > 1 ? r.recommandes[0].alertes.filter((x) => r.recommandes.every((y) => y.alertes.includes(x))) : [];
             return (
@@ -269,7 +396,8 @@ export function Choisir() {
                 ))}
                 {r.recommandes.length === 0 ? (
                   <p className="faible petit" style={{ margin: 0 }}>
-                    {fr("Aucun modèle de la sélection ne convient à ce besoin sur cet appareil.", "No model from the selection fits this need on this device.")}
+                    {enLigneHF === "cours" ? fr("Rien de prêt pour l'instant…", "Nothing ready yet…")
+                      : fr("Rien trouvé qui tienne sur cet appareil. Essayez un mot en anglais, « Langue : peu importe », ou moins de filtres.", "Nothing found that fits. Try an English word, any language, or fewer filters.")}
                   </p>
                 ) : (
                   <ol className="recos">
@@ -296,6 +424,12 @@ export function Choisir() {
                               {x.contexte} <span className="tres-faible">tokens</span>
                             </span>
                           </div>
+                          {(x.correspond?.length || x.telechargements) ? (
+                            <div className="petit tres-faible" style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", marginTop: 4 }}>
+                              {x.correspond?.map((c) => <span key={c} className="etiquette ok">{c}</span>)}
+                              <span className="num">{x.depot.split("/")[0]}{x.telechargements != null && ` · ${x.telechargements.toLocaleString(langueActuelle())} ${fr("téléchargements", "downloads")}`}{x.licence && ` · ${x.licence}`}</span>
+                            </div>
+                          ) : null}
                           <ul className="reco-raisons">
                             {x.raisons.map((t) => (
                               <li key={t}>{t}</li>
@@ -308,13 +442,20 @@ export function Choisir() {
                           </ul>
                         </div>
                         <div className="reco-actions">
-                          <a
-                            className={`btn${i === 0 ? " principal" : ""}`}
+                          {enCours?.cle === r.appareil + `${x.depot}:${x.format}` ? (
+                            <span className="petit faible num">{fr("Téléchargement", "Downloading")} {Math.round((preparation?.progression ?? 0) * 100)} %</span>
+                          ) : (
+                            <button className={`btn${i === 0 ? " principal" : ""}`} disabled={!!enCours} onClick={() => discuter(r.appareil, x)}>
+                              {fr("Discuter", "Chat")}
+                            </button>
+                          )}
+                          {!estGroupe && <a
+                            className="btn"
                             href={`/modeles/optimiser?depot=${encodeURIComponent(x.depot)}&appareil=${r.appareil}&objectif=${objectif}`}
                             onClick={(e) => lien(e, `/modeles/optimiser?depot=${encodeURIComponent(x.depot)}&appareil=${r.appareil}&objectif=${objectif}`)}
                           >
                             {fr("Optimiser", "Optimize")}
-                          </a>
+                          </a>}
                           <a
                             className="btn fantome"
                             href={`/modeles/fiche?depot=${encodeURIComponent(x.depot)}`}

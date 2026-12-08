@@ -27,6 +27,7 @@ TYPES_FICHIER = {0: "F32", 1: "F16", 2: "Q4_0", 7: "Q8_0", 8: "Q5_0", 9: "Q5_1",
 class _Lecteur:
     def __init__(self, octets):
         self.octets, self.pos = octets, 0
+        self.vocab = None          # taille du vocabulaire, connue dès le début de son tableau
 
     def lire(self, n):
         if self.pos + n > len(self.octets):
@@ -56,6 +57,7 @@ class _Lecteur:
                 return None
             if type_elements == TYPE_CHAINE and n > 512:
                 # vocabulaire : on ne garde que sa taille
+                self.vocab = n
                 for _ in range(n):
                     self.lire(self.nombre("<Q"))
                 return {"taille": n}
@@ -76,12 +78,15 @@ def lire_entete(octets):
         nb_meta = lecteur.nombre("<Q")
     except _Fin:
         return {}, False
-    meta = {}
+    meta, cle = {}, None
     try:
         for _ in range(nb_meta):
             cle = lecteur.chaine()
+            lecteur.vocab = None
             meta[cle] = lecteur.valeur(lecteur.nombre("<I"))
     except _Fin:
+        if lecteur.vocab:
+            meta[cle] = {"taille": lecteur.vocab}
         return meta, False
     # liste des tenseurs (nom, dimensions, type, position) : leur nombre total de valeurs
     # donne le nombre EXACT de paramètres, souvent absent des métadonnées

@@ -87,24 +87,6 @@ def verifier(principal, aides):
     return problemes + moteurs_du_groupe(tous)[1]
 
 
-def modeles_du_groupe(candidats, appareils, contexte=4096):
-    """Quels modèles le groupe peut faire tourner. candidats : [{depot, nom, architecture, versions:[{format,
-    taille_octets}], stock: bool}] ; appareils : profils, le principal en premier. Pour chaque modèle, la plus grosse
-    version qui tient dans le groupe ; « seul » dit si elle tient déjà sur le principal."""
-    sortie = []
-    for c in candidats:
-        for v in sorted(c["versions"], key=lambda v: -v["taille_octets"]):
-            p = plan(c["architecture"], v["taille_octets"], contexte, "q8_0", appareils)
-            if not p["possible"]:
-                continue
-            seul = E.verdict(p["seul"], {"utilisable": appareils[0]["utilisable"]}) != "trop_gros"
-            sortie.append({"depot": c["depot"], "nom": c["nom"], "format": v["format"], "taille_octets": v["taille_octets"],
-                           "memoire": p["total"], "seul": seul, "dans_stock": bool(c.get("stock"))})
-            break
-    # d'abord ce que seul le groupe permet, du plus gros au plus petit
-    return sorted(sortie, key=lambda m: (m["seul"], -m["memoire"]))
-
-
 def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=True, compat=None, manuel=None, rtt_ms=None):
     """appareils : [{id, nom, utilisable, bande_passante_go_s?, rendement?}], le principal en premier.
     manuel : couches voulues par appareil (même ordre, somme = nombre de couches) à la place de la répartition

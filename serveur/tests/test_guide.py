@@ -126,3 +126,26 @@ async def test_une_fiche_trop_lente_ne_retient_pas_la_reponse():
     assert [m["depot"] for m in lus] == ["o/rapide-1B"]
     for t in list(GD._EN_FOND):
         t.cancel()
+
+
+def test_termes_d_une_phrase_libre():
+    t = GD.termes("je veux un modèle sans censure pour des cours de cybersécurité en français")
+    assert [g[0] for g in t] == ["uncensored", "cybersecurity", "education"]
+    assert GD.termes("un modèle pour le tajine") == [["tajine"]]
+    assert GD.termes("un petit modèle rapide en français") == []
+
+
+def test_recherche_precise_classe_et_filtre():
+    import asyncio
+
+    class Cat:
+        async def rechercher(self, q, categorie, tri, limite, etiquette=None, libre=False):
+            return [{"depot": "a/Qwen-1B-uncensored-GGUF", "telechargements": 5, "etiquettes": ["cybersecurity"], "licence": "mit"},
+                    {"depot": "b/Llama-1B-uncensored-GGUF", "telechargements": 900, "etiquettes": [], "licence": "llama3"},
+                    {"depot": "c/Autre-1B-GGUF", "telechargements": 9999, "etiquettes": [], "licence": "mit"}]
+
+    groupes = GD.termes("sans censure cybersécurité")
+    r = asyncio.run(GD.candidats_precis(Cat(), groupes, {}, 8 * 1024 ** 3))
+    assert [d["depot"][0] for d in r] == ["a", "b"]          # deux besoins couverts avant la popularité ; hors sujet écarté
+    r = asyncio.run(GD.candidats_precis(Cat(), groupes, {"licence": "libre"}, 8 * 1024 ** 3))
+    assert [d["depot"][0] for d in r] == ["a"]

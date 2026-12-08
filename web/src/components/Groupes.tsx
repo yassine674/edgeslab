@@ -1,17 +1,17 @@
-// Groupes d'edges (mode « Répartir ») : chaque edge du groupe porte le modèle en entier et le PC envoie chaque
-// requête à celui qui la servira le plus vite (serveur/edgeslab/repartiteur.py). Le mode « Découper » (un seul
-// modèle coupé entre plusieurs edges) se règle dans Modèles > Optimiser.
+// Groupes d'edges : un groupe compte comme un appareil, avec la mémoire de ses edges réunie. Un modèle qui tient sur un
+// edge : le PC envoie chaque requête à celui qui la servira le plus vite (serveur/edgeslab/repartiteur.py). Un modèle
+// trop gros pour chacun : il est découpé entre eux (execution.decoupage_groupe).
 import { Layers, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, toast, type Appareil } from "../api";
 import { langueActuelle, t } from "../i18n";
-import { nomModele } from "../outils";
+import { naviguer, nomModele, octets } from "../outils";
 import { Groupe, Rangee } from "./Fluent";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
 type Membre = { id: string; nom: string; en_ligne: boolean; modele: string | null; file: number };
-type G = { id: string; nom: string; mode: string; membres: string[]; membres_detail: Membre[] };
+type G = { id: string; nom: string; mode: string; membres: string[]; membres_detail: Membre[]; memoire?: number };
 
 export function GroupesEdges({ appareils }: { appareils: Appareil[] }) {
   const [groupes, setGroupes] = useState<G[]>([]);
@@ -40,7 +40,7 @@ export function GroupesEdges({ appareils }: { appareils: Appareil[] }) {
         <Rangee
           key={g.id}
           icone={<Layers size={20} strokeWidth={1.6} />}
-          titre={g.nom}
+          titre={`${g.nom}${g.memoire ? ` · ${octets(g.memoire)} ${fr("de mémoire", "of memory")}` : ""}`}
           description={
             <span style={{ display: "grid", gap: 2 }}>
               {g.membres_detail.map((m) => (
@@ -52,7 +52,9 @@ export function GroupesEdges({ appareils }: { appareils: Appareil[] }) {
             </span>
           }
           droite={
-            <span style={{ display: "flex", gap: 6 }}>
+            <span style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
+              <button className="btn principal" onClick={() => naviguer(`/discuter?appareil=groupe:${g.id}`)}>{fr("Discuter", "Chat")}</button>
+              <button className="btn" onClick={() => naviguer(`/modeles/choisir?appareil=groupe:${g.id}`)}>{fr("Chercher un modèle", "Find a model")}</button>
               <button className="btn" onClick={() => setEdition(g)}>
                 <Pencil size={14} /> {fr("Modifier", "Edit")}
               </button>
@@ -79,8 +81,8 @@ export function GroupesEdges({ appareils }: { appareils: Appareil[] }) {
             icone={<Plus size={20} strokeWidth={1.6} />}
             titre={fr("Créer un groupe", "Create a group")}
             description={fr(
-              "Plusieurs edges avec le même modèle : chaque requête va à celui qui a la file la plus courte, et reprend sur un autre si l'un tombe",
-              "Several edges with the same model: each request goes to the one with the shortest queue, and moves to another if one drops",
+              "Le groupe compte comme un appareil : mémoire réunie, requêtes réparties, et modèle découpé s'il est trop gros pour un seul edge",
+              "The group counts as one device: pooled memory, balanced requests, and the model split when too big for a single edge",
             )}
             onClick={() => setEdition("nouveau")}
           />
