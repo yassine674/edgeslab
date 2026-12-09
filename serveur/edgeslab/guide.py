@@ -261,3 +261,28 @@ def groupe(appareils):
              "profil": {**tete, "ram_totale": sum(p["ram_totale"] for p in profils),
                         "ram_disponible": sum(p["ram_disponible"] or 0 for p in profils),
                         "bande_passante_go_s": min(bandes) if bandes else None, "coeurs": None}}]
+
+
+async def explorer_phrase(catalogue, phrase, filtres):
+    """Recherche par phrase dans l'Explorer : chaque mot utile est cherché dans les noms et dans les étiquettes, avec les
+    mêmes filtres que la recherche simple ; les dépôts qui répondent à plus de mots passent devant.
+    -> (résultats triés, [[variantes]] cherchées). Sans mot utile, résultats vides."""
+    groupes = termes(phrase)
+    mots = list(dict.fromkeys(m for g in groupes for m in g))[:8]
+    base = dict(filtres)
+    etiquettes = list(base.pop("etiquettes", ()))
+    demandes = [catalogue.explorer(q=m, tri="downloads", limite=30, etiquettes=etiquettes, **base) for m in mots]
+    demandes += [catalogue.explorer(tri="downloads", limite=30, etiquettes=[*etiquettes, m], **base) for m in mots[:4]]
+    trouves = {}
+    for r in await asyncio.gather(*demandes, return_exceptions=True):
+        if isinstance(r, BaseException):
+            continue
+        for d in r["resultats"]:
+            if d["depot"] in trouves:
+                continue
+            texte = " ".join([d["depot"].lower(), *d.get("etiquettes", [])])
+            correspond = [next(m for m in g if m in texte) for g in groupes if any(m in texte for m in g)]
+            if correspond:
+                trouves[d["depot"]] = {**d, "correspond": correspond}
+    triees = sorted(trouves.values(), key=lambda d: (-len(d["correspond"]), -d.get("telechargements", 0)))
+    return triees[:40], groupes

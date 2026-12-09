@@ -121,8 +121,11 @@ async def chercher_appareils(duree=2.5):
         await asyncio.sleep(duree)
         await navigateur.async_cancel()
         for type_, nom in noms:
-            info = AsyncServiceInfo(type_, nom)
-            if not await info.async_request(azc.zeroconf, 1500):
+            try:
+                info = AsyncServiceInfo(type_, nom)
+                if not await info.async_request(azc.zeroconf, 1500):
+                    continue
+            except Exception:        # noqa: BLE001 : une annonce mal formée d'un appareil du réseau ne doit pas tout casser
                 continue
             adresses = [a for a in info.parsed_addresses() if ":" not in a]
             if not adresses:
@@ -168,8 +171,11 @@ async def chercher_annonces(duree=2.0):
 
         async def lire(type_, nom):
             async with verrou:
-                info = AsyncServiceInfo(type_, nom)
-                return type_, nom, info if await info.async_request(azc.zeroconf, 1200) else None
+                try:
+                    info = AsyncServiceInfo(type_, nom)
+                    return type_, nom, info if await info.async_request(azc.zeroconf, 1200) else None
+                except Exception:    # noqa: BLE001 : annonce mal formée (BadTypeInNameException...) : on l'ignore
+                    return type_, nom, None
 
         for type_, nom, info in await asyncio.gather(*(lire(t, n) for t, n in vus)):
             if not info:

@@ -203,6 +203,7 @@ const EN: Record<string, string> = {
   "Résultats": "Results",
   "Mes modèles": "My models",
   "Catalogue": "Catalog",
+  "Explorer": "Explore",
   "Choisir pour moi": "Choose for me",
   "Optimiser": "Optimize",
   "Commencer": "Start",

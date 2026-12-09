@@ -1,10 +1,11 @@
-import { ArrowUp, FileText, Plus, Square, Trash2 } from "lucide-react";
+import { ArrowUp, FileText, Plus, Square, Stethoscope, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, estLLM, suivreTache, toast, useEtat, useSeries } from "../api";
 import { Barre, Verdict } from "../components/commun";
 import { ConstatsReponse } from "../components/Constats";
+import { DepannageDialogue } from "../components/Depannage";
 import { Dictee } from "../components/Dictee";
 import { MiniEcran } from "../components/Fluent";
 import { BarreRam, Trace } from "../components/graphiques";
@@ -106,7 +107,7 @@ function NouvelleDiscussion() {
                 </p>
                 <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                   <a className="btn principal" href="/modeles/choisir" onClick={(e) => lien(e, "/modeles/choisir")}>{t("Choisir pour moi")}</a>
-                  <a className="btn" href="/modeles/catalogue" onClick={(e) => lien(e, "/modeles/catalogue")}>{t("Catalogue")}</a>
+                  <a className="btn" href="/modeles/catalogue" onClick={(e) => lien(e, "/modeles/catalogue")}>{t("Explorer")}</a>
                 </span>
               </div>
             ) : (
@@ -289,7 +290,7 @@ function DiscussionOuverte({ id }: { id: string }) {
                 </div>
               )}
               {d.messages.map((m: any) => (
-                <Message key={m.id} m={m} appareil={d.appareil} />
+                <Message key={m.id} m={m} appareil={d.appareil} modele={d.modele} />
               ))}
               {flux && (
                 <div style={{ display: "grid", gap: 8 }}>
@@ -423,7 +424,8 @@ function SelecteurEdge({ d, apres, actif }: { d: any; apres: () => void; actif: 
   );
 }
 
-function Message({ m, appareil }: { m: any; appareil?: string }) {
+function Message({ m, appareil, modele }: { m: any; appareil?: string; modele?: string }) {
+  const [depannage, setDepannage] = useState(false);
   if (m.role === "user")
     return (
       <div style={{ justifySelf: "end", maxWidth: "85%", background: "var(--raised)", borderRadius: 14, padding: "9px 14px", whiteSpace: "pre-wrap" }}>{m.contenu}</div>
@@ -465,6 +467,15 @@ function Message({ m, appareil }: { m: any; appareil?: string }) {
         </div>
       )}
       <ConstatsReponse liste={x.diagnostic} causes={x.causes} appareil={x.appareil?.id ?? appareil} />
+      {x.ecriture_tokens_s != null && (x.appareil?.id ?? appareil) && (
+        <button className="btn fantome petit" style={{ justifySelf: "start" }} onClick={() => setDepannage(true)}>
+          <Stethoscope size={13} /> {langueActuelle() === "fr" ? "Pourquoi c'est lent ?" : "Why is it slow?"}
+        </button>
+      )}
+      {depannage && (
+        <DepannageDialogue onFermer={() => setDepannage(false)} appareil={(x.appareil?.id ?? appareil)!} nom={x.appareil?.nom ?? ""}
+          constats={x.diagnostic ?? []} modele={modele} vitesse={x.ecriture_tokens_s} attendue={x.vitesse_attendue ?? x.causes?.gain?.vers} />
+      )}
     </div>
   );
 }

@@ -187,3 +187,47 @@ def test_part_du_moteur_dans_la_puissance_rapl():
     fen2 = [{**m, "source_puissance": "carte"} for m in fen]
     assert "puissance_moteur_w" not in resume_mesures(fen2, 100, 110)
     assert part_cpu_moteur(fen[:1]) is None
+
+
+# --- dépannage ---------------------------------------------------------------------------------------------------
+def _c(code, niveau="probleme", conseil="Faites ceci.", commande=None):
+    return D.constat(code, niveau, f"Titre {code}", f"Détail {code}", conseil, commande)
+
+
+def test_depannage_sans_constat_dit_ce_qui_a_ete_verifie():
+    r = D.depannage(True, [], "a1", "org/Llama-GGUF:Q4_K_M")
+    assert r["verdict"] == "ok" and r["corrections"] == []
+    assert [v["titre"] for v in r["verifie"]] == ["Connexion", "Mémoire", "Chaleur et alimentation", "Processeur", "Vitesse"]
+    assert all(v["etat"] == "ok" for v in r["verifie"])
+
+
+def test_depannage_lent_sans_cause_propose_l_auto_optimisation():
+    r = D.depannage(True, [], "a1", "org/Llama-GGUF:Q4_K_M", vitesse=2.0, attendue=6.0)
+    assert "auto-optimisation" in r["resume"]
+    assert r["corrections"][0]["action"] == {"type": "test", "test": "optimisation", "modele": "org/Llama-GGUF:Q4_K_M"}
+
+
+def test_depannage_memoire_cause_racine_et_liens():
+    r = D.depannage(True, [_c("lent", "attention"), _c("swap")], "a1", "org/Llama-GGUF:Q4_K_M", vitesse=1.6, attendue=6.0)
+    assert r["verdict"] == "probleme"
+    assert r["cause"]["racine"]["code"] == "swap" and r["cause"]["gain"]["vers"] == 6.0
+    assert "Cause principale" in r["resume"] and "6.0" in r["resume"]
+    memoire = next(v for v in r["verifie"] if v["titre"] == "Mémoire")
+    assert memoire["etat"] == "probleme"
+    liens = [c["action"]["url"] for c in r["corrections"] if c["action"]["type"] == "lien"]
+    assert liens[0] == "/modeles/optimiser?depot=org/Llama-GGUF&appareil=a1&objectif=memoire"
+    assert liens[1] == "/modeles/catalogue?appareil=a1&tient=1"
+    assert r["corrections"][-1]["action"]["type"] == "test"          # la cause racine d'abord, l'auto-optimisation après
+
+
+def test_depannage_commande_a_copier_et_conseil_physique():
+    r = D.depannage(True, [_c("gouverneur", "attention", commande="sudo cpufreq-set -g performance"), _c("alimentation")], "a1")
+    types = {c["code"]: c["action"] for c in r["corrections"]}
+    assert types["gouverneur"] == {"type": "commande", "commande": "sudo cpufreq-set -g performance"}
+    assert types["alimentation"] == {"type": "conseil"}
+    assert r["corrections"][0]["code"] == "alimentation"             # même ordre que la cause racine
+
+
+def test_depannage_hors_ligne():
+    r = D.depannage(False, [], "a1")
+    assert r["verdict"] == "probleme" and r["verifie"][0]["etat"] == "probleme" and "ne répond pas" in r["resume"]

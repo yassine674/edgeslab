@@ -16,6 +16,7 @@ from . import repartiteur as RT
 from . import roofline as RL
 from . import repartition as RP
 from . import moteurs as MO
+from .api_openai import ContexteSilencieux
 from .appareils import ErreurAppareil
 from .stock import dossier_modele
 
@@ -98,6 +99,9 @@ def detail_observation(estimation, rapporte, mesuree, acceleration):
             d["surcout_mesure"] = reste
     return d
 
+CONTEXTE_API = ContexteSilencieux()
+
+
 class Execution:
     def __init__(self, stockage, concentrateur, stock, taches):
         self.stockage = stockage
@@ -105,6 +109,7 @@ class Execution:
         self.stock = stock
         self.taches = taches
         self.repartitions = {}   # principal -> {aides, base (arguments sans RPC), plan}
+        self._chargements = {}   # id appareil -> verrou : un seul chargement de modèle à la fois
         self.file = {}           # id appareil -> réponses de discussion en cours (attente, chargement ou écriture)
 
     # --- modèle présent sur l'appareil ? -----------------------------------------------------
@@ -252,6 +257,45 @@ class Execution:
                                               detail=detail_observation(est, rapporte, mesuree, etat["acceleration"]))
         return {"reglages": r, "chargement_s": rep.get("chargement_s"), "memoire_octets": mesuree,
                 "tampons": rapporte, "estimation": est, "vitesse_estimee": vitesse}
+
+    async def servir_a_la_demande(self, modele_id, indice=""):
+        """Charge un modèle du stock du PC pour l'API /v1 et dit où il tourne : {appareil, nom, modele}.
+        `indice` : nom ou identifiant d'un edge, ou nom d'un groupe (le modèle est alors découpé si aucun membre ne le porte
+        seul). Sans indice : l'edge en ligne qui le porte, de préférence sans rien d'autre en cours."""
+        modele = self.stockage.modele(modele_id)
+        if not modele:
+            raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
+        groupe = next((g for g in self.stockage.groupes() if indice and indice in (g["nom"], g["id"])), None)
+        aides = []
+        if groupe:
+            decoupe = self.decoupage_groupe(groupe["id"], modele_id)
+            if decoupe:
+                principal, aides = decoupe[0], decoupe[1:]
+            else:
+                ordre = [c["id"] for c in self.candidats_groupe(groupe["id"], modele_id) if c["en_ligne"] and c["tient"] and not c["exclu"]]
+                if not ordre:
+                    raise ErreurAppareil("aucun edge du groupe ne peut porter ce modèle", "memoire")
+                principal = ordre[0]
+        else:
+            def tient(id_):
+                try:
+                    self.reglages_complets(id_, modele, {})
+                    return True
+                except ErreurAppareil:
+                    return False
+
+            def occupe(id_):          # charger ici remplacerait un autre modèle en train de servir quelqu'un
+                m = (self.c.liens.get(id_).moteur if self.c.liens.get(id_) else None) or {}
+                return (1 if m.get("etat") == "pret" and m.get("modele") != modele_id else 0, self.file.get(id_, 0))
+            libres = [e["id"] for e in self.c.etats() if e["statut"] == "approuve" and e.get("en_ligne")
+                      and (not indice or indice in (e["nom"], e["id"])) and tient(e["id"])]
+            if not libres:
+                raise ErreurAppareil("ce modèle ne tient sur aucun edge en ligne" + (f" nommé « {indice} »" if indice else ""), "memoire")
+            principal = min(libres, key=occupe)
+        verrou = self._chargements.setdefault(principal, asyncio.Lock())
+        async with verrou:                 # deux requêtes pour le même modèle : la seconde attend que le chargement finisse
+            await self.demarrer(CONTEXTE_API, principal, modele_id, {"aides": aides} if aides else {})
+        return {"appareil": principal, "nom": (self.c.etat(principal) or {}).get("nom"), "modele": modele_id}
 
     async def arreter(self, appareil_id):
         try:
@@ -420,6 +464,7 @@ class Execution:
             contexte = self.contexte_diagnostic(appareil_id)
             mesures["diagnostic"] = D.diagnostiquer(D.fenetre(lien.mesures, t0, t1), mesures, contexte)
             mesures["causes"] = D.causes(mesures["diagnostic"], mesures.get("ecriture_tokens_s"), contexte.get("vitesse_estimee"))
+            mesures["vitesse_attendue"] = contexte.get("vitesse_estimee")     # sert au dépannage (« pourquoi c'est lent ? »)
         if mesures.get("puissance_moyenne_w") and mesures.get("ecriture_tokens_s"):
             mesures["joules_par_token"] = mesures["puissance_moyenne_w"] / mesures["ecriture_tokens_s"]
             if mesures.get("puissance_moteur_w"):

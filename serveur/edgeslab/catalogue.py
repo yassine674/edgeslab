@@ -9,8 +9,11 @@ import re
 import time
 from pathlib import Path
 
+from urllib.parse import parse_qs, urlparse
+
 import httpx
 
+from . import capacites as CAP
 from . import gguf
 
 URL_HF = "https://huggingface.co"
@@ -29,6 +32,10 @@ TACHE_VERS_CATEGORIE = {"text-generation": "texte", "image-text-to-text": "image
 MOTIF_QUANT = re.compile(r"(?:^|[-_.])((?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|FP16|F32))$", re.IGNORECASE)
 MOTIF_FRAGMENT = re.compile(r"-(\d{5})-of-(\d{5})$", re.IGNORECASE)
 MOTIF_DEPOT = re.compile(r"^[A-Za-z0-9][\w.\-]{0,95}/[\w.\-]{1,96}$")
+TRIS_EXPLORER = ("trendingScore", "downloads", "likes", "createdAt", "lastModified")
+# tranches de taille de l'Explorer : (minimum, maximum) en milliards de paramètres, comme le filtre de Hugging Face
+TAILLES_EXPLORER = {"xs": (None, "1B"), "s": ("1B", "3B"), "m": ("3B", "8B"), "l": ("8B", "32B"), "xl": ("32B", None)}
+
 LECTURE_INITIALE = 1024 * 1024
 LECTURE_MAX = 16 * 1024 * 1024
 
@@ -187,8 +194,93 @@ class Catalogue:
                 "base": next((t.split(":", 2)[-1] for t in tags if t.startswith("base_model:quantized:")), None),
                 "licence": next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), None),
                 "etiquettes": [t.lower() for t in tags if ":" not in t],
+                **CAP.detecter(m["id"].split("/", 1)[-1], tags, m.get("pipeline_tag"), m.get("gguf")),
             })
         return self._garder(cle, resultats)
+
+    async def explorer(self, q="", tache=None, taille=None, licence=None, langue=None, etiquettes=(), tri="trendingScore",
+                       curseur=None, limite=24, capacites=()):
+        """Recherche complète, comme sur Hugging Face : tous les dépôts GGUF (ce que llama.cpp sait lire), avec filtres
+        de tâche, taille, licence, langue et étiquettes. -> {resultats, suivant} ; `suivant` sert à demander la page d'après."""
+        propre = re.compile(r"[A-Za-z0-9._:+-]{1,48}")
+        tri = tri if tri in TRIS_EXPLORER else "trendingScore"
+        etiquettes_cap, tache_cap = CAP.filtres(capacites)
+        etiquettes = [*etiquettes, *etiquettes_cap]
+        tache = tache or tache_cap
+        params = [("filter", "gguf"), ("sort", tri), ("direction", "-1"), ("limit", str(max(1, min(limite, 50)))),
+                  *[("expand[]", x) for x in ("downloads", "likes", "pipeline_tag", "gated", "lastModified", "createdAt", "tags", "gguf")]]
+        if q:
+            params.append(("search", q[:80]))
+        if tache and propre.fullmatch(tache):
+            params.append(("pipeline_tag", tache))
+        if licence and propre.fullmatch(licence):
+            params.append(("filter", f"license:{licence}"))
+        if langue and propre.fullmatch(langue):
+            params.append(("filter", langue))
+        params += [("filter", e) for e in etiquettes if propre.fullmatch(e)]
+        if taille in TAILLES_EXPLORER:
+            bas, haut = TAILLES_EXPLORER[taille]
+            params.append(("num_parameters", ",".join(x for x in (bas and f"min:{bas}", haut and f"max:{haut}") if x)))
+        if curseur and len(curseur) < 3000 and re.fullmatch(r"[A-Za-z0-9_=%.-]+", curseur):
+            params.append(("cursor", curseur))
+        cle = ("explorer", tuple(params))
+        if (c := self._lire_cache(cle)) is not None:
+            return c
+        r = await self._get("/api/models", params, brut=True)
+        suivant = None
+        if m := re.search(r'<([^>]+)>;\s*rel="next"', r.headers.get("link", "")):
+            suivant = (parse_qs(urlparse(m.group(1)).query).get("cursor") or [None])[0]
+        resultats = []
+        for m in r.json():
+            tags = m.get("tags") or []
+            nom = m["id"].split("/", 1)[-1]
+            taille_nom = re.search(r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)\s?([BM])(?![A-Za-z])", nom.replace("-", " ").replace("_", " "), re.I)
+            nb_param = float(taille_nom[1]) * (1e9 if taille_nom[2].upper() == "B" else 1e6) if taille_nom else (m.get("gguf") or {}).get("total")
+            resultats.append({
+                "depot": m["id"], "auteur": m["id"].split("/")[0], "nom": nom, "tache": m.get("pipeline_tag"),
+                "telechargements": m.get("downloads", 0), "likes": m.get("likes", 0), "protege": bool(m.get("gated")),
+                "modifie": m.get("lastModified"), "cree": m.get("createdAt"), "nb_param": nb_param,
+                "moe": "moe" in tags or bool(re.search(r"-A\d+(\.\d+)?B", nom)),
+                "licence": next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), None),
+                "etiquettes": [t.lower() for t in tags if ":" not in t],
+                **CAP.detecter(nom, tags, m.get("pipeline_tag"), m.get("gguf")),
+            })
+        return self._garder(cle, {"resultats": resultats, "suivant": suivant})
+
+    async def acces(self, depot):
+        """Un modèle protégé est-il débloqué pour le jeton Hugging Face du PC ? "ouvert" | "ferme" | "inconnu".
+        Sans jeton, aucun modèle protégé ne peut être ouvert."""
+        if not depot_valide(depot):
+            return "inconnu"
+        if not self.a_jeton_hf:
+            return "ferme"
+        cle = ("acces", depot)
+        if (c := self._lire_cache(cle)) is not None:
+            return c
+        try:
+            r = await self._http.get(f"{URL_HF}/api/models/{depot}/auth-check")
+        except httpx.TransportError:
+            return "inconnu"
+        etat = "ouvert" if r.status_code == 200 else "ferme" if r.status_code in (401, 403) else "inconnu"
+        return self._garder(cle, etat) if etat != "inconnu" else etat
+
+    async def avatar(self, auteur):
+        """Adresse de l'image de profil d'un auteur (organisation ou utilisateur), ou None."""
+        if not re.fullmatch(r"[A-Za-z0-9._-]{1,96}", auteur or ""):
+            return None
+        cle = ("avatar", auteur)
+        if (c := self._lire_cache(cle)) is not None:
+            return c or None
+        url = ""
+        for genre in ("organizations", "users"):
+            try:
+                url = (await self._get(f"/api/{genre}/{auteur}/avatar")).get("avatarUrl") or ""
+            except ErreurCatalogue:
+                continue
+            if url:
+                break
+        self._garder(cle, url)
+        return url or None
 
     # --- fiche d'un dépôt --------------------------------------------------------------
 

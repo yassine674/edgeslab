@@ -135,20 +135,20 @@ export function Executer() {
 
   // raisonnement visible : les lignes viennent des chiffres réels de la proposition
   const etapesRz = [
-    { cle: "appareil", titre: fr("Appareil", "Device"), sous: fr("Matériel lu", "Hardware read") },
-    { cle: "memoire", titre: fr("Mémoire", "Memory"), sous: fr("Budget", "Budget") },
-    { cle: "format", titre: fr("Format", "Format"), sous: fr("Quantification", "Quantisation") },
-    { cle: "contexte", titre: fr("Contexte", "Context"), sous: fr("Cache KV", "KV cache") },
-    { cle: "verdict", titre: fr("Verdict", "Verdict"), sous: fr("Tient ?", "Fits?") },
+    { cle: "appareil", titre: fr("Appareil", "Device"), sous: fr("Je lis le matériel", "I read the hardware") },
+    { cle: "memoire", titre: fr("Mémoire", "Memory"), sous: fr("Je calcule la place libre", "I work out the free space") },
+    { cle: "format", titre: fr("Format", "Format"), sous: fr("Je choisis la compression", "I pick the compression") },
+    { cle: "contexte", titre: fr("Contexte", "Context"), sous: fr("Je règle la longueur du texte", "I set the text length") },
+    { cle: "verdict", titre: fr("Verdict", "Verdict"), sous: fr("Je vérifie que ça tient", "I check that it fits") },
   ];
   const lignesRz: LigneRz[] = [];
   if (res && a && p) {
     lignesRz.push({ etape: "appareil", niveau: "ok", texte: `${a.fiche.nom_carte} · ${a.acceleration === "cpu" ? "CPU" : a.acceleration.toUpperCase()}` });
-    lignesRz.push({ etape: "memoire", niveau: "info", texte: fr("Mémoire totale / libre / utilisable", "Total / free / usable memory"), valeur: `${octets(res.budget.totale)} / ${octets(res.budget.disponible)} / ${octets(res.budget.utilisable)}` });
+    lignesRz.push({ etape: "memoire", niveau: "info", texte: fr("Mémoire de l'appareil : totale, libre, puis utilisable pour le modèle", "Device memory: total, free, then usable for the model"), valeur: `${octets(res.budget.totale)} / ${octets(res.budget.disponible)} / ${octets(res.budget.utilisable)}` });
     lignesRz.push({ etape: "format", niveau: "ok", texte: fr(`Objectif « ${objectif} » : ${p.format} retenu parmi ${res.options?.length ?? 1} formats`, `Goal "${objectif}": ${p.format} picked among ${res.options?.length ?? 1} formats`), valeur: octets(res.options?.find((o: any) => o.format === p.format)?.taille_octets) });
     lignesRz.push({ etape: "contexte", niveau: "info", texte: fr(`Fenêtre de ${entier(p.contexte)} tokens, cache KV en ${p.type_k}/${p.type_v}`, `${entier(p.contexte)}-token window, KV cache in ${p.type_k}/${p.type_v}`), valeur: p.estimation?.cache_kv != null ? octets(p.estimation.cache_kv) : undefined });
     lignesRz.push(p.verdict === "trop_gros"
-      ? { etape: "verdict", niveau: "mal", texte: fr("Ne tient pas : poids + cache dépassent la mémoire utilisable", "Does not fit: weights + cache exceed usable memory"), valeur: octets(p.estimation.total) }
+      ? { etape: "verdict", niveau: "mal", texte: fr("Ne tient pas : le modèle et sa mémoire de travail dépassent la place libre", "Does not fit: the model and its working memory exceed the free space"), valeur: octets(p.estimation.total) }
       : { etape: "verdict", niveau: "ok", texte: fr("Tient avec une marge", "Fits with a margin"), valeur: `${octets(p.estimation.total)} → ${octets(Math.max(0, res.budget.utilisable - p.estimation.total))} ${t("Libre").toLowerCase()}` });
   }
 

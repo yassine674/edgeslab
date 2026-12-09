@@ -30,12 +30,34 @@ L'interface suit ce que l'on fait : utiliser un modèle, préparer, mesurer.
 | Accueil | État de chaque edge (en train de travailler, travail terminé, au repos, hors ligne), dernière discussion, tâches récentes |
 | Discuter | Les discussions (dictée par micro, réponses en flux, mesures et diagnostic de chaque réponse, panneau en direct de l'appareil ; la réponse continue si l'onglet est fermé) et « Nouvelle discussion » : un modèle téléchargé, un appareil, réglages automatiques |
 | Images | Créer une image sur un edge (stable-diffusion.cpp, SD-Turbo), mesures et galerie |
-| Préparer · Modèles | *Mes modèles* (téléchargés sur le PC, et sur quels appareils), *Catalogue* (sélection pour les edges, recherche Hugging Face, fiche détaillée), *Choisir pour moi* (assistant) ; *Optimiser* un modèle pour un appareil : proposition selon l'objectif (équilibré, le plus rapide, moins de mémoire, moins d'énergie), avec les raisons, tout est modifiable, puis « Lancer la discussion » |
+| Préparer · Modèles | *Mes modèles* (téléchargés sur le PC, et sur quels appareils), *Explorer* (recherche complète de Hugging Face avec ses filtres, et « tient-il sur mes appareils ? » sur chaque carte ; fiche détaillée), *Choisir pour moi* (assistant) ; *Optimiser* un modèle pour un appareil : proposition selon l'objectif (équilibré, le plus rapide, moins de mémoire, moins d'énergie), avec les raisons, tout est modifiable, puis « Lancer la discussion » |
 | Préparer · Appareils | Liste, fiche matériel détectée, moteur, modèles présents, santé et mesures en direct, estimation contre mesure, partage d'écran à la demande, ajout d'un appareil |
 | Mesurer · Tests | Rapide, général, et 7 tests ciblés (contexte long, limite mémoire, chauffe, carte graphique, démarrage, énergie, quantification), en arrière-plan, avec leur diagnostic |
 | Mesurer · Résultats | Meilleur résultat par appareil, comparaisons, estimation contre mesure, part du cache KV, contexte, chauffe, qualité contre vitesse, couches GPU, énergie ; rapport PDF |
 
 Interface en français et en anglais, thème clair et sombre.
+
+## Explorer : la recherche de Hugging Face dans l'application
+
+Modèles > Explorer (`serveur/edgeslab/catalogue.py` `explorer`, page `web/src/pages/Explorer.tsx`). Même principe que
+Hugging Face : un grand champ de recherche, des filtres à gauche (tâche, taille en milliards de paramètres, mixture of
+experts, licence, langue), un tri (tendances, téléchargements, likes, récents, mis à jour), des cartes avec le logo de
+l'auteur, les téléchargements, les likes et la date, et « Charger la suite » pour les pages suivantes. Seuls les dépôts
+GGUF sont listés : c'est ce que llama.cpp sait lire. Sans recherche, la page montre la sélection recommandée pour les
+edges puis les modèles en tendance.
+
+Ce que Hugging Face n'a pas : sur chaque carte, une pastille par appareil et par groupe (« tient », « juste », « trop gros »),
+calculée avec les mêmes formules que Modèles > Optimiser à partir du premier Mo de l'en-tête GGUF ; « Tient sur » choisit
+l'appareil, « Seulement ce qui tient » masque le reste. Une phrase de trois mots ou plus (« un assistant pour la
+cybersécurité ») ou un thème connu (« sans censure ») est cherchée mot par mot dans les noms et les étiquettes, avec les mêmes
+filtres ; les dépôts qui répondent à plus de mots passent devant (pas de page suivante). Chaque carte dit aussi ce que le modèle sait faire :
+vision, outils (agents), raisonnement, code, multilingue, maths, contexte long, sans censure, jeu de rôle, avec la longueur
+de contexte. EdgesLab les déduit de Hugging Face (`serveur/edgeslab/capacites.py`) : le modèle de conversation du GGUF
+(il cite `tools` ou `<think>` seulement si le modèle est fait pour), la tâche, les étiquettes, puis le nom (-Coder, -VL).
+Le filtre « Ce que le modèle sait faire » combine plusieurs capacités, et une phrase libre les comprend (« un assistant qui
+appelle des outils et lit des images » active Outils et Vision). Un modèle sans étiquette ni modèle de conversation
+explicite peut savoir faire plus que ce qui est affiché. Les modèles trouvés viennent
+d'auteurs variés : leur qualité n'est pas vérifiée par EdgesLab. Le design s'inspire de Hugging Face sans en reprendre les images.
 
 ## Choisir un modèle
 
@@ -153,6 +175,36 @@ EdgesLab est une application locale et les clés ne servent qu'à débloquer des
   appareils de même source. Non essayé sur un vrai Pi 5 ni sur un PC avec RAPL lisible : seuls l'analyse des sorties
   et le calcul de la variation du compteur sont testés.
 
+## Ce qui tourne maintenant et API compatible OpenAI
+
+Modèles > Mes modèles, en haut : le modèle chargé par le moteur de chaque edge en ligne (mémoire, temps de chargement), avec
+« Discuter » et « Arrêter » (comme `ollama ps` / `ollama stop`). Dessous, l'adresse à donner aux autres applications.
+
+`serveur/edgeslab/api_openai.py` + routes `/v1/models` et `/v1/chat/completions` (flux SSE ou réponse complète) : Open WebUI, un
+script avec la bibliothèque `openai`, un éditeur de code peuvent utiliser les modèles des edges. Le nom du modèle est celui de
+`/v1/models` (`depot/Nom:Q4_K_M@edge`), ou le même sans `@edge`, ou son nom court : s'il tourne sur plusieurs edges, le moins
+occupé répond. `/v1/models` liste aussi les modèles du stock du PC : si la requête nomme un de ceux-là sans qu'il soit
+chargé, EdgesLab le charge d'abord (sur l'edge en ligne qui le porte, de préférence sans rien d'autre en cours, jamais en
+écrasant un modèle qui sert quelqu'un) puis répond ; la première réponse dure le temps du chargement (19 s pour un 0,5 B sur
+la Jetson Nano). `modele@edge` force l'edge ; `modele@groupe1` vise un groupe, qui découpe le modèle entre ses membres si aucun
+ne le porte seul (le découpage n'est pas essayé en réel par l'API). Un modèle absent du stock donne 404 `model_not_found` ;
+un chargement impossible (mémoire) donne 503 `model_load_failed`. Pas d'authentification : l'application n'écoute que sur
+la machine du PC. Champs repris : messages, temperature, top_p, max_tokens, stop, seed, presence_penalty, frequency_penalty.
+Essayé en réel (2026-12-09) : chargement à la demande sur la Jetson Nano, flux, requête vers un groupe, dépannage ; pas
+essayé avec Open WebUI.
+
+## Dépannage : « pourquoi c'est lent ? »
+
+Deux entrées : le bouton « Pourquoi c'est lent ? » sous chaque réponse de la discussion (avec les constats de cette réponse) et
+« Dépanner » sur la page d'un appareil (avec sa santé en direct). `diagnostic.depannage` vérifie dans l'ordre la connexion, la
+mémoire, la chaleur et l'alimentation, le processeur, la carte graphique et le réseau (si concernés), puis la vitesse ; le plan à
+nœuds montre chaque vérification avec un résultat simple (rien d'anormal, à surveiller, problème trouvé), puis une phrase donne la
+cause principale et le gain attendu. Sous « Que faire », chaque correction est un bouton ou une commande : version plus légère
+(Modèles > Optimiser, objectif mémoire), modèles qui tiennent (Explorer filtré sur l'appareil), auto-optimisation (lancée en un clic
+sur le modèle de la réponse), ou commande à copier / geste physique (alimentation, refroidissement). Aucune correction ne change
+l'appareil sans passer par ces écrans. Sans cause trouvée mais avec une vitesse sous 90 % de l'attendue, la page propose
+l'auto-optimisation.
+
 ## Diagnostic : ce qui freine un appareil
 
 Après chaque réponse, chaque test, et en direct sur la page de l'appareil (« Santé de
@@ -261,7 +313,22 @@ PC (EdgesLab)  ──SSH, port 22──▶  appareil : sshd ──▶ agent ─�
 - **Mise à jour** : si l'agent d'un appareil est plus ancien que celui du PC, le PC envoie le
   nouveau à la connexion ; il est essayé avant de remplacer l'ancien.
 
+## Ce que le PC a déjà de configuré
+
+Paramètres > Comptes et clés commence par « Ce PC », détecté seul : Tailscale (l'interface `tailscale0` du PC porte une adresse
+100.x : le PC est dans un tailnet, et les edges joints par ce tailnet sont nommés), iroh, la clé SSH du PC et le jeton Hugging
+Face. La clé d'API Tailscale reste facultative (liste du tailnet, clés d'ajout). Sur les cartes de l'Explorer, un modèle
+protégé porte un cadenas : fermé sans jeton ou si la licence n'est pas acceptée, ouvert quand le jeton Hugging Face du PC y
+donne accès (route `auth-check` de Hugging Face, testée avec un faux serveur ; le cadenas ouvert n'a pas été vu en réel,
+faute de jeton).
+
 ## Routes : plusieurs chemins vers un appareil
+
+La fiche d'un appareil range les chemins en trois familles : **Réseau local** (Wi-Fi ou Ethernet, par adresse), **Câble, à
+travers un appareil** (l'appareil est branché à un autre déjà joint : une seule ligne par appareil relais, jamais une adresse
+par ligne) et **Internet** (iroh, Tailscale ; le lien public de l'installation ne s'affiche que s'il existe pour l'appareil).
+Une reconnexion ne peut plus mourir en silence : une erreur du relais (par exemple une Nano saturée) est notée comme panne et
+l'essai recommence (cause d'un Pi resté « hors ligne » jusqu'au redémarrage du serveur).
 
 Un appareil n'a pas un chemin, mais plusieurs, et EdgesLab choisit le meilleur. La liaison SSH est la
 même sur toutes les routes (même clé du PC, même empreinte d'hôte vérifiée) : seul le chemin change.

@@ -220,10 +220,10 @@ function Lanceur() {
 function RaisonnementOptimisation({ x, r, etape, onInterrompre }: { x: Tache; r: any; etape: string; onInterrompre: () => void }) {
   const fr = langueActuelle() === "fr";
   const etapes = [
-    { cle: "depart", titre: fr ? "Départ" : "Start", sous: fr ? "Réglages actuels" : "Current settings" },
-    { cle: "essais", titre: fr ? "Essais" : "Trials", sous: fr ? "Mesures" : "Measures" },
-    { cle: "choix", titre: fr ? "Choix" : "Choice", sous: fr ? "Meilleur mesuré" : "Best measured" },
-    { cle: "proposition", titre: "Proposition", sous: fr ? "Réglage" : "Setting" },
+    { cle: "depart", titre: fr ? "Départ" : "Start", sous: fr ? "Je mesure la vitesse actuelle" : "I measure the current speed" },
+    { cle: "essais", titre: fr ? "Essais" : "Trials", sous: fr ? "J'essaie d'autres réglages" : "I try other settings" },
+    { cle: "choix", titre: fr ? "Choix" : "Choice", sous: fr ? "Je garde le plus rapide" : "I keep the fastest" },
+    { cle: "proposition", titre: fr ? "Proposition" : "Proposal", sous: fr ? "Je vous propose le réglage" : "I suggest the setting" },
   ];
   const [applique, setApplique] = useState<any | null>(null);
   useEffect(() => {
@@ -236,7 +236,7 @@ function RaisonnementOptimisation({ x, r, etape, onInterrompre }: { x: Tache; r:
   const lignes: LigneRz[] = [];
   const enCours = x.etat === "en_cours";
   // l'étape « Application » apparaît quand les réglages ont été appliqués, et reste dans l'historique du test
-  if (applique && !enCours) etapes.push({ cle: "application", titre: fr ? "Application" : "Applied", sous: fr ? "Gardé" : "Kept" });
+  if (applique && !enCours) etapes.push({ cle: "application", titre: fr ? "Application" : "Applied", sous: fr ? "Réglage appliqué" : "Setting applied" });
   let actif = etapes.length;
   const vit = (e: any) => (e.ecriture_tokens_s ? `${nombre(e.ecriture_tokens_s, 1)} tok/s` : "–");
   if (enCours) {

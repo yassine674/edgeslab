@@ -1,6 +1,7 @@
 # serveur EdgesLab (sur le PC, dans Docker) : API pour l'interface web (seulement sur ce PC),
 # et liaison avec les appareils, que le PC appelle lui-même par SSH (voir appareils.py).
 import asyncio
+import json
 import base64
 import os
 import time
@@ -20,6 +21,7 @@ from .accueil import PORT_ACCUEIL, Accueil, application as accueil_application
 from . import assistant as AS
 from . import anomalies as AN
 from . import comptes as CO
+from . import api_openai as OA
 from . import diagnostic as D
 from . import explication as EX
 from . import repartiteur as RT
@@ -412,6 +414,20 @@ async def api_analyse(id_: str):
     constats = e.get("sante") or []
     return {"constats": constats, "causes": D.causes(constats), "en_ligne": bool(e.get("en_ligne")),
             "probleme": e.get("probleme"), "moteur": (e.get("moteur") or {}).get("etat")}
+
+
+@app.post("/api/appareils/{id_}/depannage")
+async def api_depannage(id_: str, corps: dict):
+    """Dépannage : ce qui a été vérifié, la cause principale, ce qu'on peut faire. {constats?, modele?, vitesse?, attendue?} :
+    ceux d'une réponse ; sans eux, la santé en direct de l'appareil et son moteur actuel."""
+    e = etat.concentrateur.etat(id_)
+    if not e:
+        raise HTTPException(404, "appareil inconnu")
+    moteur = e.get("moteur") or {}
+    constats = corps.get("constats") if corps.get("constats") is not None else e.get("sante") or []
+    modele = corps.get("modele") or moteur.get("modele")
+    return D.depannage(bool(e.get("en_ligne")), constats, id_, modele, corps.get("vitesse"), corps.get("attendue"), moteur,
+                       accelere=e.get("acceleration") not in (None, "cpu"))
 
 
 @app.post("/api/appareils/{id_}/expliquer")
@@ -839,6 +855,193 @@ async def api_selection(categorie: str | None = None):
 async def api_recherche(q: str = "", categorie: str | None = None, tri: str = "downloads"):
     tri = tri if tri in ("downloads", "likes", "lastModified", "trendingScore") else "downloads"
     return await etat.catalogue.rechercher(q.strip()[:80], categorie, tri)
+
+
+@app.get("/api/explorer")
+async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: str = "", langue: str = "", moe: bool = False,
+                       tri: str = "trendingScore", curseur: str = "", cap: str = ""):
+    """Explorer : la recherche de Hugging Face (GGUF), avec ses filtres. Une phrase (3 mots ou plus) ou un thème connu est cherché mot par mot
+    dans les noms et les étiquettes, les dépôts qui répondent à plus de mots passent devant (pas de page suivante)."""
+    from . import capacites as CAP
+    from . import guide as GD
+    q = q.strip()[:200]
+    demandees = [c for c in cap.split(",") if c in CAP.CAPACITES]
+    # une phrase qui parle de capacités (« lit des images », « appelle des outils ») les active comme filtres
+    comprises, reste = CAP.comprendre(q) if q else ([], "")
+    if comprises:
+        q = reste
+    capacites = list(dict.fromkeys([*demandees, *comprises]))
+    filtres = {"tache": tache or None, "taille": taille or None, "licence": licence or None, "langue": langue or None,
+               "etiquettes": ["moe"] if moe else [], "capacites": capacites}
+    try:
+        groupes = GD.termes(q) if q else []
+        if len(q.split()) >= 3 or any(len(g) > 1 for g in groupes):     # une phrase, ou un thème connu (« sans censure »)
+            resultats, groupes = await GD.explorer_phrase(etat.catalogue, q, filtres)
+            if groupes and (resultats or not comprises):
+                return {"resultats": resultats, "suivant": None, "termes": [m for g in groupes for m in g[:1]], "compris": comprises}
+            if comprises:
+                q = ""      # les mots restants (« appelle », « lit »...) ne sont dans aucun nom : les capacités suffisent
+        r = await etat.catalogue.explorer(q=q, tri=tri, curseur=curseur or None, **filtres)
+    except ErreurCatalogue as e:
+        raise HTTPException(502, str(e))
+    return {**r, "termes": [], "compris": comprises}
+
+
+@app.get("/api/pc/etat")
+async def api_pc_etat():
+    """Ce que ce PC a déjà de configuré (Tailscale, iroh, clé SSH, jeton Hugging Face), détecté sans rien demander."""
+    from . import pc as PC
+    return PC.etat(S.empreinte(etat.cle_publique), etat.catalogue.a_jeton_hf, etat.stockage.jeton_compte("tailscale"),
+                   etat.concentrateur.etats())
+
+
+@app.post("/api/explorer/acces")
+async def api_explorer_acces(corps: dict):
+    """Cadenas des modèles protégés : "ouvert" si le jeton Hugging Face du PC y donne accès, "ferme" sinon."""
+    depots = [d for d in (corps.get("depots") or []) if isinstance(d, str)][:30]
+    etats = await asyncio.gather(*(etat.catalogue.acces(d) for d in depots))
+    return {"acces": dict(zip(depots, etats)), "jeton": etat.catalogue.a_jeton_hf}
+
+
+@app.get("/api/catalogue/avatar")
+async def api_avatar(auteur: str):
+    """Image de profil d'un auteur Hugging Face : l'interface la demande ici, le PC la retrouve (et la garde en cache)."""
+    url = await etat.catalogue.avatar(auteur)
+    if not url:
+        raise HTTPException(404, "pas d'image")
+    return RedirectResponse(url, status_code=302, headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.post("/api/explorer/compat")
+async def api_explorer_compat(corps: dict):
+    """Pour des dépôts de l'Explorer : la meilleure version qui tient sur chaque appareil (ou groupe). Lit les fiches
+    (un Mo d'en-tête chacune) ; ce qui n'est pas prêt au bout de 8 s est rendu dans `a_lire` : redemander."""
+    from . import guide as GD
+    depots = [d for d in (corps.get("depots") or []) if isinstance(d, str)][:30]
+    appareils = _appareils_de_recherche(corps.get("appareil") or None)
+    verrou = asyncio.Semaphore(8)
+
+    async def une(d):
+        async with verrou:
+            try:
+                return await etat.catalogue.fiche(d)
+            except (ErreurCatalogue, KeyError, OSError):
+                return None
+
+    taches = {d: asyncio.ensure_future(une(d)) for d in depots}
+    _, restantes = await asyncio.wait(taches.values(), timeout=8)
+    resultat, indisponibles, a_lire = {}, [], []
+    for d, t in taches.items():
+        if t in restantes:
+            a_lire.append(d)
+            GD._EN_FOND.add(t)                     # la lecture continue en arrière-plan : la prochaine demande la trouve prête
+            t.add_done_callback(GD._EN_FOND.discard)
+            continue
+        fiche = t.result()
+        if not fiche or not fiche.get("architecture") or not fiche.get("versions"):
+            indisponibles.append(d)
+            continue
+        versions = [{**v, "exacte": True, "source": "huggingface"} for v in fiche["versions"]]
+        par_appareil = {}
+        for ap in appareils:
+            p = O.proposer(fiche["architecture"], versions, ap["profil"], "equilibre", 4096, _qualite(d))["proposition"]
+            par_appareil[ap["id"]] = {"verdict": p["verdict"] if p else "trop_gros", "format": p and p["format"],
+                                      "total": p and p["estimation"]["total"], "vitesse": p and p["vitesse_estimee"]}
+        resultat[d] = par_appareil
+    return {"compat": resultat, "indisponibles": indisponibles, "a_lire": a_lire,
+            "appareils": [{"id": a["id"], "nom": a["nom"]} for a in appareils]}
+
+
+# --- API compatible OpenAI : les modèles déjà chargés sur les edges, pour d'autres applications -----------------------
+def _etats_pour_api():
+    return [e for e in etat.concentrateur.etats() if e["statut"] == "approuve"]
+
+
+def _groupes_pour_api():
+    return {g["nom"]: set(g["membres"]) for g in etat.stockage.groupes()}
+
+
+@app.get("/v1/models")
+async def v1_modeles():
+    return OA.liste_modeles(_etats_pour_api(), [m["id"] for m in etat.stockage.modeles()])
+
+
+async def _cible_v1(demande):
+    """Où répondre : un modèle déjà chargé, sinon un modèle du stock du PC chargé tout de suite sur le meilleur edge
+    (ou sur le groupe demandé avec `modele@groupe`)."""
+    try:
+        return OA.choisir(_etats_pour_api(), demande, etat.execution.file, _groupes_pour_api())
+    except OA.ErreurApi as e:
+        if e.code != "model_not_found":
+            raise
+        stock = OA.modele_du_stock([m["id"] for m in etat.stockage.modeles()], demande)
+        if not stock:
+            raise
+        try:
+            return await etat.execution.servir_a_la_demande(stock, OA.decouper(demande)[1])
+        except ErreurAppareil as x:
+            raise OA.ErreurApi(f"impossible de charger « {stock} » : {x}", 503, "model_load_failed") from x
+
+
+@app.post("/v1/chat/completions")
+async def v1_chat(corps: dict):
+    """Chat compatible OpenAI (`modele`, `modele@edge` ou `modele@groupe`, voir /v1/models). Un modèle déjà chargé répond
+    tout de suite ; un modèle du stock du PC est d'abord chargé sur un edge (la première réponse met le temps du chargement) ;
+    sinon, erreur 404 qui liste ce qui est disponible."""
+    try:
+        requete = OA.corps_moteur(corps)
+        cible = await _cible_v1(corps.get("model"))
+    except OA.ErreurApi as e:
+        return JSONResponse(OA.erreur(e), status_code=e.statut)
+    id_, nom = OA.nouvel_id(), OA.identifiant(cible)
+    aid = cible["appareil"]
+    etat.execution.file[aid] = etat.execution.file.get(aid, 0) + 1
+
+    def libere():
+        etat.execution.file[aid] = max(0, etat.execution.file.get(aid, 1) - 1)
+
+    if not corps.get("stream"):
+        try:
+            r = await etat.execution.generer(aid, requete)
+        except ErreurAppareil as e:
+            return JSONResponse(OA.erreur(e), status_code=502)
+        finally:
+            libere()
+        return OA.reponse(id_, nom, r, cible["nom"])
+
+    async def flux():
+        file_ = asyncio.Queue()
+
+        async def morceau(m, p):
+            await file_.put((m, p))
+
+        tache = asyncio.ensure_future(etat.execution.generer(aid, requete, morceau))
+
+        def ligne(x):
+            return f"data: {json.dumps(x, ensure_ascii=False)}\n\n"
+        try:
+            yield ligne(OA.debut(id_, nom))
+            while True:
+                lecture = asyncio.ensure_future(file_.get())
+                faits, _ = await asyncio.wait({lecture, tache}, return_when=asyncio.FIRST_COMPLETED)
+                if lecture in faits:
+                    yield ligne(OA.morceau(id_, nom, *lecture.result()))
+                    continue
+                lecture.cancel()
+                break
+            while not file_.empty():
+                yield ligne(OA.morceau(id_, nom, *file_.get_nowait()))
+            try:
+                tache.result()
+                yield ligne(OA.fin(id_, nom))
+            except ErreurAppareil as e:
+                yield ligne(OA.erreur(e))
+            yield "data: [DONE]\n\n"
+        finally:
+            tache.cancel()                   # le client est parti : on ne continue pas à faire écrire l'edge pour personne
+            libere()
+
+    return StreamingResponse(flux(), media_type="text/event-stream", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/api/catalogue/fiche")

@@ -3,7 +3,7 @@
 import { FlaskConical, MessageSquare, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, estLLM, rechargerStock, toast, useEtat, type ModeleStock } from "../api";
-import { MarqueAppareil } from "../components/commun";
+import { Copier, MarqueAppareil } from "../components/commun";
 import { langueActuelle, t, useLangue } from "../i18n";
 import { depuis, lien, nomModele, octets, parametres } from "../outils";
 
@@ -19,6 +19,18 @@ export function MesModeles() {
   useEffect(() => {
     api<any>("/api/stock").then((r) => setInstallations(r.installations ?? [])).catch(() => {});
   }, [stock.length]);
+
+  // « ce qui tourne maintenant » (comme `ollama ps`) : le modèle chargé par le moteur de chaque edge en ligne
+  const enMarche = Object.values(appareils).filter((a) => a.en_ligne && a.moteur?.etat === "pret" && a.moteur.modele);
+  async function arreter(id: string, nom: string) {
+    try {
+      await api(`/api/appareils/${id}/moteur/arreter`, { corps: {} });
+      toast(fr(`Modèle arrêté sur ${nom}`, `Model stopped on ${nom}`));
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
+  const adresseApi = `${location.origin}/v1`;
 
   const enCours = Object.values(taches).filter((x) => ["telechargement", "quantification"].includes(x.type) && x.etat === "en_cours");
   // un téléchargement coupé reste visible tant que le modèle n'est pas dans le stock : on peut le reprendre
@@ -50,6 +62,44 @@ export function MesModeles() {
 
   return (
     <>
+      <div className="section">
+        <div className="section-tete">
+          <h2>{fr("Ce qui tourne maintenant", "Running now")}</h2>
+          <span className="aide">{fr("Les modèles chargés sur vos edges", "Models loaded on your edges")}</span>
+        </div>
+        {enMarche.length === 0 ? (
+          <p className="faible petit" style={{ margin: 0 }}>
+            {fr("Aucun modèle n'est chargé. Lancez une discussion ou une optimisation : le modèle apparaît ici.", "No model is loaded. Start a chat or an optimisation: the model shows up here.")}
+          </p>
+        ) : (
+          <div className="liste-modeles">
+            {enMarche.map((a) => (
+              <div key={a.id} className="ligne-modele" style={{ gridTemplateColumns: "auto minmax(0, 1fr) auto auto", gap: 14 }}>
+                <MarqueAppareil a={a} petite />
+                <span className="ligne-modele-texte">
+                  <span className="ligne-modele-nom">{nomModele(a.moteur.modele)}</span>
+                  <span className="tres-faible petit">
+                    {a.nom}
+                    {a.moteur.memoire_octets ? ` · ${octets(a.moteur.memoire_octets)}` : ""}
+                    {a.moteur.chargement_s ? ` · ${fr("chargé en", "loaded in")} ${Math.round(a.moteur.chargement_s)} s` : ""}
+                  </span>
+                </span>
+                <a className="btn petit" href={`/discuter?appareil=${a.id}`} onClick={(e) => lien(e, `/discuter?appareil=${a.id}`)}><MessageSquare size={13} /> {t("Discuter")}</a>
+                <button className="btn petit" onClick={() => arreter(a.id, a.nom)}>{fr("Arrêter", "Stop")}</button>
+              </div>
+            ))}
+          </div>
+        )}
+        {enMarche.length > 0 && (
+          <div className="petit faible" style={{ display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+            <span>{fr("Autres applications (Open WebUI, scripts, éditeurs de code) :", "Other apps (Open WebUI, scripts, code editors):")}</span>
+            <code className="code-bloc">{adresseApi}</code>
+            <Copier texte={adresseApi} />
+            <span>{fr("modèle", "model")} <code className="code-bloc">{`${enMarche[0].moteur.modele}@${enMarche[0].nom}`}</code></span>
+          </div>
+        )}
+      </div>
+
       {enCours.length > 0 && (
         <div className="section">
           <div className="section-tete">
@@ -104,7 +154,7 @@ export function MesModeles() {
             </p>
             <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               <a className="btn principal" href="/modeles/choisir" onClick={(e) => lien(e, "/modeles/choisir")}>{t("Choisir pour moi")}</a>
-              <a className="btn" href="/modeles/catalogue" onClick={(e) => lien(e, "/modeles/catalogue")}>{t("Catalogue")}</a>
+              <a className="btn" href="/modeles/catalogue" onClick={(e) => lien(e, "/modeles/catalogue")}>{t("Explorer")}</a>
             </span>
           </div>
         ) : (

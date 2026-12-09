@@ -326,3 +326,36 @@ def test_fermer_un_passage_par_relais_arrete_aussi_son_tunnel(c):
     c._tunnels = {id(cible): relais, id(relais): tunnel_iroh}
     c.fermer_connexion(cible)
     assert fermes == ["cible", "relais", "iroh"] and not c._tunnels
+
+
+async def test_un_relais_qui_ne_repond_pas_est_une_erreur_de_liaison(c, monkeypatch):
+    """Régression : le relais saturé levait ErreurAppareil, que joindre/_maintenir n'attrapaient pas : la reconnexion
+    de l'appareil mourait en silence et il restait « hors ligne » jusqu'au redémarrage du serveur."""
+    import edgeslab.appareils as A
+    c.liens["jet"] = Faux()
+
+    async def saturee(conn, demande, **k):
+        raise ErreurAppareil("l'appareil refuse une nouvelle session SSH (trop de commandes en cours)", "occupe")
+    monkeypatch.setattr(A, "commande", saturee)
+    with pytest.raises(S.ErreurSSH) as e:
+        await c.tunnel_vers("jet", "10.42.0.7")
+    assert e.value.code == "passerelle"
+
+
+async def test_la_reconnexion_survit_a_une_erreur_inattendue(c, monkeypatch):
+    appels = []
+
+    async def joindre(id_, interdits=frozenset()):
+        appels.append(id_)
+        if len(appels) < 3:
+            raise ErreurAppareil("relais saturé", "occupe")
+        raise asyncio.CancelledError           # fin du test : on arrête la boucle proprement
+    monkeypatch.setattr(c, "joindre", joindre)
+
+    async def vite(id_, delai):
+        await asyncio.sleep(0)
+    monkeypatch.setattr(c, "_dormir", vite)
+    with pytest.raises(asyncio.CancelledError):
+        await c._maintenir("pi")
+    assert len(appels) == 3                     # elle a continué après les deux erreurs
+    assert c.problemes["pi"]["message"] == "relais saturé"

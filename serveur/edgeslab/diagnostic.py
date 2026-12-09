@@ -247,3 +247,99 @@ def causes(constats, vitesse=None, attendue=None):
         gain = {"de": round(vitesse, 2), "vers": round(attendue, 2), "facteur": round(attendue / vitesse, 1)}
     return {"racine": {k: racine.get(k) for k in ("code", "titre", "detail", "conseil", "commande")},
             "consequences": [k for k in ordre[1:]], "gain": gain}
+
+
+# --- dépannage : du constat à ce qu'on peut faire ------------------------------------------------------------------
+# Une correction : {code, titre, pourquoi, action}. action.type :
+#   test      lancer un test sur l'appareil (l'interface le démarre en un clic)
+#   lien      ouvrir une page de l'application
+#   commande  à lancer sur l'appareil (à copier)
+#   conseil   rien à cliquer : c'est un geste physique ou un réglage de l'appareil
+MEMOIRE = ("moteur_tue", "swap", "relecture_modele", "pression_memoire")
+# Ce que « vérifier » veut dire, dans l'ordre où l'on vérifie : (titre, codes de constats qui le concernent)
+VERIFICATIONS = [
+    ("Mémoire", MEMOIRE),
+    ("Chaleur et alimentation", ("alimentation", "temperature", "bridage")),
+    ("Processeur", ("coeurs_eteints", "gouverneur", "processeur_occupe")),
+    ("Carte graphique", ("gpu_partiel",)),
+    ("Réseau entre les appareils", ("reseau",)),
+    ("Vitesse", ("lent",)),
+]
+
+
+def _depot(modele):
+    """« depot/nom:Q4_K_M » -> « depot/nom » (le dépôt Hugging Face d'un modèle du stock)."""
+    return modele.rsplit(":", 1)[0] if modele and "/" in modele else None
+
+
+def corrections(constats, appareil, modele=None):
+    """Ce qu'on peut faire contre ces constats, la cause racine en premier. Une seule correction par action."""
+    par_code = {c["code"]: c for c in constats or []}
+    ordre = sorted(par_code, key=lambda k: CAUSES_ORDRE.index(k) if k in CAUSES_ORDRE else len(CAUSES_ORDRE))
+    depot, sortie, vues = _depot(modele), [], set()
+
+    def ajouter(code, titre, pourquoi, **action):
+        cle = (action.get("type"), action.get("url") or action.get("test") or action.get("commande") or titre)
+        if cle not in vues:
+            vues.add(cle)
+            sortie.append({"code": code, "titre": titre, "pourquoi": pourquoi, "action": action})
+
+    for code in ordre:
+        c = par_code[code]
+        if code in MEMOIRE or code == "gpu_partiel":
+            if depot:
+                ajouter(code, "Choisir une version plus légère, un contexte plus court",
+                        "EdgesLab recalcule la meilleure version et les réglages qui tiennent dans la mémoire libre de l'appareil.",
+                        type="lien", url=f"/modeles/optimiser?depot={depot}&appareil={appareil}&objectif=memoire")
+            ajouter(code, "Voir les modèles qui tiennent sur cet appareil",
+                    "L'Explorer n'affiche alors que les modèles qui tiennent (ou « juste ») en mémoire.",
+                    type="lien", url=f"/modeles/catalogue?appareil={appareil}&tient=1")
+        elif code == "lent":
+            if modele:
+                ajouter(code, "Lancer l'auto-optimisation",
+                        "EdgesLab essaie plusieurs réglages (threads, lot, cache) sur l'appareil et garde le plus rapide. "
+                        "Rien n'est appliqué sans votre accord.", type="test", test="optimisation", modele=modele)
+        elif code == "reseau":
+            ajouter(code, "Relier les appareils par câble ou les rapprocher du routeur",
+                    c["conseil"], type="conseil")
+        if code not in MEMOIRE and code not in ("gpu_partiel", "lent") and code != "reseau":
+            ajouter(code, c["titre"], c["conseil"], type="commande" if c.get("commande") else "conseil",
+                    **({"commande": c["commande"]} if c.get("commande") else {}))
+    return sortie
+
+
+def depannage(en_ligne, constats, appareil, modele=None, vitesse=None, attendue=None, moteur=None, accelere=False):
+    """Dépannage d'un appareil : ce qui a été vérifié (chaque point : ok, attention ou problème), la cause principale
+    et ce qu'on peut faire. -> {verdict, resume, verifie: [{titre, etat, detail}], cause, corrections}."""
+    constats = list(constats or [])
+    verifie = [{"titre": "Connexion", "etat": "ok" if en_ligne else "probleme",
+                "detail": "L'appareil répond." if en_ligne else "L'appareil ne répond pas : vérifiez qu'il est allumé et sur le réseau."}]
+    for titre, codes in VERIFICATIONS:
+        trouves = [c for c in constats if c["code"] in codes]
+        if titre == "Carte graphique" and not accelere and not trouves:
+            continue
+        if titre == "Réseau entre les appareils" and not trouves:
+            continue
+        if trouves:
+            pire = min(trouves, key=lambda c: ORDRE[c["niveau"]])
+            verifie.append({"titre": titre, "etat": pire["niveau"], "detail": pire["titre"]})
+        else:
+            verifie.append({"titre": titre, "etat": "ok", "detail": "Rien d'anormal."})
+    cause = causes(constats, vitesse, attendue)
+    if not en_ligne:
+        verdict, resume = "probleme", "L'appareil ne répond pas : rien d'autre ne peut être vérifié pour l'instant."
+    elif not constats:
+        verdict = "ok"
+        resume = "Je n'ai trouvé aucune cause matérielle ou système."
+        if vitesse and attendue and vitesse < 0.9 * attendue:
+            resume += (f" La vitesse mesurée ({vitesse:.1f} tokens/s) est pourtant sous celle attendue ({attendue:.1f}) : "
+                       "l'auto-optimisation peut trouver de meilleurs réglages.")
+    else:
+        verdict = "probleme" if any(c["niveau"] == "probleme" for c in constats) else "attention"
+        resume = f"Cause principale : {cause['racine']['titre'].lower()}."
+        if cause["gain"]:
+            resume += f" Corrigée, la vitesse devrait passer de {cause['gain']['de']} à environ {cause['gain']['vers']} tokens/s."
+    liste = corrections(constats, appareil, modele)
+    if not constats and en_ligne and modele and vitesse and attendue and vitesse < 0.9 * attendue:
+        liste = corrections([{"code": "lent", "niveau": "attention", "titre": "Plus lent que prévu", "detail": "", "conseil": ""}], appareil, modele)
+    return {"verdict": verdict, "resume": resume, "verifie": verifie, "cause": cause, "corrections": liste}

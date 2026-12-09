@@ -28,10 +28,10 @@ export function AssistantCatalogue({ onFermer, onFini }: { onFermer: () => void;
   const bascule = (id: string) => setChoisis((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
 
   const etapes = [
-    { cle: "appareils", titre: fr("Appareils", "Devices"), sous: fr("Caractéristiques", "Specs") },
-    { cle: "memoire", titre: fr("Mémoire", "Memory"), sous: fr("Total et conseil", "Total and advice") },
-    { cle: "vitesse", titre: fr("Vitesse", "Speed"), sous: fr("Compte-t-elle ?", "Does it matter?") },
-    { cle: "catalogue", titre: "Catalogue", sous: fr("Remplissage", "Filling") },
+    { cle: "appareils", titre: fr("Appareils", "Devices"), sous: fr("Je regarde vos appareils", "I look at your devices") },
+    { cle: "memoire", titre: fr("Mémoire", "Memory"), sous: fr("Je calcule la mémoire totale", "I add up the memory") },
+    { cle: "vitesse", titre: fr("Vitesse", "Speed"), sous: fr("Vous choisissez la priorité", "You pick the priority") },
+    { cle: "catalogue", titre: "Catalogue", sous: fr("Je remplis le catalogue", "I fill the catalogue") },
   ];
   const lignes: LigneRz[] = tous.map((a) => ({
     etape: "appareils", niveau: a.en_ligne ? "ok" : "mal",

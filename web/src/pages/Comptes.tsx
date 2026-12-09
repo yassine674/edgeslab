@@ -1,6 +1,6 @@
 // Comptes et clés : services externes dont l'utilisateur peut saisir une clé pour débloquer des options.
 // Rien n'est obligatoire. La clé reste sur le PC ; l'interface n'en voit que les 4 derniers caractères.
-import { CircleCheck, KeyRound, RefreshCw, Trash2 } from "lucide-react";
+import { CircleCheck, CircleDashed, KeyRound, Network, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, toast, useEtat } from "../api";
 import { Barre, Copier } from "../components/commun";
@@ -50,6 +50,7 @@ export function ComptesContenu() {
           "Optional. Each key turns on extra options; everything else works without it. Keys stay on this PC: they are never sent back to the browser, only the last 4 characters are shown.",
         )}
       </p>
+      <CePC />
       {comptes?.map((c) => <CarteCompte key={c.service} c={c} apres={charger} />)}
       {comptes?.find((c) => c.service === "tailscale")?.configure && <TailnetListe />}
     </>
@@ -76,7 +77,7 @@ function CarteCompte({ c, apres }: { c: Compte; apres: () => void }) {
     <Groupe titre={c.titre}>
       <Rangee
         icone={<KeyRound size={20} strokeWidth={1.6} />}
-        titre={c.configure ? fr(`Clé enregistrée · …${c.fin}`, `Key saved · …${c.fin}`) : fr("Aucune clé", "No key")}
+        titre={c.configure ? fr(`Clé enregistrée · …${c.fin}`, `Key saved · …${c.fin}`) : fr("Aucune clé (facultative)", "No key (optional)")}
         description={fr(aide_f, aide_e)}
         droite={
           c.configure ? (
@@ -166,6 +167,50 @@ function TailnetListe() {
           <Copier texte={cle.options} />
         </div>
       )}
+    </Groupe>
+  );
+}
+
+type EtatPC = {
+  tailscale: { actif: boolean; ip: string | null; cle_api: boolean; edges: string[] };
+  iroh: { installe: boolean };
+  ssh: { empreinte: string };
+  huggingface: { jeton: boolean };
+};
+
+// Ce que ce PC a déjà de configuré, détecté seul : rien à saisir pour qu'EdgesLab le sache
+function CePC() {
+  const [pc, setPc] = useState<EtatPC | null>(null);
+  useEffect(() => { api<EtatPC>("/api/pc/etat").then(setPc, () => {}); }, []);
+  if (!pc) return null;
+  const ok = <CircleCheck size={20} strokeWidth={1.6} />;
+  const non = <CircleDashed size={20} strokeWidth={1.6} />;
+  return (
+    <Groupe titre={fr("Ce PC", "This PC")}>
+      <Rangee
+        icone={pc.tailscale.actif ? ok : non}
+        titre={pc.tailscale.actif ? fr(`Tailscale : dans votre tailnet · ${pc.tailscale.ip}`, `Tailscale: in your tailnet · ${pc.tailscale.ip}`) : fr("Tailscale : pas dans un tailnet", "Tailscale: not in a tailnet")}
+        description={pc.tailscale.actif
+          ? (pc.tailscale.edges.length
+            ? fr(`Les appareils ${pc.tailscale.edges.join(", ")} sont joints par ce tailnet. Aucune clé à saisir : la clé d'API plus bas est facultative.`, `${pc.tailscale.edges.join(", ")} are reached through this tailnet. No key needed: the API key below is optional.`)
+            : fr("Prêt : un edge qui rejoint ce tailnet sera joint par la route Tailscale. La clé d'API plus bas est facultative.", "Ready: an edge that joins this tailnet will be reached by the Tailscale route. The API key below is optional."))
+          : fr("Installez Tailscale sur ce PC et connectez-le pour activer la route Tailscale vers les edges.", "Install Tailscale on this PC and sign in to enable the Tailscale route to edges.")}
+      />
+      <Rangee
+        icone={pc.iroh.installe ? ok : non}
+        titre={pc.iroh.installe ? fr("iroh : prêt", "iroh: ready") : fr("iroh : non installé sur ce PC", "iroh: not installed on this PC")}
+        description={fr("Tunnel Internet sans port ouvert, utilisé par les edges qui l'annoncent.", "Internet tunnel with no open port, used by edges that announce it.")}
+      />
+      <Rangee
+        icone={<ShieldCheck size={20} strokeWidth={1.6} />}
+        titre={fr("Clé SSH de ce PC : créée", "This PC's SSH key: created")}
+        description={<span className="mono">{pc.ssh.empreinte}</span>}
+      />
+      <Rangee
+        icone={pc.huggingface.jeton ? ok : <Network size={20} strokeWidth={1.6} />}
+        titre={pc.huggingface.jeton ? fr("Hugging Face : jeton enregistré", "Hugging Face: token saved") : fr("Hugging Face : sans jeton", "Hugging Face: no token")}
+        description={pc.huggingface.jeton ? fr("Les modèles protégés dont vous avez accepté la licence ont un cadenas ouvert.", "Gated models whose licence you accepted show an open padlock.") : fr("Les modèles protégés gardent un cadenas fermé. Le jeton se saisit plus bas.", "Gated models keep a closed padlock. Enter the token below.")}
+      />
     </Groupe>
   );
 }

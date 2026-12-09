@@ -1,7 +1,7 @@
 // Connexion d'un appareil : toutes les routes que le PC peut prendre pour le joindre (réseau local, à travers un
 // autre appareil, iroh, accueil du PC), leur état mesuré, et le choix : automatique, la plus rapide, la plus sûre,
 // ou une route précise. Le serveur (routes.py) bascule tout seul selon ce choix.
-import { Cable, Globe, Network, RefreshCw, Waypoints } from "lucide-react";
+import { Cable, Globe, Network, RefreshCw, Waypoints, Wifi } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, toast, useEtat, type Appareil } from "../api";
 import { Depliable, Groupe } from "./Fluent";
@@ -24,22 +24,51 @@ type EtatRoutes = {
 export function libelleRoute(r: Pick<Route, "type" | "hote" | "via">, nom: (id: string) => string) {
   switch (r.type) {
     case "direct": return fr(`Réseau local · ${r.hote}`, `Local network · ${r.hote}`);
-    case "via": return fr(`À travers ${nom(r.via ?? "")} · ${r.hote}`, `Through ${nom(r.via ?? "")} · ${r.hote}`);
-    case "pont": return fr("Internet · accueil du PC", "Internet · PC gateway");
-    case "tailscale": return `Tailscale · ${r.hote}`;
+    case "via": return fr(`Câble · à travers ${nom(r.via ?? "")}`, `Cable · through ${nom(r.via ?? "")}`);
+    case "pont": return fr("Internet · lien public (secours)", "Internet · public link (fallback)");
+    case "tailscale": return "Internet · Tailscale";
     default: return "Internet · iroh";
   }
 }
 
-// Tous les moyens de connexion, toujours affichés dans le même ordre, pour chaque appareil : ce qui manque est dit
-// (pas installé, pas configuré) au lieu d'être caché.
-const MOYENS: { type: Route["type"]; titre: () => string }[] = [
-  { type: "direct", titre: () => fr("Réseau local", "Local network") },
-  { type: "via", titre: () => fr("À travers un autre appareil", "Through another device") },
-  { type: "tailscale", titre: () => "Tailscale" },
-  { type: "iroh", titre: () => "iroh" },
-  { type: "pont", titre: () => fr("Accueil du PC (adresse publique)", "PC gateway (public address)") },
+// Trois façons de joindre un appareil, toujours dans le même ordre. Ce qui manque est dit en une ligne, sauf le lien
+// public (secours de l'appairage) : s'il n'existe pas pour cet appareil, il n'y a rien à dire.
+type Famille = { id: string; titre: () => string; aide: () => string; types: Route["type"][]; icone: typeof Wifi };
+const FAMILLES: Famille[] = [
+  { id: "local", types: ["direct"], icone: Wifi, titre: () => fr("Réseau local", "Local network"),
+    aide: () => fr("Wi-Fi ou Ethernet : le PC et l'appareil sont sur le même réseau.", "Wi-Fi or Ethernet: the PC and the device are on the same network.") },
+  { id: "cable", types: ["via"], icone: Cable, titre: () => fr("Câble, à travers un appareil", "Cable, through a device"),
+    aide: () => fr("L'appareil est branché à un autre déjà joint, qui le relaie. Aucune adresse à gérer.", "The device is plugged into another one that is already reached, which relays it. No address to manage.") },
+  { id: "internet", types: ["iroh", "tailscale", "pont"], icone: Globe, titre: () => "Internet",
+    aide: () => fr("Fonctionne depuis n'importe quel réseau, sans ouvrir de port.", "Works from any network, without opening a port.") },
 ];
+
+type Ligne = { route: Route; adresses: string[] };
+
+// Lignes affichées pour un type de route. « À travers un appareil » : une seule ligne par appareil relais, quel que soit
+// le nombre d'adresses qu'il voit (on garde la meilleure). Réseau local : les adresses qui ne répondent pas sont
+// gardées derrière la meilleure, jamais montrées comme des lignes rouges en double.
+function lignesDe(type: Route["type"], routes: Route[]): Ligne[] {
+  const du = routes.filter((r) => r.type === type);
+  if (type !== "via" && type !== "direct") return du.map((route) => ({ route, adresses: [] }));
+  const groupes = new Map<string, Route[]>();
+  for (const r of du) {
+    const cle = type === "via" ? r.via ?? "" : "tout";
+    groupes.set(cle, [...(groupes.get(cle) ?? []), r]);
+  }
+  const rang = (r: Route) => (r.active ? 0 : r.mesure?.ok ? 1 : !r.mesure ? 2 : 3);
+  const sortie: Ligne[] = [];
+  for (const [, rs] of groupes) {
+    const tries = [...rs].sort((x, y) => rang(x) - rang(y) || (x.mesure?.latence_ms ?? 1e9) - (y.mesure?.latence_ms ?? 1e9));
+    if (type === "via") {
+      sortie.push({ route: tries[0], adresses: rs.map((r) => r.hote ?? "").filter(Boolean) });
+    } else {
+      const vivantes = tries.filter((r) => rang(r) < 3);
+      for (const r of vivantes.length ? vivantes : tries.slice(0, 1)) sortie.push({ route: r, adresses: [] });
+    }
+  }
+  return sortie;
+}
 
 const MENU_INSTALLATION = "curl -fsSL https://github.com/yassine674/edgeslab/releases/latest/download/install.sh -o install.sh && bash install.sh";
 
@@ -54,7 +83,7 @@ function manque(type: Route["type"], ts: EtatRoutes["tailscale"]): [string, stri
         ? [fr("Pas connecté", "Not signed in"), fr("Installé, mais l'appareil n'est dans aucun compte Tailscale.", "Installed, but the device is in no Tailscale account.")]
         : [fr("Pas installé", "Not installed"), fr("Option du script d'installation (menu « Tailscale »), à lancer sur l'appareil.", "Option of the install script (\"Tailscale\" menu), run on the device.")];
     case "iroh": return [fr("Pas installé", "Not installed"), fr("L'agent de l'appareil n'a pas annoncé de tunnel iroh.", "The device agent announced no iroh tunnel.")];
-    default: return [fr("Non configuré", "Not set up"), fr("Sert seulement aux appareils ajoutés par le lien d'installation public. Rien à faire.", "Only for devices added with the public install link. Nothing to do.")];
+    default: return ["", ""];
   }
 }
 
@@ -126,20 +155,20 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
             </button>
           </div>
           <div className="rt-liste" role="radiogroup" aria-label={fr("Routes vers l'appareil", "Routes to the device")}>
-            {MOYENS.map((g) => {
-              const lignes = e.routes.filter((r) => r.type === g.type);
-              const ts = g.type === "tailscale" ? e.tailscale : null;
-              const absent = lignes.length ? null : manque(g.type, e.tailscale);
+            {FAMILLES.map((f) => {
+              const ts = f.types.includes("tailscale") ? e.tailscale : null;
+              const presentes = f.types.flatMap((type) => lignesDe(type, e.routes));
+              const absents = f.types.filter((type) => type !== "pont" && !e.routes.some((r) => r.type === type));
               return (
-                <div key={g.type} className="rt-groupe">
+                <div key={f.id} className="rt-groupe">
                   <div className="rt-grp">
-                    <span>{g.titre()}</span>
+                    <span className="rt-grp-titre"><f.icone size={14} strokeWidth={1.8} />{f.titre()}</span>
                     {ts?.installe && (
                       <span className="rt-ts">
                         <span className="petit tres-faible">
                           {ts.actif
-                            ? ts.voulu ? fr("Allumé, reste allumé", "On, stays on") : fr("Allumé pour la liaison en cours", "On for the current link")
-                            : fr("Éteint, ne prend pas de mémoire", "Off, uses no memory")}
+                            ? ts.voulu ? fr("Tailscale allumé, reste allumé", "Tailscale on, stays on") : fr("Tailscale allumé pour la liaison en cours", "Tailscale on for the current link")
+                            : fr("Tailscale éteint, ne prend pas de mémoire", "Tailscale off, uses no memory")}
                         </span>
                         <button className="btn petit" disabled={occupe !== null} onClick={() => agir("ts", "tailscale", { actif: !ts.actif })}>
                           {occupe === "ts" ? <RefreshCw size={13} className="tourne" /> : null}
@@ -148,29 +177,14 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
                       </span>
                     )}
                   </div>
-                  {absent && (
-                    <div className="rt-ligne absent">
-                      <span />
-                      <span className="rt-icone"><Icone type={g.type} /></span>
-                      <span className="rt-texte rt-large">
-                        <span className="gras">{absent[0]}</span>
-                        <span className="petit tres-faible">{absent[1]}</span>
-                      </span>
-                      <span className="rt-tag">
-                        {g.type === "tailscale" && e.tailscale && !e.tailscale.installe && (
-                          <button className="rt-lien" onClick={() => navigator.clipboard.writeText(MENU_INSTALLATION).then(() => toast(fr("Commande copiée : collez-la sur l'appareil", "Command copied: paste it on the device")))}>
-                            {fr("Copier la commande", "Copy command")}
-                          </button>
-                        )}
-                      </span>
-                    </div>
-                  )}
-                  {lignes.map((r) => {
+                  <p className="rt-aide petit tres-faible">{f.aide()}</p>
+                  {presentes.map((l) => {
+                    const r = l.route;
                     const m = r.mesure;
                     const etat = !m ? "inconnue" : m.ok ? "ok" : "panne";
                     const meilleure = !r.active && etat === "ok" && e.routes[0]?.id === r.id;
                     return (
-                      <div key={r.id} className={`rt-ligne ${etat}${r.active ? " on" : ""}`}>
+                      <div key={r.id} className={`rt-ligne ${etat}${r.active ? " on" : ""}`} title={l.adresses.length > 1 ? l.adresses.join(", ") : undefined}>
                         <button
                           role="radio"
                           aria-checked={r.active}
@@ -213,12 +227,34 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
                       </div>
                     );
                   })}
+                  {absents.map((type) => {
+                    const [titre, texte] = manque(type, e.tailscale);
+                    return (
+                      <div key={type} className="rt-ligne absent">
+                        <span />
+                        <span className="rt-icone"><Icone type={type} /></span>
+                        <span className="rt-texte rt-large">
+                          <span className="gras">{type === "tailscale" ? "Tailscale" : type === "iroh" ? "iroh" : f.titre()} · {titre}</span>
+                          <span className="petit tres-faible">{texte}</span>
+                        </span>
+                        <span className="rt-tag">
+                          {type === "tailscale" && e.tailscale && !e.tailscale.installe && (
+                            <button className="rt-lien" onClick={() => navigator.clipboard.writeText(MENU_INSTALLATION).then(() => toast(fr("Commande copiée : collez-la sur l'appareil", "Command copied: paste it on the device")))}>
+                              {fr("Copier la commande", "Copy command")}
+                            </button>
+                          )}
+                        </span>
+                      </div>
+                    );
+                  })}
                 </div>
               );
             })}
           </div>
           <dl className="rt-details">
-            <div><dt>{fr("Adresse", "Address")}</dt><dd className="mono">{a.connexion?.hote}:{a.connexion?.port ?? 22}</dd></div>
+            <div><dt>{fr("Adresse", "Address")}</dt><dd className="mono">{!active ? `${a.connexion?.hote ?? "–"}:${a.connexion?.port ?? 22}`
+              : active.type === "via" ? fr(`à travers ${nom(active.via ?? "")}`, `through ${nom(active.via ?? "")}`)
+              : active.type === "direct" || active.type === "tailscale" ? `${active.hote}:${a.connexion?.port ?? 22}` : fr("tunnel, sans adresse", "tunnel, no address")}</dd></div>
             <div><dt>{fr("Utilisateur", "User")}</dt><dd className="mono">{a.connexion?.utilisateur ?? "–"}</dd></div>
             <div><dt>{fr("Empreinte SSH", "SSH fingerprint")}</dt><dd className="mono">{a.connexion?.empreinte ?? "–"}</dd></div>
           </dl>

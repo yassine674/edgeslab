@@ -1,4 +1,4 @@
-import { ChevronRight, Download, ExternalLink, Heart, Search } from "lucide-react";
+import { ChevronRight, Download, ExternalLink } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -7,30 +7,12 @@ import { Barre, MarqueAppareil, Squelette, Verdict } from "../components/commun"
 import { BarreMemoire } from "../components/graphiques";
 import { AssistantCatalogue, type SortieAssistant } from "../components/AssistantCatalogue";
 import { langueActuelle, raison, t, useLangue } from "../i18n";
+import { LogoModele } from "../components/LogoModele";
 import { Choisir } from "./Choisir";
+import { Explorer } from "./Explorer";
 import { Executer } from "./Executer";
 import { MesModeles } from "./MesModeles";
-import { compact, depuis, entier, lien, naviguer, nombre, octets, parametres, useRoute } from "../outils";
-
-const CATS = [
-  { cle: "", nom: "Tous" },
-  { cle: "texte", nom: "Texte" },
-  { cle: "image", nom: "Image" },
-  { cle: "embeddings", nom: "Embeddings" },
-];
-
-// monogramme du modèle (famille : Qwen, Gemma, Llama...), couleur stable par famille
-function LogoModele({ nom, grand = false }: { nom: string; grand?: boolean }) {
-  const famille = (nom.match(/[A-Za-z]+/)?.[0] ?? nom).toLowerCase();
-  let h = 0;
-  for (const c of famille) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  const lettres = famille.slice(0, 2);
-  return (
-    <span className={`logo-modele${grand ? " grand" : ""}`} style={{ ["--teinte" as any]: `var(--nav-${(h % 6) + 1})` }} aria-hidden="true">
-      {lettres.charAt(0).toUpperCase() + lettres.charAt(1)}
-    </span>
-  );
-}
+import { compact, entier, lien, nombre, octets, parametres, useRoute } from "../outils";
 
 function nomCategorie(c: string | null | undefined) {
   return c === "image" ? t("Image") : c === "embeddings" ? t("Embeddings") : t("Texte");
@@ -58,7 +40,7 @@ export function Modeles() {
 
 const ONGLETS = [
   { cle: "", nom: "Mes modèles" },
-  { cle: "catalogue", nom: "Catalogue" },
+  { cle: "catalogue", nom: "Explorer" },
   { cle: "choisir", nom: "Choisir pour moi" },
 ];
 
@@ -119,170 +101,21 @@ function ResultatGuide({ guide }: { guide: SortieAssistant }) {
 
 function Catalogue() {
   useLangue();
-  const { params } = useRoute();
-  const cat = params.get("categorie") ?? "";
-  const [q, setQ] = useState(params.get("q") ?? "");
-  const [tri, setTri] = useState("downloads");
-  const [selection, setSelection] = useState<any[] | null>(null);
-  const [compat, setCompat] = useState<Record<string, Record<string, any>>>({});
-  const [resultats, setResultats] = useState<any[] | null>(null);
-  const [erreur, setErreur] = useState<string | null>(null);
-  const appareils = useEtat((e) => e.appareils);
-  const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
   // fenêtre guidée : une fois par session à l'ouverture, ou à la demande
   const [assistant, setAssistant] = useState(() => sessionStorage.getItem("catalogue-guide") !== "vu");
   const [guide, setGuide] = useState<SortieAssistant | null>(null);
   const fermerAssistant = () => (sessionStorage.setItem("catalogue-guide", "vu"), setAssistant(false));
-
-  useEffect(() => {
-    api<any[]>("/api/catalogue/selection").then(setSelection).catch(() => setSelection([]));
-  }, []);
-  const cleAppareils = approuves.map((a) => `${a.id}:${a.en_ligne}`).join(",");
-  useEffect(() => {
-    api("/api/catalogue/compatibilite").then(setCompat).catch(() => {});
-  }, [cleAppareils]);
-
-  useEffect(() => {
-    setErreur(null);
-    if (!q.trim() && !cat) {
-      setResultats(null);
-      return;
-    }
-    setResultats(null);
-    const minuterie = setTimeout(() => {
-      const u = new URLSearchParams({ q: q.trim(), tri });
-      if (cat) u.set("categorie", cat);
-      api<any[]>(`/api/catalogue/recherche?${u}`)
-        .then(setResultats)
-        .catch((e) => {
-          setErreur(e.message);
-          setResultats([]);
-        });
-    }, 280);
-    return () => clearTimeout(minuterie);
-  }, [q, cat, tri]);
-
-  const visibles = (selection ?? []).filter(
-    (s) => (!cat || s.categorie === cat) && (!q.trim() || `${s.nom} ${s.depot}`.toLowerCase().includes(q.trim().toLowerCase())),
-  );
-
-  const changerCat = (c: string) => {
-    const u = new URLSearchParams(params);
-    if (c) u.set("categorie", c);
-    else u.delete("categorie");
-    naviguer(`/modeles/catalogue${u.toString() ? `?${u}` : ""}`, true);
-  };
-
   return (
     <CadreModeles actif="catalogue">
-          {assistant && <AssistantCatalogue onFermer={fermerAssistant} onFini={(s) => (setGuide(s), fermerAssistant())} />}
+      {assistant && <AssistantCatalogue onFermer={fermerAssistant} onFini={(s) => (setGuide(s), fermerAssistant())} />}
+      <Explorer
+        entete={
           <p style={{ margin: "0 0 12px" }}>
             <button className="btn petit" onClick={() => setAssistant(true)}>{t("Guide du catalogue")}</button>
           </p>
-          <div className="grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) auto", ["--gap" as any]: "12px", alignItems: "center" }}>
-            <div className="recherche">
-              <Search size={16} />
-              <input className="champ" placeholder={t("Chercher un modèle sur Hugging Face")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("Chercher un modèle sur Hugging Face")} />
-            </div>
-            <div className="segmente" role="group" aria-label="catégorie">
-              {CATS.map((c) => (
-                <button key={c.cle} aria-pressed={cat === c.cle} onClick={() => changerCat(c.cle)}>
-                  {t(c.nom)}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {guide && <ResultatGuide guide={guide} />}
-
-          <div className="section">
-            <div className="section-tete">
-              <h2>{t("Recommandés pour les edges")}</h2>
-              <span className="aide">{t("Choisis pour bien tourner sur de petits appareils, tailles relevées sur Hugging Face.")}</span>
-            </div>
-            <div className="cartes-modeles">
-              {selection === null && [0, 1, 2, 3, 4, 5].map((i) => <Squelette key={i} h={150} />)}
-              {visibles.map((s) => {
-                const tailles = s.versions.map((v: any) => v.taille_octets);
-                const url = `/modeles/fiche?depot=${encodeURIComponent(s.depot)}`;
-                return (
-                  <a key={s.depot} className="carte-modele" href={url} onClick={(e) => lien(e, url)}>
-                    <LogoModele nom={s.nom} />
-                    <span className="carte-modele-texte">
-                      <span className="carte-modele-nom">{s.nom}</span>
-                      <span className="carte-modele-sous num">
-                        {nomCategorie(s.categorie)} · {parametres(s.nb_param)} · {Math.min(...tailles) === Math.max(...tailles) ? octets(tailles[0]) : `${octets(Math.min(...tailles))} – ${octets(Math.max(...tailles))}`}
-                      </span>
-                      <span className="carte-modele-desc">{s.description?.[langueActuelle()]}</span>
-                    </span>
-                    {approuves.length > 0 && (
-                      <span className="carte-modele-compat">
-                        {approuves.map((a) => {
-                          const c = compat[s.depot]?.[a.id];
-                          return (
-                            <span key={a.id} className="compat-puce" title={`${a.nom} : ${c?.format ?? "–"}${c?.total ? ` · ≈ ${octets(c.total)}` : ""}`}>
-                              <MarqueAppareil a={a} petite />
-                              <span className="compat-nom">{a.nom}</span>
-                              {c ? <Verdict v={c.verdict} /> : <span className="tres-faible">–</span>}
-                            </span>
-                          );
-                        })}
-                      </span>
-                    )}
-                  </a>
-                );
-              })}
-              {selection !== null && visibles.length === 0 && <p className="tres-faible">{t("Rien à afficher.")}</p>}
-            </div>
-          </div>
-
-          {(q.trim() || cat) && (
-            <div className="section">
-              <div className="section-tete">
-                <h2>{t("Résultats Hugging Face")}</h2>
-                <div className="segmente droite" role="group">
-                  {[
-                    ["downloads", "Populaires"],
-                    ["likes", "Les plus aimés"],
-                    ["lastModified", "Récents"],
-                  ].map(([c, n]) => (
-                    <button key={c} aria-pressed={tri === c} onClick={() => setTri(c)}>
-                      {t(n)}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              {erreur && <div className="erreur-bloc">{t("Recherche impossible : ")}{erreur}</div>}
-              <div className="cartes-modeles">
-                {resultats === null && [0, 1, 2].map((i) => <Squelette key={i} h={110} />)}
-                {resultats?.map((r) => {
-                  const url = `/modeles/fiche?depot=${encodeURIComponent(r.depot)}`;
-                  return (
-                    <a key={r.depot} className="carte-modele" href={url} onClick={(e) => lien(e, url)}>
-                      <LogoModele nom={r.depot.split("/")[1] ?? r.depot} />
-                      <span className="carte-modele-texte">
-                        <span className="carte-modele-nom">{r.depot.split("/")[1]}</span>
-                        <span className="carte-modele-sous">
-                          {r.auteur} · {nomCategorie(r.categorie)}
-                        </span>
-                        {r.base && <span className="carte-modele-desc">{t("Modèle de base")} : {r.base}</span>}
-                      </span>
-                      <span className="carte-modele-compat num tres-faible petit" style={{ gap: 14 }}>
-                        <span title={t("Téléchargements")}>
-                          <Download size={12} /> {compact(r.telechargements)}
-                        </span>
-                        <span>
-                          <Heart size={12} /> {compact(r.likes)}
-                        </span>
-                        <span>{r.modifie ? depuis(Date.parse(r.modifie) / 1000) : ""}</span>
-                      </span>
-                    </a>
-                  );
-                })}
-                {resultats?.length === 0 && !erreur && <p className="tres-faible">{t("Rien à afficher.")}</p>}
-              </div>
-            </div>
-          )}
+        }
+        guide={guide && <ResultatGuide guide={guide} />}
+      />
     </CadreModeles>
   );
 }

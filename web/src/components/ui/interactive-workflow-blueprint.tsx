@@ -8,7 +8,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 export type EtatNoeud = "fait" | "cours" | "attente";
-export type DonneesNoeud = { role: string; label: string; etat: EtatNoeud; choisi: boolean; detail?: string; puce?: string };
+export type DonneesNoeud = { role: string; label: string; etat: EtatNoeud; choisi: boolean; detail?: string; puce?: string; niveau?: "ok" | "attention" | "mal" };
 export type NoeudFlux = Node<DonneesNoeud, "blueprint">;
 
 const glyphes: Record<EtatNoeud, string> = {
@@ -18,10 +18,10 @@ const glyphes: Record<EtatNoeud, string> = {
 };
 
 function Noeud({ data }: NodeProps<NoeudFlux>) {
-  return <div className="wb-node" data-etat={data.etat} data-selected={data.choisi}>
+  return <div className="wb-node" data-etat={data.etat} data-niveau={data.etat === "fait" ? data.niveau : undefined} data-selected={data.choisi}>
     <Handle type="target" position={Position.Left} />
     <div className="wb-node-head">
-      <span className="wb-glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={glyphes[data.etat]} /></svg></span>
+      <span className="wb-glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={data.etat === "fait" && (data.niveau === "mal" || data.niveau === "attention") ? "M12 6.5v7 M12 17.5h.01" : glyphes[data.etat]} /></svg></span>
       <div><strong>{data.label}</strong><small>{data.role}</small></div>
     </div>
     <div className="wb-node-body"><p>{data.detail ?? "…"}</p>{data.puce && <span>{data.puce}</span>}</div>
@@ -132,6 +132,8 @@ const styles = String.raw`
 .wb-root .wb-node[data-etat=fait]{--wb-node-accent:var(--wb-secondary)}
 .wb-root .wb-node[data-etat=cours]{--wb-node-accent:var(--wb-cours);animation:wb-souffle 1.6s ease-in-out infinite}
 .wb-root .wb-node[data-etat=attente]{opacity:.6}
+.wb-root .wb-node[data-niveau=attention]{--wb-node-accent:var(--wb-cours)}
+.wb-root .wb-node[data-niveau=mal]{--wb-node-accent:#ef4444}
 .wb-root .wb-glyph{background:color-mix(in srgb,var(--wb-fg) 6%,var(--wb-card));color:var(--wb-node-accent)}
 .wb-root .wb-node-body p{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;min-height:3em;margin-bottom:6px}
 .wb-root .wb-node-body>span{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;vertical-align:top}

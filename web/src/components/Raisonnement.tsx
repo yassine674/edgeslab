@@ -5,7 +5,7 @@ import { type ReactNode, useState } from "react";
 import WorkflowBlueprint, { type EtatNoeud } from "./ui/interactive-workflow-blueprint";
 
 export type EtapeRz = { cle: string; titre: string; sous: string };
-export type LigneRz = { etape: string; niveau: "ok" | "mal" | "info"; texte: string; valeur?: string };
+export type LigneRz = { etape: string; niveau: "ok" | "mal" | "info" | "attention"; texte: string; valeur?: string };
 
 export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions }: {
   titre: string;
@@ -31,9 +31,10 @@ export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions
         onChoisir={(cle) => setSel(sel === cle ? null : cle)}
         nodes={etapes.map((e, i) => {
           const dernier = [...lignes].reverse().find((l) => l.etape === e.cle);
+          const pire = lignes.filter((l) => l.etape === e.cle).some((l) => l.niveau === "mal") ? "mal" : lignes.some((l) => l.etape === e.cle && l.niveau === "attention") ? "attention" : "ok";
           return {
             id: e.cle, type: "blueprint" as const, position: { x: i * 222, y: i % 2 ? 56 : 0 },
-            data: { role: e.titre, label: e.sous, etat: etatDe(i), choisi: sel === e.cle, detail: dernier?.texte, puce: dernier?.valeur },
+            data: { role: e.titre, label: e.sous, etat: etatDe(i), choisi: sel === e.cle, detail: dernier?.texte, puce: dernier?.valeur, niveau: pire as "ok" | "attention" | "mal" },
           };
         })}
         edges={etapes.slice(1).map((e, i) => ({ id: e.cle, source: etapes[i].cle, target: e.cle, type: "blueprint", data: { etat: etatDe(i + 1) } }))}
@@ -42,7 +43,7 @@ export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions
         <div className="rz-titre"><span>{sel ? etapes.find((e) => e.cle === sel)?.titre : "Réflexion"}</span><span className="mono">{visibles.length}</span></div>
         {visibles.map((l, i) => (
           <div key={i} className={`rz-ligne ${l.niveau}`}>
-            <span className="rz-i">{l.niveau === "mal" ? "!" : l.niveau === "info" ? "i" : "✓"}</span>
+            <span className="rz-i">{l.niveau === "mal" || l.niveau === "attention" ? "!" : l.niveau === "info" ? "i" : "✓"}</span>
             <span>{l.texte}</span>
             {l.valeur && <em>{l.valeur}</em>}
           </div>

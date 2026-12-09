@@ -266,4 +266,22 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [ ] Essai réel du groupe et vitesse mesurée
 - [x] Plan à noeuds (design reçu, couleurs de la démo officielle) à la place de l'ancienne animation ; page « Groupe » retirée
 - [x] « Choisir pour moi » détaillé : phrase libre, domaines, langue, famille, taille, licence, groupe ; bouton Discuter ; recherche d'environ 6 à 18 s
+- [x] Explorer (recherche complète de Hugging Face : filtres, tri, pages, logos, mixture of experts, phrase libre) avec « tient sur mes appareils » sur chaque carte
+- [x] Dépannage : « Pourquoi c'est lent ? » sous chaque réponse et « Dépanner » sur l'appareil ; vérifications en clair, cause principale, corrections en un clic
+- [x] Textes des plans à nœuds réécrits en phrases simples ; nœuds rouge / orange selon le résultat
+- [x] Comme Ollama : « Ce qui tourne maintenant » (arrêt en un clic) et API compatible OpenAI (/v1) sur les modèles chargés
+- [x] Charger un modèle à la demande depuis l'API /v1 et viser un groupe (essayé en réel sur la Nano ; découpage par l'API pas essayé)
+- [ ] Télécharger un modèle par son nom court (« llama3.2 ») : à discuter
 - [ ] Assistant vocal qui pilote l'application : à discuter (portée à valider avec le tuteur)
+
+## Revue 12 (2026-12-09)
+- [x] Pi « hors ligne » pour toujours : la reconnexion mourait sur une erreur du relais saturé ; corrigé + test de non-régression
+- [x] Radar d'ajout : une annonce mDNS mal formée ne le fait plus planter
+- [x] Fiche appareil : trois familles (réseau local, câble à travers un appareil, Internet), une ligne par relais, plus de « Non configuré », adresse réellement utilisée
+- [x] Explorer : capacités de chaque modèle (vision, outils, raisonnement, code, contexte...), filtre par capacités, phrase libre comprise
+- [ ] Valider tout sur les vrais appareils après `docker compose up -d` (Pi en ligne, groupe, découpage)
+- [ ] Câble direct PC - edge sans adresse (par l'interface réseau) : à concevoir
+- [x] « Ce PC » dans Comptes et clés : Tailscale, iroh, clé SSH, jeton Hugging Face détectés seuls
+- [x] Cadenas ouvert / fermé sur les modèles protégés de l'Explorer
+- [x] Bug corrigé : l'ancienne recherche (Choisir pour moi) plantait à cause d'une variable absente
+- [ ] Voir le cadenas ouvert avec un vrai jeton Hugging Face ; découpage d'un gros modèle Nano + Pi par l'API

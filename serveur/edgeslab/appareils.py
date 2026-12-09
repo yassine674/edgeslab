@@ -417,7 +417,10 @@ class Concentrateur:
         passerelle = self.liens.get(via)
         if not passerelle:
             raise S.ErreurSSH("l'appareil relais n'est pas connecté", "passerelle")
-        code, _, erreurs = await commande(passerelle.conn, f"autoriser-passage {hote} {int(port)}", delai=20)
+        try:
+            code, _, erreurs = await commande(passerelle.conn, f"autoriser-passage {hote} {int(port)}", delai=20)
+        except ErreurAppareil as e:
+            raise S.ErreurSSH(f"le relais ne répond pas : {e}", "passerelle") from e
         if code != 0:
             raise S.ErreurSSH(f"le relais refuse le passage : {erreurs.strip()[:200]}", "passerelle")
         conn, _ = await self.joindre(via, interdits=interdits)
@@ -543,6 +546,15 @@ class Concentrateur:
                         conn, choisie = await self.joindre(id_)
                 else:
                     conn, choisie = await self.joindre(id_)
+            except asyncio.CancelledError:
+                raise
+            except (ErreurAppareil, OSError, asyncio.TimeoutError, asyncssh.Error) as e:
+                # une panne inattendue ne doit jamais arrêter la reconnexion : sans cela l'appareil reste « hors ligne »
+                # jusqu'au redémarrage du serveur
+                self._probleme(id_, "coupure", str(e) or type(e).__name__)
+                await self._dormir(id_, attente)
+                attente = min(attente * 2, 30)
+                continue
             except S.ErreurSSH as e:
                 echecs += 1
                 # l'appareil a peut-être changé d'adresse : on le cherche par son nom (mDNS)

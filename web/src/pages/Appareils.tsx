@@ -325,7 +325,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
   const tailleModeles = modeles.reduce((s, x) => s + (x.taille || 0), 0);
   const liaison =
     a.liaison?.type === "passerelle" || a.liaison?.type === "via"
-      ? `${t("via")} ${appareils[a.liaison.via!]?.nom ?? a.liaison.via ?? a.liaison.adresse ?? ""}`
+      ? `${fr("câble, à travers", "cable, through")} ${appareils[a.liaison.via!]?.nom ?? a.liaison.via ?? ""}`
       : a.liaison?.type === "tailscale"
         ? "Tailscale"
         : a.liaison?.type === "pont" || a.liaison?.type === "iroh"
@@ -415,7 +415,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
           <div className="heros-etat">
             <span className={`point ${e}`} />
             {libelleEtat(e)} · {liaison}
-            {a.connexion?.hote ? ` (${a.connexion.hote})` : ""}
+            {a.liaison?.type === "direct" && a.liaison.adresse ? ` (${a.liaison.adresse})` : ""}
           </div>
         </div>
         <div className="heros-chiffres">
