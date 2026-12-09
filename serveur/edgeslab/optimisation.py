@@ -24,9 +24,14 @@ def versions_possibles(arch, versions):
     source = next((v for v in liste if v["format"] in ("BF16", "F16", "F32")), None)
     nb = arch.get("nb_param") or (source and source["taille_octets"] * 8 / E.BITS_PAR_POIDS[source["format"]])
     if source and nb:
+        # llama.cpp garde certains tenseurs (embeddings, sortie) en plus haute précision : sur un petit modèle les vrais
+        # fichiers dépassent la formule de 20 à 30 %. On recale sur ce que le dépôt montre déjà, jamais à la baisse.
+        rapports = sorted(v["taille_octets"] / E.taille_estimee(nb, v["format"]) for v in liste
+                          if v["format"] in E.BITS_PAR_POIDS and v["format"] not in ("F32", "F16", "BF16") and v.get("exacte", True))
+        k = min(1.6, max(1.0, rapports[len(rapports) // 2])) if rapports else 1.0
         for f in E.FORMATS_FABRICABLES:
             if f not in presents:
-                liste.append({"format": f, "taille_octets": E.taille_estimee(nb, f), "exacte": False,
+                liste.append({"format": f, "taille_octets": int(E.taille_estimee(nb, f) * k), "exacte": False,
                               "source": "fabriquer", "depuis": source["format"]})
     return liste
 

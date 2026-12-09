@@ -104,3 +104,19 @@ def test_jetson_nano_sans_flash_et_micro_lot_128():
     assert p["flash"] is False and p["type_k"] == "f16" and p["type_v"] == "f16" and p["micro_lot"] == 128
     autre = proposer(arch, versions, {**appareil, "compat": None}, "equilibre")["proposition"]
     assert autre["flash"] is True and autre["micro_lot"] == 512
+
+
+def test_les_formats_a_fabriquer_sont_recales_sur_les_vrais_fichiers_du_depot():
+    """Régression : Qwen2.5-0.5B, Q4_K_S estimé 360 Mo pour un vrai fichier de 479 Mo (embeddings en haute précision) :
+    l'Explorer disait « ça tient » sur une Raspberry Pi qui ne le portait pas."""
+    from edgeslab import estimation as E
+    from edgeslab import optimisation as O
+    nb = 633e6
+    reel = lambda f, k: {"format": f, "taille_octets": int(E.taille_estimee(nb, f) * k), "exacte": True}  # noqa: E731
+    versions = [reel("F16", 1.0), reel("Q4_K_M", 1.27), reel("Q6_K", 1.2), reel("Q2_K", 1.3)]
+    fab = {v["format"]: v for v in O.versions_possibles({"nb_param": nb}, versions) if not v.get("exacte", True)}
+    assert 1.15 < fab["Q4_K_S"]["taille_octets"] / E.taille_estimee(nb, "Q4_K_S") < 1.35
+    # un dépôt dont les fichiers suivent la formule n'est pas gonflé
+    sain = [reel("F16", 1.0), reel("Q4_K_M", 1.0), reel("Q6_K", 1.0)]
+    fab = {v["format"]: v for v in O.versions_possibles({"nb_param": nb}, sain) if not v.get("exacte", True)}
+    assert fab["Q4_K_S"]["taille_octets"] == E.taille_estimee(nb, "Q4_K_S")

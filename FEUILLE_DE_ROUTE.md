@@ -285,3 +285,5 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [x] Cadenas ouvert / fermé sur les modèles protégés de l'Explorer
 - [x] Bug corrigé : l'ancienne recherche (Choisir pour moi) plantait à cause d'une variable absente
 - [ ] Voir le cadenas ouvert avec un vrai jeton Hugging Face ; découpage d'un gros modèle Nano + Pi par l'API
+- [x] Estimation : les formats « à fabriquer » sont recalés sur les vrais fichiers du dépôt (Qwen2.5-0.5B Q4_K_S : 360 Mo estimés pour 479 Mo réels, d'où un « tient » à tort sur la Pi ; maintenant 454 Mo)
+

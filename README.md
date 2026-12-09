@@ -313,6 +313,10 @@ PC (EdgesLab)  ──SSH, port 22──▶  appareil : sshd ──▶ agent ─�
 - **Mise à jour** : si l'agent d'un appareil est plus ancien que celui du PC, le PC envoie le
   nouveau à la connexion ; il est essayé avant de remplacer l'ancien.
 
+Taille des formats à fabriquer : pour un format absent du dépôt, la formule (bits par poids) est multipliée par le rapport
+médian vrai fichier / formule des formats déjà présents (entre 1 et 1,6), car llama.cpp garde les embeddings en plus haute
+précision et un petit modèle dépasse la formule de 20 à 30 %.
+
 ## Ce que le PC a déjà de configuré
 
 Paramètres > Comptes et clés commence par « Ce PC », détecté seul : Tailscale (l'interface `tailscale0` du PC porte une adresse
