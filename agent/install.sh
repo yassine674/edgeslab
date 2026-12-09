@@ -19,7 +19,7 @@
 # entier avant d'exécuter la moindre commande.
 set -euo pipefail
 
-VERSION_SCRIPT="1.6.0"
+VERSION_SCRIPT="1.7.0"
 DEPOT="${EDGESLAB_DEPOT:-yassine674/edgeslab}"
 BIN_DIR="$HOME/.local/bin"
 AGENT="$BIN_DIR/edgeslab-agent"
