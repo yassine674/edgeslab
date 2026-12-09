@@ -280,7 +280,7 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [x] Fiche appareil : trois familles (réseau local, câble à travers un appareil, Internet), une ligne par relais, plus de « Non configuré », adresse réellement utilisée
 - [x] Explorer : capacités de chaque modèle (vision, outils, raisonnement, code, contexte...), filtre par capacités, phrase libre comprise
 - [ ] Valider tout sur les vrais appareils après `docker compose up -d` (Pi en ligne, groupe, découpage)
-- [ ] Câble direct PC - edge sans adresse (par l'interface réseau) : à concevoir
+- [x] Câble direct PC - edge sans adresse (par l'interface réseau) : écrit et testé avec de fausses interfaces ; à essayer avec un vrai câble
 - [x] « Ce PC » dans Comptes et clés : Tailscale, iroh, clé SSH, jeton Hugging Face détectés seuls
 - [x] Cadenas ouvert / fermé sur les modèles protégés de l'Explorer
 - [x] Bug corrigé : l'ancienne recherche (Choisir pour moi) plantait à cause d'une variable absente

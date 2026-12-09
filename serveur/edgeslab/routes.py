@@ -12,6 +12,8 @@
 # l'application sait, et choisit selon la politique. Les mesures (latence, débit) viennent de appareils.py.
 import ipaddress
 
+from . import pc as PC
+
 # plus c'est petit, moins la route expose l'appareil et le PC (le pont passe par une adresse publique)
 EXPOSITION = {"direct": 0, "iroh": 1, "tailscale": 1, "via": 2, "pont": 3}
 POLITIQUES = ("auto", "rapide", "sur")
@@ -50,7 +52,7 @@ def est_tailscale(ip):
         return False
 
 
-def possibles(a, appareils, voisins):
+def possibles(a, appareils, voisins, interfaces_pc=()):
     """Routes possibles pour l'appareil `a`.
 
     appareils : toutes les lignes d'appareils ; voisins : {id d'un appareil joint -> adresses qu'il voit sur ses réseaux}.
@@ -60,6 +62,8 @@ def possibles(a, appareils, voisins):
     routes, vus = [], set()
 
     def ajouter(r):
+        if r["type"] == "direct" and (nom := PC.cable_vers(r["hote"], interfaces_pc)):
+            r = {**r, "cable": nom}                 # branché directement au PC : c'est un câble, pas un réseau local
         if r["type"] == "direct" and est_tailscale(r["hote"]):
             r = {"id": "tailscale", "type": "tailscale", "hote": r["hote"], "port": r["port"]}
         if r["type"] == "tailscale" and any(x["type"] == "tailscale" for x in routes):

@@ -13,6 +13,7 @@ export type Route = {
   type: "direct" | "via" | "pont" | "iroh" | "tailscale";
   hote?: string;
   via?: string;
+  cable?: string | null;      // interface du PC où l'appareil est branché en direct (câble sans routeur)
   exposition: number;
   mesure: { ok: boolean; latence_ms?: number; debit_mbps?: number; erreur?: string | null } | null;
   active: boolean;
@@ -21,9 +22,11 @@ type EtatRoutes = {
   politique: string; active: string | null; routes: Route[];
   tailscale?: { installe: boolean; actif: boolean; ip: string | null; voulu: boolean } | null; journal: { t: number; de: string | null; vers: string; raison: string }[] };
 
-export function libelleRoute(r: Pick<Route, "type" | "hote" | "via">, nom: (id: string) => string) {
+export function libelleRoute(r: Pick<Route, "type" | "hote" | "via" | "cable">, nom: (id: string) => string) {
   switch (r.type) {
-    case "direct": return fr(`Réseau local · ${r.hote}`, `Local network · ${r.hote}`);
+    case "direct":
+      if (r.cable) return fr(`Câble · branché directement au PC (${r.cable})`, `Cable · plugged straight into the PC (${r.cable})`);
+      return fr(`Réseau local · ${r.hote}`, `Local network · ${r.hote}`);
     case "via": return fr(`Câble · à travers ${nom(r.via ?? "")}`, `Cable · through ${nom(r.via ?? "")}`);
     case "pont": return fr("Internet · lien public (secours)", "Internet · public link (fallback)");
     case "tailscale": return "Internet · Tailscale";
@@ -34,11 +37,12 @@ export function libelleRoute(r: Pick<Route, "type" | "hote" | "via">, nom: (id: 
 // Trois façons de joindre un appareil, toujours dans le même ordre. Ce qui manque est dit en une ligne, sauf le lien
 // public (secours de l'appairage) : s'il n'existe pas pour cet appareil, il n'y a rien à dire.
 type Famille = { id: string; titre: () => string; aide: () => string; types: Route["type"][]; icone: typeof Wifi };
+const familleDe = (r: Route) => (r.type === "direct" ? (r.cable ? "cable" : "local") : r.type === "via" ? "cable" : "internet");
 const FAMILLES: Famille[] = [
   { id: "local", types: ["direct"], icone: Wifi, titre: () => fr("Réseau local", "Local network"),
     aide: () => fr("Wi-Fi ou Ethernet : le PC et l'appareil sont sur le même réseau.", "Wi-Fi or Ethernet: the PC and the device are on the same network.") },
-  { id: "cable", types: ["via"], icone: Cable, titre: () => fr("Câble, à travers un appareil", "Cable, through a device"),
-    aide: () => fr("L'appareil est branché à un autre déjà joint, qui le relaie. Aucune adresse à gérer.", "The device is plugged into another one that is already reached, which relays it. No address to manage.") },
+  { id: "cable", types: ["direct", "via"], icone: Cable, titre: () => fr("Câble, à travers un appareil", "Cable, through a device"),
+    aide: () => fr("Branché au PC par un câble, ou à un autre appareil déjà joint qui le relaie. Aucune adresse à gérer.", "Plugged into the PC by a cable, or into another device already reached, which relays it. No address to manage.") },
   { id: "internet", types: ["iroh", "tailscale", "pont"], icone: Globe, titre: () => "Internet",
     aide: () => fr("Fonctionne depuis n'importe quel réseau, sans ouvrir de port.", "Works from any network, without opening a port.") },
 ];
@@ -157,8 +161,11 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
           <div className="rt-liste" role="radiogroup" aria-label={fr("Routes vers l'appareil", "Routes to the device")}>
             {FAMILLES.map((f) => {
               const ts = f.types.includes("tailscale") ? e.tailscale : null;
-              const presentes = f.types.flatMap((type) => lignesDe(type, e.routes));
-              const absents = f.types.filter((type) => type !== "pont" && !e.routes.some((r) => r.type === type));
+              const deLaFamille = e.routes.filter((r) => familleDe(r) === f.id);
+              const presentes = f.types.flatMap((type) => lignesDe(type, deLaFamille));
+              // « Réseau local » et « Câble » n'ont qu'une ligne d'absence : celle de leur type principal
+              const absents = f.types.filter((type) => type !== "pont" && !deLaFamille.some((r) => r.type === type)
+                && !(f.id === "cable" && type === "direct") && !(f.id === "local" && e.routes.some((r) => r.cable)) && !(f.id === "cable" && type === "via" && deLaFamille.length > 0));
               return (
                 <div key={f.id} className="rt-groupe">
                   <div className="rt-grp">

@@ -25,6 +25,7 @@ import asyncssh
 from . import diagnostic as D
 from . import iroh as I
 from . import materiel as M
+from . import pc as PCM
 from . import routes as R
 from . import ssh as S
 
@@ -267,7 +268,7 @@ class Concentrateur:
         a = self.stockage.appareil(id_)
         if not a:
             return []
-        return R.possibles(a, self.stockage.appareils(), {i: v for i, v in self.voisins.items()})
+        return R.possibles(a, self.stockage.appareils(), {i: v for i, v in self.voisins.items()}, PCM.interfaces_pc())
 
     def _noter_route(self, id_, route_id, **mesure):
         m = self.mesures_routes.setdefault(id_, {})
@@ -327,7 +328,7 @@ class Concentrateur:
         return {"politique": pol, "active": active, "journal": self.journal_routes.get(id_, [])[-8:],
                 "tailscale": {**self.ts_info[id_], "voulu": bool((a.get("connexion") or {}).get("tailscale_voulu"))} if id_ in self.ts_info else None,
                 "routes": [{**{k: v for k, v in r.items() if k != "ticket"}, "exposition": R.EXPOSITION.get(r["type"], 9), "mesure": m.get(r["id"]),
-                            "active": r["id"] == active, "rang": i} for i, r in enumerate(routes)]}
+                            "active": r["id"] == active, "rang": i, "cable": r.get("cable")} for i, r in enumerate(routes)]}
 
     async def _banniere(self, ouvrir, delai=4):
         """Latence d'un chemin : temps pour que le serveur SSH au bout envoie sa bannière (sans s'authentifier)."""

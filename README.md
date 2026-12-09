@@ -331,6 +331,11 @@ faute de jeton).
 La fiche d'un appareil range les chemins en trois familles : **Réseau local** (Wi-Fi ou Ethernet, par adresse), **Câble, à
 travers un appareil** (l'appareil est branché à un autre déjà joint : une seule ligne par appareil relais, jamais une adresse
 par ligne) et **Internet** (iroh, Tailscale ; le lien public de l'installation ne s'affiche que s'il existe pour l'appareil).
+Câble direct entre le PC et un edge : l'agent remonte le type de chaque interface (Ethernet, Wi-Fi, USB, tunnel, lu dans
+`/sys/class/net`) et le PC fait de même (`serveur/edgeslab/pc.py`). Une adresse d'edge qui est dans le sous-réseau d'une
+interface filaire du PC **sans passerelle par défaut** (donc sans routeur au milieu) est un câble direct : la route s'affiche
+« Câble · branché directement au PC (enx...) », sans adresse. C'est une déduction ; non essayée avec un vrai câble (testée
+avec de fausses interfaces et un faux câble dans l'interface).
 Une reconnexion ne peut plus mourir en silence : une erreur du relais (par exemple une Nano saturée) est notée comme panne et
 l'essai recommence (cause d'un Pi resté « hors ligne » jusqu'au redémarrage du serveur).
 

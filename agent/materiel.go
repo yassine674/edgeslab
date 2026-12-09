@@ -74,8 +74,18 @@ type Disque struct {
 }
 
 type Reseau struct {
-	Adresses   []string `json:"adresses"`
-	Passerelle string   `json:"passerelle,omitempty"`
+	Adresses   []string    `json:"adresses"`
+	Passerelle string      `json:"passerelle,omitempty"`
+	Interfaces []InterfaceReseau `json:"interfaces,omitempty"`
+}
+
+// InterfaceReseau : une interface réseau physique de l'appareil. Type : ethernet, wifi, usb (carte réseau ou gadget USB) ou
+// tunnel (Tailscale, WireGuard). Le PC s'en sert pour reconnaître un câble branché directement, sans adresse à saisir.
+type InterfaceReseau struct {
+	Nom     string `json:"nom"`
+	Type    string `json:"type"`
+	Adresse string `json:"adresse,omitempty"`
+	Vitesse int    `json:"vitesse_mbps,omitempty"`
 }
 
 func lireFichier(p string) string {
@@ -361,10 +371,18 @@ func reseau() Reseau {
 			continue
 		}
 		adresses, _ := i.Addrs()
+		premiere := ""
 		for _, a := range adresses {
 			if ip, _, err := net.ParseCIDR(a.String()); err == nil && ip.To4() != nil {
 				r.Adresses = append(r.Adresses, ip.String())
+				if premiere == "" {
+					premiere = ip.String()
+				}
 			}
+		}
+		if t := typeInterface("/sys/class/net", i.Name); t != "" {
+			r.Interfaces = append(r.Interfaces, InterfaceReseau{Nom: i.Name, Type: t, Adresse: premiere,
+				Vitesse: vitesseInterface("/sys/class/net", i.Name)})
 		}
 	}
 	// passerelle par défaut : /proc/net/route, destination 00000000
@@ -444,4 +462,45 @@ func dossierExistant(p string) string {
 		}
 	}
 	return "/"
+}
+
+// typeInterface dit de quel genre est une interface d'après /sys/class/net (racine passée en paramètre pour les tests) :
+// "wifi", "ethernet", "usb", "tunnel", ou "" pour une interface virtuelle (Docker, pont, veth) qui n'est pas un câble.
+func typeInterface(racine, nom string) string {
+	base := filepath.Join(racine, nom)
+	for _, p := range []string{"docker", "veth", "br-", "virbr", "lxc", "cni", "flannel", "vmnet", "lo"} {
+		if strings.HasPrefix(nom, p) {
+			return ""
+		}
+	}
+	for _, p := range []string{"tailscale", "tun", "wg", "zt"} {
+		if strings.HasPrefix(nom, p) {
+			return "tunnel"
+		}
+	}
+	if _, err := os.Stat(filepath.Join(base, "wireless")); err == nil {
+		return "wifi"
+	}
+	if _, err := os.Stat(filepath.Join(base, "phy80211")); err == nil {
+		return "wifi"
+	}
+	if cible, err := os.Readlink(filepath.Join(base, "device")); err == nil {
+		if strings.Contains(cible, "usb") {
+			return "usb"
+		}
+		return "ethernet"
+	}
+	if _, err := os.Stat(filepath.Join(base, "device")); err == nil {
+		return "ethernet"
+	}
+	return ""
+}
+
+// vitesseInterface : débit négocié en Mbit/s (0 si le lien est coupé ou inconnu).
+func vitesseInterface(racine, nom string) int {
+	v, err := strconv.Atoi(strings.TrimSpace(lireFichier(filepath.Join(racine, nom, "speed"))))
+	if err != nil || v < 0 {
+		return 0
+	}
+	return v
 }
