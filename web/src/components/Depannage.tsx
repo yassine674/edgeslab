@@ -13,7 +13,7 @@ const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 type Correction = { code: string; titre: string; pourquoi: string; action: { type: "test" | "lien" | "commande" | "conseil"; url?: string; test?: string; modele?: string; commande?: string } };
 type Rep = {
   verdict: "ok" | "attention" | "probleme"; resume: string;
-  verifie: { titre: string; etat: "ok" | "attention" | "probleme"; detail: string }[];
+  verifie: { titre: string; etat: "ok" | "attention" | "probleme"; detail: string; lectures?: { nom: string; valeur: string }[] }[];
   corrections: Correction[];
 };
 export type EntreeDepannage = { appareil: string; nom: string; constats?: unknown[] | null; modele?: string | null; vitesse?: number | null; attendue?: number | null };
@@ -65,11 +65,14 @@ export function Depannage({ appareil, nom, constats, modele, vitesse, attendue, 
   const total = rep.verifie.length;
   const fini = vu > total;
   const etapes = [
-    ...rep.verifie.map((v, i) => ({ cle: String(i), titre: v.titre, sous: i < vu ? fr(...MOT[v.etat]) : fr("En attente", "Waiting") })),
-    { cle: "fin", titre: fr("Résultat", "Result"), sous: !fini ? fr("En attente", "Waiting") : rep.verdict === "ok" ? fr("Tout va bien", "All good") : fr("Voir ci-dessous", "See below") },
+    ...rep.verifie.map((v, i) => ({ cle: String(i), titre: v.titre, sous: i < vu ? fr(...MOT[v.etat]) : fr("Pas encore vérifié", "Not checked yet") })),
+    { cle: "fin", titre: fr("Conclusion", "Conclusion"), sous: !fini ? fr("Pas encore tirée", "Not drawn yet") : rep.verdict === "ok" ? fr("Tout va bien", "All good") : fr("Cause trouvée", "Cause found") },
   ];
   const lignes: LigneRz[] = [
-    ...rep.verifie.slice(0, vu).map((v, i) => ({ etape: String(i), niveau: v.etat === "ok" ? ("ok" as const) : v.etat === "attention" ? ("attention" as const) : ("mal" as const), texte: v.detail })),
+    ...rep.verifie.slice(0, vu).flatMap((v, i) => [
+      ...(v.lectures ?? []).map((l) => ({ etape: String(i), niveau: "lu" as const, texte: l.nom, valeur: l.valeur })),
+      { etape: String(i), niveau: v.etat === "ok" ? ("ok" as const) : v.etat === "attention" ? ("attention" as const) : ("mal" as const), texte: v.detail },
+    ]),
     ...(fini ? [{ etape: "fin", niveau: rep.verdict === "ok" ? ("ok" as const) : rep.verdict === "attention" ? ("attention" as const) : ("mal" as const),
                   texte: rep.verdict === "ok" ? fr("Aucune cause trouvée", "No cause found") : fr("Cause trouvée : voir ci-dessous", "Cause found: see below") }] : []),
   ];

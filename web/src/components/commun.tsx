@@ -67,8 +67,8 @@ export function Copier({ texte }: { texte: string }) {
 
 export function Verdict({ v }: { v: string | null | undefined }) {
   if (!v) return null;
-  const cls = v === "ok" ? "ok" : v === "juste" ? "juste" : "trop";
-  const txt = v === "ok" ? t("Tient") : v === "juste" ? t("Juste") : t("Trop gros");
+  const cls = v === "ok" ? "ok" : v === "juste" ? "juste" : v === "streaming" ? "stream" : "trop";
+  const txt = v === "ok" ? t("Tient") : v === "juste" ? t("Juste") : v === "streaming" ? t("Streaming") : t("Trop gros");
   return <span className={`etiquette ${cls}`}>{txt}</span>;
 }
 

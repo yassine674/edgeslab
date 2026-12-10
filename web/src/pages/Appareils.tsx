@@ -325,12 +325,14 @@ function FicheAppareil({ a }: { a: Appareil }) {
   const tailleModeles = modeles.reduce((s, x) => s + (x.taille || 0), 0);
   const liaison =
     a.liaison?.type === "passerelle" || a.liaison?.type === "via"
-      ? `${fr("câble, à travers", "cable, through")} ${appareils[a.liaison.via!]?.nom ?? a.liaison.via ?? ""}`
+      ? `${fr("câble", "cable")} · ${appareils[a.liaison.via!]?.nom ?? a.liaison.via ?? ""}`
       : a.liaison?.type === "tailscale"
         ? "Tailscale"
-        : a.liaison?.type === "pont" || a.liaison?.type === "iroh"
-        ? fr("Internet", "Internet")
-        : fr("réseau local", "local network");
+        : a.liaison?.type === "iroh"
+        ? "iroh"
+        : a.liaison?.type === "pont"
+        ? "Funnel"
+        : "SSH";
   const accel =
     a.acceleration === "cpu"
       ? fr("processeur seul", "CPU only")

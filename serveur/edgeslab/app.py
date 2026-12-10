@@ -427,7 +427,7 @@ async def api_depannage(id_: str, corps: dict):
     constats = corps.get("constats") if corps.get("constats") is not None else e.get("sante") or []
     modele = corps.get("modele") or moteur.get("modele")
     return D.depannage(bool(e.get("en_ligne")), constats, id_, modele, corps.get("vitesse"), corps.get("attendue"), moteur,
-                       accelere=e.get("acceleration") not in (None, "cpu"))
+                       accelere=e.get("acceleration") not in (None, "cpu"), mesure=e.get("mesure"))
 
 
 @app.post("/api/appareils/{id_}/expliquer")
@@ -944,9 +944,13 @@ async def api_explorer_compat(corps: dict):
         versions = [{**v, "exacte": True, "source": "huggingface"} for v in fiche["versions"]]
         par_appareil = {}
         for ap in appareils:
-            p = O.proposer(fiche["architecture"], versions, ap["profil"], "equilibre", 4096, _qualite(d))["proposition"]
-            par_appareil[ap["id"]] = {"verdict": p["verdict"] if p else "trop_gros", "format": p and p["format"],
-                                      "total": p and p["estimation"]["total"], "vitesse": p and p["vitesse_estimee"]}
+            o = O.proposer(fiche["architecture"], versions, ap["profil"], "equilibre", 4096, _qualite(d))
+            p, st = o["proposition"], o["streaming"]
+            par_appareil[ap["id"]] = {"verdict": p["verdict"] if p else ("streaming" if st else "trop_gros"),
+                                      "format": p["format"] if p else (st and st["format"]),
+                                      "total": p and p["estimation"]["total"], "vitesse": p and p["vitesse_estimee"],
+                                      "streaming": st and {"tokens_s": st["tokens_s"], "moe": st["moe"], "format": st["format"],
+                                                           "debit_disque_go_s": st["debit_disque_go_s"], "debit_mesure": st["debit_mesure"]}}
         resultat[d] = par_appareil
     return {"compat": resultat, "indisponibles": indisponibles, "a_lire": a_lire,
             "appareils": [{"id": a["id"], "nom": a["nom"]} for a in appareils]}
@@ -1058,7 +1062,9 @@ def _profil_appareil(e):
             "ram_disponible": E.ram_hors_moteur(e),
             "acceleration": e["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
             "bande_passante_go_s": e["fiche"].get("bande_passante_go_s"), "rendement": e.get("rendement"),
-            "surcout_moteur": e.get("surcout_moteur"), "compat": e.get("compat")}
+            "surcout_moteur": e.get("surcout_moteur"), "compat": e.get("compat"),
+            "debit_disque_go_s": (mat.get("disque") or {}).get("debit_lecture_go_s"),
+            "support_disque": (mat.get("disque") or {}).get("support")}
 
 
 def _qualite(depot):
@@ -1238,8 +1244,11 @@ async def api_compat_selection(objectif: str = "equilibre", contexte: int = 4096
         par_appareil = {}
         for e in appareils:
             o = O.proposer(s["architecture"], versions, _profil_appareil(e), objectif, contexte, _qualite(s["depot"]))
-            p = o["proposition"]
-            par_appareil[e["id"]] = {"verdict": p["verdict"] if p else "trop_gros", "format": p and p["format"],
+            p, st = o["proposition"], o["streaming"]
+            par_appareil[e["id"]] = {"verdict": p["verdict"] if p else ("streaming" if st else "trop_gros"),
+                                     "format": p["format"] if p else (st and st["format"]),
+                                     "streaming": st and {"tokens_s": st["tokens_s"], "moe": st["moe"], "format": st["format"],
+                                                          "debit_disque_go_s": st["debit_disque_go_s"], "debit_mesure": st["debit_mesure"]},
                                      "total": p and p["estimation"]["total"], "vitesse": p and p["vitesse_estimee"],
                                      "contexte": p and p["contexte"]}
         r[s["depot"]] = par_appareil

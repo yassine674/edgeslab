@@ -72,7 +72,6 @@ export function AssistantCatalogue({ onFermer, onFini }: { onFermer: () => void;
           </h2>
         </div>
         <div className="dialogue-corps">
-          <Raisonnement titre={fr("Raisonnement", "Reasoning")} etapes={etapes} lignes={lignes} actif={stade} />
           {stade === 0 && (
             <div>
               <p className="faible petit">{fr("Choisissez un appareil, ou plusieurs pour former un groupe.", "Pick one device, or several to form a group.")}</p>
@@ -100,6 +99,7 @@ export function AssistantCatalogue({ onFermer, onFini }: { onFermer: () => void;
           )}
           {stade === 3 && !erreur && <p className="faible petit">{fr("Recherche sur Hugging Face et calcul de ce qui tient…", "Searching Hugging Face and computing what fits…")}</p>}
           {erreur && <div className="erreur-bloc">{erreur}</div>}
+          <Raisonnement titre={fr("Raisonnement", "Reasoning")} etapes={etapes} lignes={lignes} actif={stade} />
         </div>
         <div className="dialogue-pied">
           <button className="btn fantome gauche" onClick={onFermer}>{fr("Passer", "Skip")}</button>

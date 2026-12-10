@@ -124,3 +124,36 @@ def test_entete_coupe_garde_la_taille_du_vocabulaire():
     meta, complet = gguf.lire_entete(octets)
     assert not complet
     assert meta["tokenizer.ggml.tokens"] == {"taille": 32000}
+
+
+def test_fichier_auxiliaire_n_est_pas_une_version():
+    # le brouillon « dflash » d'un modèle n'est pas lisible seul : il ne doit pas passer pour le modèle
+    assert quant_depuis_fichier("dflash-Qwen4-35B-A3B-Q4_K_M.gguf") is None
+    assert quant_depuis_fichier("Qwen4-35B-A3B-draft-Q8_0.gguf") is None
+    assert quant_depuis_fichier("Qwen4-35B-A3B-Q4_K_M.gguf") == ("Q4_K_M", None)
+
+
+def test_streaming_modele_trop_gros_pour_la_ram():
+    from edgeslab import estimation as E
+    arch = {"num_layers": 32, "num_kv_heads": 8, "head_dim": 128, "num_heads": 32, "embedding": 4096, "ffn": 14336, "vocab": 128000}
+    b = E.budget(4 * 1024**3, 3 * 1024**3)
+    poids = 18 * 10**9
+    s = E.streaming(arch, poids, 2048, b, 0.09)
+    assert s and s["tokens_s"] < 0.02 and not s["moe"]
+    # un mélange d'experts (8 actifs sur 128) relit bien moins par token, donc va plus vite
+    m = E.streaming(arch, poids, 2048, b, 0.09, experts=128, experts_actifs=8)
+    assert m["moe"] and m["tokens_s"] > 4 * s["tokens_s"]
+    # sans RAM pour le cache KV ni les tampons, pas de streaming possible
+    assert E.streaming(arch, poids, 2048, E.budget(4 * 1024**3, 100 * 1024**2), 0.09) is None
+
+
+def test_streaming_prend_le_debit_mesure_ou_celui_du_support():
+    from edgeslab import optimisation as O
+    arch = {"num_layers": 32, "num_kv_heads": 8, "head_dim": 128, "num_heads": 32, "embedding": 4096, "ffn": 14336, "vocab": 128000}
+    versions = [{"format": "Q4_K_M", "taille_octets": 18 * 10**9, "source": "huggingface"}]
+    base = {"ram_totale": 4 * 1024**3, "ram_disponible": 3 * 1024**3, "acceleration": "cpu", "coeurs": 4}
+    mesure = O.proposer(arch, versions, {**base, "debit_disque_go_s": 1.5}, "equilibre", 2048)["streaming"]
+    assert mesure["debit_mesure"] and mesure["debit_disque_go_s"] == 1.5
+    sd = O.proposer(arch, versions, {**base, "support_disque": "sd_emmc"}, "equilibre", 2048)["streaming"]
+    assert not sd["debit_mesure"] and sd["debit_disque_go_s"] == 0.09
+    assert mesure["tokens_s"] > 10 * sd["tokens_s"]

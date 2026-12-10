@@ -177,7 +177,26 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
                         "source_perte": meilleur["source_perte"]})
     options.sort(key=lambda o: o["taille_octets"])
     return {"objectif": objectif, "proposition": proposition, "raisons": raisons, "options": options, "budget": b,
-            "rendement": rendement, "contexte_souhaite": souhaite}
+            "rendement": rendement, "contexte_souhaite": souhaite,
+            "streaming": None if proposition else _streaming(arch, candidats_versions, appareil, b, souhaite, ancien_cuda)}
+
+
+def _streaming(arch, versions, appareil, b, souhaite, ancien_cuda):
+    """Rien ne tient en RAM : la plus grosse version qui tient en lisant ses poids depuis le disque (mmap),
+    avec la vitesse que le débit du disque permet. None si même le cache KV et les tampons ne tiennent pas."""
+    mesure = appareil.get("debit_disque_go_s")
+    disque = mesure or E.DEBIT_DISQUE_DEFAUT.get(appareil.get("support_disque"), E.DEBIT_DISQUE_DEFAUT["emmc"])
+    kv = "f16" if ancien_cuda else "q8_0"
+    ctx = min(souhaite, 4096)
+    for v in sorted(versions, key=lambda v: -v["taille_octets"]):
+        s = E.streaming(arch, v["taille_octets"], ctx, b, disque, arch.get("experts"), arch.get("experts_actifs"),
+                        type_k=kv, type_v=kv, micro_lot=128, flash=(kv != "f16"), acceleration=appareil.get("acceleration") or "cpu",
+                        projecteur_octets=v.get("projecteur_octets", 0), compat=appareil.get("compat"),
+                        surcout=appareil.get("surcout_moteur"))
+        if s:
+            return {**s, "format": v["format"], "contexte": ctx, "type_kv": kv, "taille_octets": v["taille_octets"],
+                    "debit_disque_go_s": disque, "debit_mesure": bool(mesure)}
+    return None
 
 
 def arguments_llama(p, chemin_modele, port=8080, compat=None, journal_detaille=True):

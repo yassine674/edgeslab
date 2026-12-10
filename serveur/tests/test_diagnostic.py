@@ -231,3 +231,16 @@ def test_depannage_commande_a_copier_et_conseil_physique():
 def test_depannage_hors_ligne():
     r = D.depannage(False, [], "a1")
     assert r["verdict"] == "probleme" and r["verifie"][0]["etat"] == "probleme" and "ne répond pas" in r["resume"]
+
+
+def test_depannage_dit_ce_qui_a_ete_lu():
+    mesure = {"ram_disponible": 1.2e9, "swap_utilise": 3e8, "pression_memoire": 12.0, "temp_c": 61.0, "alertes": [],
+              "coeurs_actifs": 4, "coeurs_total": 4, "gouverneur": "performance"}
+    r = D.depannage(True, [], "a1", mesure=mesure, vitesse=5.0, attendue=6.0)
+    par = {v["titre"]: v for v in r["verifie"]}
+    assert {"nom": "Mémoire vive libre", "valeur": "1,2 Go"} in par["Mémoire"]["lectures"]
+    assert {"nom": "Swap utilisé", "valeur": "0,3 Go"} in par["Mémoire"]["lectures"]
+    assert {"nom": "Cœurs actifs", "valeur": "4 sur 4"} in par["Processeur"]["lectures"]
+    assert par["Vitesse"]["lectures"][0]["valeur"] == "5.0 tokens/s"
+    # sans mesure : rien d'inventé
+    assert D.depannage(True, [], "a1")["verifie"][1]["lectures"] == []

@@ -188,3 +188,38 @@ def verdict(total, b):
     if total <= b["utilisable"]:
         return "juste"
     return "trop_gros"
+
+
+# Part des poids lue à chaque token dans un modèle à experts qui n'est pas dans les experts :
+# attention, embeddings, couches denses. Approximation : la répartition réelle se lit dans le fichier.
+PART_DENSE_MOE = 0.10
+# Débit de lecture séquentielle typique par support, en Go/s, à défaut de mesure sur l'appareil.
+DEBIT_DISQUE_DEFAUT = {"sd_emmc": 0.09, "emmc": 0.25, "usb": 0.35, "sata": 0.5, "nvme": 2.5}
+
+
+def octets_lus_par_token(poids_octets, experts=None, experts_actifs=None):
+    """Octets de poids relus pour produire un token : tout pour un modèle dense, la partie dense plus
+    les experts actifs pour un mélange d'experts."""
+    if experts and experts_actifs and experts_actifs < experts:
+        return int(poids_octets * (PART_DENSE_MOE + (1 - PART_DENSE_MOE) * experts_actifs / experts))
+    return poids_octets
+
+
+def streaming(arch, poids_octets, contexte, b, disque_go_s, experts=None, experts_actifs=None, **estim):
+    """Un modèle trop gros pour la RAM peut tourner en lisant ses poids depuis le disque (mmap) : seuls
+    le cache KV, les tampons et le moteur doivent rester en mémoire. Les poids qui tiennent encore dans
+    la RAM restante servent de cache de pages. Renvoie None si même cela ne tient pas, sinon le détail
+    et une vitesse estimée : débit du disque / octets réellement relus par token."""
+    e = estimer(arch, poids_octets, contexte, **estim)
+    residents = e["total"] - e["poids"]
+    reste = b["utilisable"] - residents
+    lus = octets_lus_par_token(e["poids"], experts, experts_actifs)
+    if reste <= 0 or not disque_go_s:
+        return None
+    en_cache = min(reste, e["poids"])
+    # part des lectures déjà en mémoire (cache de pages) ; le reste vient du disque
+    manque = max(0.0, 1 - en_cache / e["poids"]) * lus
+    if manque <= 0:
+        return None
+    return {"residents": residents, "cache_poids": int(en_cache), "lus_par_token": lus,
+            "lus_disque_par_token": int(manque), "tokens_s": disque_go_s * 1e9 / manque, "moe": lus < e["poids"]}

@@ -308,12 +308,63 @@ def corrections(constats, appareil, modele=None):
     return sortie
 
 
-def depannage(en_ligne, constats, appareil, modele=None, vitesse=None, attendue=None, moteur=None, accelere=False):
+def _go(o):
+    return f"{o / 1e9:.1f} Go".replace(".", ",") if o is not None else None
+
+
+def lectures(titre, mesure, moteur, vitesse, attendue, constats):
+    """Ce qui a été lu pour une vérification : [{nom, valeur}], uniquement des valeurs réellement mesurées."""
+    m, mo = mesure or {}, moteur or {}
+    liste = []
+
+    def ajouter(nom, valeur):
+        if valeur is not None:
+            liste.append({"nom": nom, "valeur": valeur})
+
+    if titre == "Mémoire":
+        ajouter("Mémoire vive libre", _go(m.get("ram_disponible")))
+        ajouter("Swap utilisé", _go(m.get("swap_utilise")))
+        if m.get("pression_memoire") is not None:
+            ajouter("Temps passé à attendre de la mémoire", f"{m['pression_memoire']:.0f} %")
+        if mo.get("memoire_octets"):
+            ajouter("Mémoire prise par le moteur", _go(mo["memoire_octets"]))
+    elif titre == "Chaleur et alimentation":
+        if m.get("temp_c") is not None:
+            ajouter("Température du processeur", f"{m['temp_c']:.0f} °C")
+        alertes = m.get("alertes")
+        if alertes is not None:
+            ajouter("Alertes de la carte (sous-tension, bridage)", ", ".join(alertes) if alertes else "aucune")
+    elif titre == "Processeur":
+        if m.get("coeurs_actifs") and m.get("coeurs_total"):
+            ajouter("Cœurs actifs", f"{m['coeurs_actifs']} sur {m['coeurs_total']}")
+        if m.get("freq_mhz"):
+            ajouter("Fréquence", f"{m['freq_mhz']} MHz" + (f" sur {m['freq_max_mhz']}" if m.get("freq_max_mhz") else ""))
+        ajouter("Mode de fréquence (gouverneur)", m.get("gouverneur"))
+        if m.get("cpu_pct") is not None:
+            ajouter("Processeur utilisé", f"{m['cpu_pct']:.0f} %")
+    elif titre == "Carte graphique":
+        cg = mo.get("couches_gpu")
+        if cg and len(cg) == 2:
+            ajouter("Couches du modèle sur le GPU", f"{cg[0]} sur {cg[1]}")
+    elif titre == "Réseau entre les appareils":
+        for c in constats:
+            if c["code"] == "reseau" and c["preuves"].get("part_reseau") is not None:
+                ajouter("Part du réseau dans chaque token", f"{100 * c['preuves']['part_reseau']:.0f} %")
+    elif titre == "Vitesse":
+        if vitesse:
+            ajouter("Vitesse mesurée", f"{vitesse:.1f} tokens/s")
+        if attendue:
+            ajouter("Vitesse attendue (bande passante mémoire)", f"{attendue:.1f} tokens/s")
+    return liste
+
+
+def depannage(en_ligne, constats, appareil, modele=None, vitesse=None, attendue=None, moteur=None, accelere=False, mesure=None):
     """Dépannage d'un appareil : ce qui a été vérifié (chaque point : ok, attention ou problème), la cause principale
     et ce qu'on peut faire. -> {verdict, resume, verifie: [{titre, etat, detail}], cause, corrections}."""
     constats = list(constats or [])
     verifie = [{"titre": "Connexion", "etat": "ok" if en_ligne else "probleme",
-                "detail": "L'appareil répond." if en_ligne else "L'appareil ne répond pas : vérifiez qu'il est allumé et sur le réseau."}]
+                "detail": "L'appareil répond." if en_ligne else "L'appareil ne répond pas : vérifiez qu'il est allumé et sur le réseau.",
+                "lectures": [{"nom": "Réponse de l'agent sur l'appareil", "valeur": "oui" if en_ligne else "aucune"}]}]
     for titre, codes in VERIFICATIONS:
         trouves = [c for c in constats if c["code"] in codes]
         if titre == "Carte graphique" and not accelere and not trouves:
@@ -322,9 +373,11 @@ def depannage(en_ligne, constats, appareil, modele=None, vitesse=None, attendue=
             continue
         if trouves:
             pire = min(trouves, key=lambda c: ORDRE[c["niveau"]])
-            verifie.append({"titre": titre, "etat": pire["niveau"], "detail": pire["titre"]})
+            verifie.append({"titre": titre, "etat": pire["niveau"], "detail": pire["titre"],
+                            "lectures": lectures(titre, mesure, moteur, vitesse, attendue, constats)})
         else:
-            verifie.append({"titre": titre, "etat": "ok", "detail": "Rien d'anormal."})
+            verifie.append({"titre": titre, "etat": "ok", "detail": "Rien d'anormal.",
+                            "lectures": lectures(titre, mesure, moteur, vitesse, attendue, constats)})
     cause = causes(constats, vitesse, attendue)
     if not en_ligne:
         verdict, resume = "probleme", "L'appareil ne répond pas : rien d'autre ne peut être vérifié pour l'instant."

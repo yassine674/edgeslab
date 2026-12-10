@@ -1,11 +1,11 @@
-// Raisonnement visible : les étapes en haut sur un plan à noeuds (un clic filtre), les observations
-// et remarques de chaque étape en bas. Les données viennent toujours du code (mesures réelles), jamais d'un texte écrit
+// Raisonnement visible : les étapes en haut sur un plan à noeuds (un clic n'en garde qu'une), et en bas, sous un titre
+// par étape, ses propres vérifications (ce qui a été lu et la valeur trouvée). Les données viennent toujours du code (mesures réelles), jamais d'un texte écrit
 // en dur. Un clic sur une étape ne montre que ses lignes. Maquette : carriere/plans/maquettes_workflow/workflow.html
 import { type ReactNode, useState } from "react";
 import WorkflowBlueprint, { type EtatNoeud } from "./ui/interactive-workflow-blueprint";
 
 export type EtapeRz = { cle: string; titre: string; sous: string };
-export type LigneRz = { etape: string; niveau: "ok" | "mal" | "info" | "attention"; texte: string; valeur?: string };
+export type LigneRz = { etape: string; niveau: "ok" | "mal" | "info" | "attention" | "lu"; texte: string; valeur?: string };
 
 export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions }: {
   titre: string;
@@ -18,7 +18,6 @@ export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions
 }) {
   const [sel, setSel] = useState<string | null>(null);
   const fini = actif >= etapes.length;
-  const visibles = lignes.filter((l) => sel === null || l.etape === sel);
   const etatDe = (i: number): EtatNoeud => (i < actif ? "fait" : i === actif ? "cours" : "attente");
   return (
     <section className="rz" aria-label={titre}>
@@ -40,15 +39,24 @@ export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions
         edges={etapes.slice(1).map((e, i) => ({ id: e.cle, source: etapes[i].cle, target: e.cle, type: "blueprint", data: { etat: etatDe(i + 1) } }))}
       />
       <div className="rz-lignes">
-        <div className="rz-titre"><span>{sel ? etapes.find((e) => e.cle === sel)?.titre : "Réflexion"}</span><span className="mono">{visibles.length}</span></div>
-        {visibles.map((l, i) => (
-          <div key={i} className={`rz-ligne ${l.niveau}`}>
-            <span className="rz-i">{l.niveau === "mal" || l.niveau === "attention" ? "!" : l.niveau === "info" ? "i" : "✓"}</span>
-            <span>{l.texte}</span>
-            {l.valeur && <em>{l.valeur}</em>}
-          </div>
-        ))}
-        {visibles.length === 0 && <div className="rz-ligne info"><span className="rz-i">…</span><span>En attente des premières mesures</span></div>}
+        {etapes.map((e, i) => {
+          if (sel !== null && sel !== e.cle) return null;
+          const siennes = lignes.filter((l) => l.etape === e.cle);
+          const etat = etatDe(i);
+          return (
+            <div key={e.cle} className="rz-groupe">
+              <div className="rz-titre"><span>{i + 1}. {e.titre}</span><span>{etat === "fait" ? "Terminé" : etat === "cours" ? "En cours" : "À venir"}</span></div>
+              {siennes.map((l, k) => (
+                <div key={k} className={`rz-ligne ${l.niveau}`}>
+                  <span className="rz-i">{l.niveau === "mal" || l.niveau === "attention" ? "!" : l.niveau === "ok" ? "✓" : "·"}</span>
+                  <span>{l.texte}</span>
+                  {l.valeur && <em>{l.valeur}</em>}
+                </div>
+              ))}
+              {siennes.length === 0 && <div className="rz-ligne info"><span className="rz-i">·</span><span>{etat === "cours" ? `${e.sous}…` : e.sous}</span></div>}
+            </div>
+          );
+        })}
       </div>
       {(pied || actions) && (
         <footer className="rz-pied">

@@ -28,6 +28,7 @@ async def test_compat_par_appareil(monkeypatch):
     r = await A.api_explorer_compat({"depots": ["org/Qwen3-1.7B-GGUF", "org/sans-gguf"]})
     c = r["compat"]["org/Qwen3-1.7B-GGUF"]
     assert c["nano"]["verdict"] in ("ok", "juste") and c["nano"]["format"] and c["nano"]["total"] > 1_000_000_000
-    assert c["pi"]["verdict"] == "trop_gros" and c["pi"]["format"] is None
+    # rien ne tient en RAM, mais le modèle peut tourner en lisant ses poids depuis le disque
+    assert c["pi"]["verdict"] == "streaming" and c["pi"]["streaming"]["tokens_s"] > 0 and not c["pi"]["streaming"]["debit_mesure"]
     assert r["indisponibles"] == ["org/sans-gguf"] and r["a_lire"] == []
     assert [a["id"] for a in r["appareils"]] == ["nano", "pi"]

@@ -71,6 +71,9 @@ type Ecran struct {
 type Disque struct {
 	Libre int64 `json:"libre"`
 	Total int64 `json:"total"`
+	// débit de lecture mesuré (Go/s) et genre de stockage : absents tant qu'aucun modèle n'est téléchargé
+	DebitLectureGoS float64 `json:"debit_lecture_go_s,omitempty"`
+	Support         string  `json:"support,omitempty"`
 }
 
 type Reseau struct {
@@ -435,6 +438,9 @@ func DetecterMateriel(c *Config) Materiel {
 		Systeme: systeme(), Noyau: lireFichier("/proc/sys/kernel/osrelease"), Glibc: glibc(),
 		Processeur: processeur(), Hote: hote, Moteurs: moteursInstalles(c.Dossier),
 		Disque: espaceDisque(dossierExistant(c.Dossier)),
+	}
+	if d := debitDisque(c); d != nil {
+		m.Disque.DebitLectureGoS, m.Disque.Support = d.DebitGoS, d.Support
 	}
 	m.Modele = lireFichier("/proc/device-tree/model")
 	if m.Modele == "" {

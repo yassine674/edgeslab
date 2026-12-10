@@ -287,3 +287,43 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [ ] Voir le cadenas ouvert avec un vrai jeton Hugging Face ; découpage d'un gros modèle Nano + Pi par l'API
 - [x] Estimation : les formats « à fabriquer » sont recalés sur les vrais fichiers du dépôt (Qwen2.5-0.5B Q4_K_S : 360 Mo estimés pour 479 Mo réels, d'où un « tient » à tort sur la Pi ; maintenant 454 Mo)
 - [x] Version 1.7.0 (agent, serveur, bureau, script d'installation, image Docker) : les agents se mettent à jour à la première connexion
+
+## Revue 13 : bilan des erreurs et refonte des écrans (2026-12-09)
+
+- [x] Bilan de l'historique d'erreurs (tâches + journal) : cause du load balancing en échec = un fichier auxiliaire `dflash-*.gguf` pris pour le modèle ; les fichiers dflash / draft / eagle / mtp ne sont plus des versions (test ajouté). À retélécharger : le dossier `donnees/modeles/unsloth--Qwen4-35B-A3B-GGUF--Q4_K_M`
+- [x] Graphify installé en local (`graphify`), graphe dans `carriere/graphify-out` (hors dépôt) ; mise à jour : `graphify update edgeslab` puis déplacer le dossier créé dans `edgeslab/`
+- [x] Fiche appareil, section Connexion compacte : familles Réseau local (SSH) / Câble / Internet (iroh, Tailscale, Funnel), une ligne de 34 px par moyen, aides en infobulle, identité de l'appareil (id, empreinte) sous la liste
+- [x] Nouvelle discussion à la Ollama : barre de saisie d'emblée, modèle et appareil choisis dessous, le premier message crée la discussion
+- [ ] Page Modèles (Explorer + détail) plus proche de Hugging Face
+- [ ] Optimisations : un parcours clair, expliqué, sans test obligatoire
+- [ ] Nettoyage du code d'après le graphe : découper app.py (1484 lignes), cycle d'import moteurs <-> stock, Modeles.tsx
+- [ ] « open failed » à l'installation du moteur (3 fois dans l'historique), moteur qui plante au démarrage sur la Nano avec Q2_K : à investiguer
+
+## Revue 14 : verdict « streaming »
+- [x] `estimation.streaming()` : modèle trop gros pour la RAM lu depuis le disque (mmap), vitesse = débit disque / octets relus par token (MoE : partie dense + experts actifs).
+- [x] `proposer()` renvoie `streaming` quand rien ne tient ; API compat (`/api/explorer/compat`, `/api/catalogue/compatibilite`) : verdict `streaming` + tokens/s.
+- [x] Explorer : badge « Streaming », filtre Tout / Tient en RAM / + Streaming.
+- [ ] Mesure du débit disque par l'agent (aujourd'hui supposé : 0,25 Go/s). Puis `debit_disque_go_s` dans le profil appareil.
+- [ ] Lancer réellement en streaming (options MoE de llama.cpp sur la Nano à vérifier), puis comparer estimé / mesuré.
+- [ ] Refonte de l'Explorer et de la fiche modèle (onglets, pastilles de taille, verdict détaillé).
+
+## Revue 15 : déroulés (« workflow »)
+- [x] `Raisonnement` : frise verticale au lieu du plan à nœuds (texte illisible à 6 étapes) ; titre de l'étape en grand, état, et ses propres vérifications (ce qui est lu + valeur).
+- [x] Dépannage : chaque vérification renvoie `lectures` (RAM libre, swap, pression, température, cœurs, gouverneur, GPU, vitesse) lues dans la dernière mesure de l'appareil, jamais inventées.
+- [x] Déroulés supprimés : « Raisonnement de la proposition » (page Optimiser) et celui de l'assistant du catalogue : calcul instantané, pas un processus. Gardés : Dépannage et Auto-optimisation (vraies mesures).
+- [ ] Auto-optimisation : même niveau de détail par étape (réglage essayé, vitesse, durée) à revoir sur un vrai test.
+
+## Revue 16 : débit disque, Explorer, déroulés rétablis
+- [x] Agent Go : `debitdisque.go` mesure la lecture séquentielle d'un modèle téléchargé (256 Mo max, cache de pages vidé), une fois par jour, en arrière-plan ; `disque.debit_lecture_go_s` et `disque.support` (nvme, sd_emmc, usb, sata) dans le matériel. Testé dans golang:1.25-alpine (vet, tests, builds darwin/arm64 et linux/arm).
+- [x] Serveur : le verdict streaming prend le débit mesuré, sinon une valeur par support, sinon 0,25 Go/s.
+- [x] Explorer : cartes (badge de taille, capacités en icônes, bloc « Sur vos appareils » : une ligne par appareil avec verdict et vitesse) ; fiche modèle : le streaming apparaît dans le panneau de chaque appareil.
+- [x] Déroulé (Raisonnement) : plan à nœuds d'origine rétabli, titre de bloc en gras, vérifications groupées par étape. Supprimé : « Raisonnement de la proposition » (page Optimiser).
+- [x] Références de design : carriere/design_references (Ollama, LM Studio, Hugging Face, Jan, Msty, Open WebUI, LocalAI, KoboldCpp, text-generation-webui, vLLM, llama.cpp, mlx-community).
+- [x] Fiche modèle en onglets (Présentation / Versions / Sur vos appareils), badge de taille, bouton « Utiliser sur <appareil> » (appareil où ça tient le mieux, modifiable).
+- [ ] Barre de recherche seule, filtres derrière un bouton ; capacités en puces au-dessus de la grille (LM Studio).
+- [ ] Vérifier sur un vrai appareil que la mesure du disque s'affiche (nécessite l'agent 1.8 et un modèle téléchargé).
+
+## Revue 17 : inspirations
+- [ ] Google AI Edge Gallery (Apache 2.0, github.com/google-ai-edge/gallery) : accueil par cas d'usage avec « N modèles » par tuile, sélecteur de modèle en puce dans l'en-tête, benchmark intégré. Captures dans carriere/design_references/google_ai_edge_gallery_*.
+- [x] Accueil du catalogue par cas d'usage : 8 tuiles ; un clic filtre les recommandés ou lance la recherche.
+- [ ] Étudier exo et distributed-llama (répartition d'un modèle entre appareils) pour la fonction Groupe.

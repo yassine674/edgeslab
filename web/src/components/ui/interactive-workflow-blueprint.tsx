@@ -22,7 +22,7 @@ function Noeud({ data }: NodeProps<NoeudFlux>) {
     <Handle type="target" position={Position.Left} />
     <div className="wb-node-head">
       <span className="wb-glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={data.etat === "fait" && (data.niveau === "mal" || data.niveau === "attention") ? "M12 6.5v7 M12 17.5h.01" : glyphes[data.etat]} /></svg></span>
-      <div><strong>{data.label}</strong><small>{data.role}</small></div>
+      <div><strong>{data.role}</strong><small>{data.label}</small></div>
     </div>
     <div className="wb-node-body"><p>{data.detail ?? "…"}</p>{data.puce && <span>{data.puce}</span>}</div>
     <Handle type="source" position={Position.Right} />
@@ -132,6 +132,7 @@ const styles = String.raw`
 .wb-root .wb-node[data-etat=fait]{--wb-node-accent:var(--wb-secondary)}
 .wb-root .wb-node[data-etat=cours]{--wb-node-accent:var(--wb-cours);animation:wb-souffle 1.6s ease-in-out infinite}
 .wb-root .wb-node[data-etat=attente]{opacity:.6}
+.wb-root .wb-node-head small{font-size:11.5px;line-height:1.35;font-family:inherit;letter-spacing:0;text-transform:none;margin-top:3px}
 .wb-root .wb-node[data-niveau=attention]{--wb-node-accent:var(--wb-cours)}
 .wb-root .wb-node[data-niveau=mal]{--wb-node-accent:#ef4444}
 .wb-root .wb-glyph{background:color-mix(in srgb,var(--wb-fg) 6%,var(--wb-card));color:var(--wb-node-accent)}

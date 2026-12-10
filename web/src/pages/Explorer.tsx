@@ -1,4 +1,4 @@
-import { Brain, Code2, Download, Drama, Eye, Heart, Languages, Lock, LockOpen, RefreshCw, ScrollText, Search, ShieldOff, Sigma, SlidersHorizontal, Wrench, X } from "lucide-react";
+import { Brain, Code2, Download, Drama, Eye, Heart, Languages, Lock, LockOpen, MessageSquare, Mic, PenLine, RefreshCw, ScrollText, Search, ShieldOff, Sigma, SlidersHorizontal, Sparkles, Wrench, X, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api, useEtat } from "../api";
 import { MarqueAppareil, Squelette, Verdict } from "../components/commun";
@@ -66,6 +66,18 @@ const AIDE_CAPACITES: Record<string, [string, string]> = {
   sans_censure: ["Refuse moins de demandes", "Refuses fewer requests"],
   jeu_de_role: ["Incarne des personnages", "Plays characters"],
 };
+// Accueil par cas d'usage (idée de Google AI Edge Gallery) : on part de ce qu'on veut faire, pas du nom d'un modèle.
+// `usage` relie la tuile à la sélection de l'application (donnees/selection.json) ; sans lui, un clic lance la recherche.
+const TUILES: { cle: string; usage?: string; adresse: string; icone: LucideIcon; teinte: number; f: [string, string]; e: [string, string] }[] = [
+  { cle: "discuter", usage: "discussion", adresse: "tache=text-generation", icone: MessageSquare, teinte: 250, f: ["Discuter", "Parler à un assistant"], e: ["Chat", "Talk to an assistant"] },
+  { cle: "ecrire", usage: "redaction", adresse: "tache=summarization", icone: PenLine, teinte: 35, f: ["Écrire et résumer", "Rédiger, reformuler, résumer"], e: ["Write and summarise", "Draft, rephrase, summarise"] },
+  { cle: "code", usage: "code", adresse: "cap=code", icone: Code2, teinte: 150, f: ["Programmer", "Compléter et expliquer du code"], e: ["Code", "Complete and explain code"] },
+  { cle: "images", usage: "images", adresse: "cap=vision", icone: Eye, teinte: 320, f: ["Comprendre des images", "Décrire une photo, lire un schéma"], e: ["Understand images", "Describe a photo, read a diagram"] },
+  { cle: "raisonner", usage: "raisonnement", adresse: "cap=raisonnement", icone: Brain, teinte: 285, f: ["Raisonner et calculer", "Problèmes, maths, logique"], e: ["Reason and calculate", "Problems, maths, logic"] },
+  { cle: "documents", usage: "documents", adresse: "cap=contexte_long", icone: ScrollText, teinte: 80, f: ["Lire des documents", "Longs textes, contrats, rapports"], e: ["Read documents", "Long texts, contracts, reports"] },
+  { cle: "sens", adresse: "tache=feature-extraction", icone: Sparkles, teinte: 195, f: ["Chercher par le sens", "Embeddings pour retrouver un passage"], e: ["Search by meaning", "Embeddings to find a passage"] },
+  { cle: "voix", adresse: "tache=automatic-speech-recognition", icone: Mic, teinte: 10, f: ["Parler et écouter", "Transcrire la voix en texte"], e: ["Speak and listen", "Turn speech into text"] },
+];
 const tailleContexte = (n: number) => (n >= 1048576 ? `${Math.round(n / 1048576)} M` : `${Math.round(n / 1024)} K`);
 
 function Capacite({ id, petit }: { id: string; petit?: boolean }) {
@@ -85,7 +97,7 @@ type Resultat = {
   capacites?: string[]; contexte?: number | null; architecture?: string | null;
 };
 type Reponse = { resultats: Resultat[]; suivant: string | null; termes: string[]; compris?: string[] };
-type Compat = { verdict: string; format: string | null; total: number | null; vitesse: number | null };
+type Compat = { verdict: string; format: string | null; total: number | null; vitesse: number | null; streaming?: { tokens_s: number; moe: boolean; format: string; debit_disque_go_s: number; debit_mesure: boolean } | null };
 type ReponseCompat = { compat: Record<string, Record<string, Compat>>; indisponibles: string[]; a_lire: string[]; appareils: { id: string; nom: string }[] };
 
 // image de profil de l'auteur (comme sur Hugging Face) ; à défaut, le monogramme du modèle
@@ -108,7 +120,8 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
   const capsActives = cap ? cap.split(",").filter((c) => c in CAPACITES) : [];
   const tri = params.get("tri") ?? "trendingScore";
   const appareilCompat = params.get("appareil") ?? "";
-  const seulementTient = params.get("tient") === "1";
+  const modeTient = params.get("tient") ?? "";              // "" tout · "1" tient en RAM · "2" tient aussi en streaming (vitesse peu importe)
+  const seulementTient = modeTient !== "";
   const actif = !!(q || tache || taille || licence || langue || moe || cap);
 
   const regler = (cle: string, valeur: string | null) => {
@@ -234,12 +247,14 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
     };
   }, [cleListe, appareilCompat, tour, approuves.length]);
 
-  const tient = (x: Resultat) => !compat[x.depot] || Object.values(compat[x.depot]).some((c) => c.verdict !== "trop_gros");
+  const vitesseLisible = (t: number) => (t >= 1 ? `≈ ${t.toFixed(1)} tok/s` : t >= 1 / 60 ? `≈ ${(1 / t).toFixed(0)} s/token` : `≈ ${(1 / t / 60).toFixed(0)} min/token`);
+  const tient = (x: Resultat) => !compat[x.depot] || Object.values(compat[x.depot]).some((c) => c.verdict !== "trop_gros" && (modeTient === "2" || c.verdict !== "streaming"));
   const visibles = liste.filter((x) => !seulementTient || (!indispo.has(x.depot) && tient(x)));
 
   // recommandés pour les edges (sélection de l'application) : affichés tant qu'on ne cherche rien
   const [selection, setSelection] = useState<any[] | null>(null);
   const [toutVoir, setToutVoir] = useState(false);
+  const [usage, setUsage] = useState<string | null>(null);        // tuile choisie : ne garde que les recommandés de ce cas d'usage
   const [filtresOuverts, setFiltresOuverts] = useState(false);          // sur petit écran seulement : les filtres se replient
   const [groupes, setGroupes] = useState<{ id: string; nom: string }[]>([]);
   useEffect(() => {
@@ -347,14 +362,41 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
 
         <section className="explorer-liste" aria-label={fr("Résultats", "Results")}>
           {!actif && (
-            <div className="section" style={{ marginTop: 0 }}>
+            <div className="tuiles" role="list" aria-label={fr("Que voulez-vous faire ?", "What do you want to do?")}>
+              {TUILES.map((t) => {
+                const Icone = t.icone;
+                const n = t.usage && selection ? selection.filter((x) => x.usages?.includes(t.usage)).length : null;
+                const choisie = usage !== null && usage === t.usage;
+                const url = `/modeles/catalogue?${t.adresse}`;
+                return (
+                  <a key={t.cle} role="listitem" className="tuile" aria-pressed={choisie} style={{ ["--teinte" as any]: t.teinte }} href={url}
+                    onClick={(e) => { if (t.usage) { e.preventDefault(); setUsage(choisie ? null : t.usage!); setToutVoir(false); setTimeout(() => document.getElementById("reco")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); } else lien(e, url); }}>
+                    <span className="tuile-icone"><Icone size={20} strokeWidth={1.8} /></span>
+                    <span className="tuile-nom">{fr(t.f[0], t.e[0])}</span>
+                    <span className="tuile-desc">{fr(t.f[1], t.e[1])}</span>
+                    <span className="tuile-nb num">{n !== null ? fr(`${n} recommandés`, `${n} recommended`) : fr("Chercher sur Hugging Face", "Search Hugging Face")}</span>
+                  </a>
+                );
+              })}
+            </div>
+          )}
+          {!actif && (
+            <div className="section" id="reco" style={{ marginTop: 0, scrollMarginTop: 12 }}>
               <div className="explorer-reco-tete">
-                <h2>{fr("Recommandés pour les edges", "Recommended for edges")}</h2>
-                <span className="aide">{fr("Choisis pour bien tourner sur de petits appareils.", "Picked to run well on small devices.")}</span>
+                <h2>{usage ? fr(TUILES.find((x) => x.usage === usage)!.f[0], TUILES.find((x) => x.usage === usage)!.e[0]) : fr("Recommandés pour les edges", "Recommended for edges")}</h2>
+                <span className="aide">
+                  {fr("Choisis pour bien tourner sur de petits appareils.", "Picked to run well on small devices.")}
+                  {usage && (
+                    <>
+                      {" "}<a href={`/modeles/catalogue?${TUILES.find((x) => x.usage === usage)!.adresse}`} onClick={(e) => lien(e, `/modeles/catalogue?${TUILES.find((x) => x.usage === usage)!.adresse}`)}>{fr("Chercher plus sur Hugging Face", "Search more on Hugging Face")} →</a>
+                      {" · "}<button type="button" className="lien-bouton" onClick={() => setUsage(null)}>{fr("Tout voir", "Show all")}</button>
+                    </>
+                  )}
+                </span>
               </div>
               <div className="cartes-modeles">
                 {selection === null && [0, 1, 2].map((i) => <Squelette key={i} h={150} />)}
-                {(selection ?? []).slice(0, toutVoir ? undefined : 4).map((s) => {
+                {(selection ?? []).filter((x) => !usage || x.usages?.includes(usage)).slice(0, toutVoir || usage ? undefined : 4).map((s) => {
                   const tailles = s.versions.map((v: any) => v.taille_octets);
                   const url = `/modeles/fiche?depot=${encodeURIComponent(s.depot)}`;
                   return (
@@ -385,7 +427,7 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
                   );
                 })}
               </div>
-              {selection && selection.length > 4 && (
+              {selection && !usage && selection.length > 4 && (
                 <p style={{ margin: "10px 0 0" }}>
                   <button type="button" className="lien-bouton" onClick={() => setToutVoir(!toutVoir)}>
                     {toutVoir ? fr("Réduire", "Show fewer") : fr(`Voir les ${selection.length} recommandés`, `Show all ${selection.length}`)}
@@ -411,10 +453,12 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
                     {groupes.map((g) => <option key={g.id} value={`groupe:${g.id}`}>{g.nom} ({fr("groupe", "group")})</option>)}
                   </select>
                   </span>
-                  <label className="case petit faible">
-                    <input type="checkbox" checked={seulementTient} onChange={(e) => regler("tient", e.target.checked ? "1" : null)} />
-                    {fr("Seulement ce qui tient", "Only what fits")}
-                  </label>
+                  <span className="segments" role="group" aria-label={fr("Ce qui tient", "What fits")}>
+                    {([["", fr("Tout", "All"), ""], ["1", fr("Tient en RAM", "Fits in RAM"), fr("Seulement les modèles qui tiennent en mémoire, à vitesse normale", "Only models that fit in memory, at normal speed")],
+                       ["2", fr("+ Streaming", "+ Streaming"), fr("Inclut les modèles trop gros pour la RAM, lus depuis le disque : plus lents, mais ils tournent", "Includes models too big for RAM, read from disk: slower, but they run")]] as [string, string, string][]).map(([k, nom, aide]) => (
+                      <button key={k} type="button" aria-pressed={modeTient === k} title={aide || undefined} onClick={() => regler("tient", k || null)}>{nom}</button>
+                    ))}
+                  </span>
                 </>
               )}
               <span className="explorer-outil">
@@ -443,19 +487,21 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
                   <span className="carte-hf-tete">
                     <Avatar auteur={x.auteur} nom={x.nom} />
                     <span className="carte-hf-titre">
-                      <span className="carte-hf-nom" title={x.depot}>{x.nom}</span>
-                      <span className="carte-hf-sous">
-                        {x.auteur} · {nomTache(x.tache)}
-                        {x.nb_param ? ` · ${parametres(x.nb_param)}` : ""}
+                      <span className="carte-hf-ligne-nom">
+                        <span className="carte-hf-nom" title={x.depot}>{x.nom}</span>
+                        {x.nb_param ? <span className="badge-taille num">{parametres(x.nb_param)}</span> : null}
                       </span>
+                      <span className="carte-hf-sous">{x.auteur} · {nomTache(x.tache)}</span>
                     </span>
+                    {x.capacites?.length ? (
+                      <span className="carte-hf-icones">
+                        {x.capacites.filter((c) => c !== "contexte_long").slice(0, 4).map((c) => {
+                          const Icone = CAPACITES[c]?.[2];
+                          return Icone ? <span key={c} title={`${fr(CAPACITES[c][0], CAPACITES[c][1])} : ${fr(...AIDE_CAPACITES[c])}`}><Icone size={15} strokeWidth={1.9} /></span> : null;
+                        })}
+                      </span>
+                    ) : null}
                   </span>
-                  {(x.capacites?.length || x.contexte) ? (
-                    <span className="carte-hf-capacites">
-                      {(x.capacites ?? []).filter((c) => c !== "contexte_long").slice(0, 4).map((c) => <Capacite key={c} id={c} />)}
-                      {x.contexte ? <span className="capacite petit" title={fr("Longueur de contexte maximale", "Maximum context length")}>{tailleContexte(x.contexte)} {fr("de contexte", "context")}</span> : null}
-                    </span>
-                  ) : null}
                   {(x.moe || x.protege || x.correspond?.length || x.licence) && (
                     <span className="carte-hf-etiquettes">
                       {x.correspond?.map((m) => <span key={m} className="etiquette ok">{m}</span>)}
@@ -476,19 +522,34 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
                     <span title={fr("Téléchargements", "Downloads")}><Download size={12} /> {compact(x.telechargements)}</span>
                     <span><Heart size={12} /> {compact(x.likes)}</span>
                     <span><RefreshCw size={12} /> {x.modifie ? depuis(Date.parse(x.modifie) / 1000) : "–"}</span>
+                    {x.contexte ? <span title={fr("Longueur de contexte maximale", "Maximum context length")}>{tailleContexte(x.contexte)} {fr("de contexte", "context")}</span> : null}
                   </span>
                   {approuves.length > 0 && (
-                    <span className="carte-hf-compat">
+                    <span className="fit-liste">
+                      <span className="fit-titre">{fr("Sur vos appareils", "On your devices")}</span>
                       {c
-                        ? noms.filter((n) => c[n.id]).map((n) => (
-                            <span key={n.id} className="compat-puce" title={`${n.nom} : ${c[n.id].format ?? "–"}${c[n.id].total ? ` · ≈ ${octets(c[n.id].total!)}` : ""}${c[n.id].vitesse ? ` · ≈ ${Math.round(c[n.id].vitesse!)} tok/s` : ""}`}>
-                              <span className="compat-nom">{n.nom}</span>
-                              <Verdict v={c[n.id].verdict} />
-                            </span>
-                          ))
+                        ? noms.filter((n) => c[n.id]).slice(0, 3).map((n) => {
+                            const r = c[n.id];
+                            const st = r.streaming;
+                            return (
+                              <span key={n.id} className={`fit-ligne v-${r.verdict}`}
+                                title={st ? `${n.nom} : ${r.format ?? "–"} ${fr("lu depuis le disque", "streamed from disk")} (${st.debit_mesure ? fr("débit mesuré", "measured") : fr("débit supposé", "assumed")} ${st.debit_disque_go_s} Go/s)${st.moe ? " · MoE" : ""}` : `${n.nom} : ${r.format ?? "–"}${r.total ? ` · ≈ ${octets(r.total)} ${fr("de mémoire", "of memory")}` : ""}`}>
+                                <i className="fit-point" />
+                                <span className="fit-nom">{n.nom}</span>
+                                <span className="fit-detail num">
+                                  {r.verdict === "trop_gros" || r.verdict === "streaming" || !r.total ? "" : octets(r.total)}
+                                </span>
+                                <span className="fit-vitesse num">
+                                  {st ? vitesseLisible(st.tokens_s) : r.vitesse ? `≈ ${Math.round(r.vitesse)} tok/s` : ""}
+                                </span>
+                                <Verdict v={r.verdict} />
+                              </span>
+                            );
+                          })
                         : indispo.has(x.depot)
                           ? <span className="petit tres-faible">{fr("Compatibilité inconnue (fiche illisible)", "Unknown (card unreadable)")}</span>
                           : <span className="petit tres-faible">{fr("Calcul de la compatibilité…", "Checking fit…")}</span>}
+                      {c && noms.filter((n) => c[n.id]).length > 3 && <span className="petit tres-faible">+ {noms.filter((n) => c[n.id]).length - 3}</span>}
                     </span>
                   )}
                 </a>

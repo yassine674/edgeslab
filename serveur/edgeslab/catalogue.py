@@ -30,6 +30,8 @@ TACHE_VERS_CATEGORIE = {"text-generation": "texte", "image-text-to-text": "image
                         "sentence-similarity": "embeddings", "text2text-generation": "texte"}
 
 MOTIF_QUANT = re.compile(r"(?:^|[-_.])((?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|FP16|F32))$", re.IGNORECASE)
+# fichiers GGUF qui accompagnent un modèle sans pouvoir démarrer seuls (décodage spéculatif, brouillons)
+MOTIF_AUXILIAIRE = re.compile(r"(?:^|[-_.])(dflash|draft|eagle\d*|mtp)(?:[-_.]|$)", re.IGNORECASE)
 MOTIF_FRAGMENT = re.compile(r"-(\d{5})-of-(\d{5})$", re.IGNORECASE)
 MOTIF_DEPOT = re.compile(r"^[A-Za-z0-9][\w.\-]{0,95}/[\w.\-]{1,96}$")
 TRIS_EXPLORER = ("trendingScore", "downloads", "likes", "createdAt", "lastModified")
@@ -53,7 +55,7 @@ def depot_valide(depot):
 def quant_depuis_fichier(chemin):
     """'dossier/Llama-3.2-1B-Instruct-Q4_K_M.gguf' -> ('Q4_K_M', n° de morceau ou None)."""
     nom = chemin.rsplit("/", 1)[-1]
-    if not nom.lower().endswith(".gguf") or "mmproj" in nom.lower():
+    if not nom.lower().endswith(".gguf") or "mmproj" in nom.lower() or MOTIF_AUXILIAIRE.search(nom[:-5]):
         return None
     base = nom[:-5]
     m_frag = MOTIF_FRAGMENT.search(base)

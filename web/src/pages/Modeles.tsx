@@ -136,6 +136,16 @@ function Fiche({ depot }: { depot: string }) {
     api<any[]>("/api/optimiser", { corps: { depot, objectif: "equilibre", contexte: 4096 } }).then(setProps).catch(() => setProps([]));
   }, [depot]);
 
+  const [onglet, setOnglet] = useState("presentation");
+  const appareilsListe = useMemo(() => Object.values(appareils).filter((a) => a.statut === "approuve"), [appareils]);
+  const [cible, setCible] = useState("");
+  useEffect(() => {
+    if (cible || !appareilsListe.length) return;
+    // l'appareil où le modèle tient le mieux (une proposition qui tient), sinon le premier
+    const meilleur = (props ?? []).find((p) => p.proposition && p.proposition.verdict !== "trop_gros");
+    setCible(meilleur?.appareil ?? appareilsListe[0].id);
+  }, [appareilsListe, props, cible]);
+  const urlUtiliser = `/modeles/optimiser?depot=${encodeURIComponent(depot)}&appareil=${cible}`;
   const enStock = useMemo(() => new Set(stock.filter((m) => m.depot === depot).map((m) => m.format)), [stock, depot]);
   const telechargements = Object.values(taches).filter((x) => x.type === "telechargement" && x.etat === "en_cours" && x.parametres?.depot === depot);
 
@@ -182,18 +192,41 @@ function Fiche({ depot }: { depot: string }) {
           )}
           {fiche && (
             <>
-              <div style={{ display: "flex", gap: 20, alignItems: "center", flexWrap: "wrap" }}>
+              <div className="fiche-hero">
                 <LogoModele nom={nom} grand />
-                <div>
-                  <h2 className="titre-page">{nom}</h2>
+                <div className="fiche-hero-texte">
+                  <div className="fiche-hero-nom">
+                    <h2 className="titre-page">{nom}</h2>
+                    {fiche.architecture?.nb_param ? <span className="badge-taille num">{parametres(fiche.architecture.nb_param)}</span> : null}
+                  </div>
                   <p className="sous-titre">
                     {fiche.auteur} · {nomCategorie(fiche.categorie)}
-                    {fiche.vision ? ` · ${t("Image")}` : ""} · {parametres(fiche.architecture?.nb_param)} {t("paramètres")} · {t("contexte")}{" "}
-                    <span className="num">{entier(fiche.architecture?.context_max)}</span> tokens
+                    {fiche.vision ? ` · ${t("Image")}` : ""} · {t("contexte")}{" "}
+                    <span className="num">{entier(fiche.architecture?.context_max)}</span> tokens · <span className="num">{compact(fiche.telechargements)}</span> {t("Téléchargements").toLowerCase()}
                   </p>
                 </div>
+                {appareilsListe.length > 0 && (
+                  <div className="fiche-utiliser">
+                    <select className="champ" value={cible} onChange={(e) => setCible(e.target.value)} aria-label={t("Appareil")}>
+                      {appareilsListe.map((a) => <option key={a.id} value={a.id}>{a.nom}</option>)}
+                    </select>
+                    <a className="btn principal" href={urlUtiliser} onClick={(e) => lien(e, urlUtiliser)}>
+                      {t("Utiliser sur")} {appareils[cible]?.nom}
+                    </a>
+                  </div>
+                )}
               </div>
-              <dl className="grille-faits trois" style={{ marginTop: 18 }}>
+              <nav className="onglets fiche-onglets" role="tablist" aria-label={nom}>
+                {([["presentation", t("Présentation"), null], ["versions", t("Versions"), fiche.versions.length], ["appareils", t("Sur vos appareils"), appareilsListe.length || null]] as [string, string, number | null][]).map(([k, n, nb]) => (
+                  <button key={k} role="tab" aria-selected={onglet === k} onClick={() => setOnglet(k)}>
+                    {n}{nb != null ? <span className="onglet-nb num">{nb}</span> : null}
+                  </button>
+                ))}
+              </nav>
+
+              {onglet === "presentation" && (
+                <div style={{ marginTop: 22 }}>
+              <dl className="grille-faits trois" >
                 <div className="fait"><dt>{t("Modèle de base")}</dt><dd>{fiche.base ?? "–"}</dd></div>
                 <div className="fait"><dt>{t("Licence")}</dt><dd>{fiche.licence ?? "–"}</dd></div>
                 <div className="fait"><dt>Architecture</dt><dd className="num">{fiche.architecture?.architecture ?? "–"}</dd></div>
@@ -202,8 +235,26 @@ function Fiche({ depot }: { depot: string }) {
                 <div className="fait"><dt>{t("Téléchargements")}</dt><dd className="num">{compact(fiche.telechargements)}</dd></div>
               </dl>
 
-              <div className="grille-page" style={{ ["--cols" as any]: "minmax(0, 1.25fr) minmax(320px, 1fr)", marginTop: 28 }}>
-                <section>
+                  <div style={{ marginTop: 26 }}>
+                  <div className="section" style={{ marginTop: 0 }}>
+                    <div className="section-tete">
+                      <h2>{t("Description")}</h2>
+                      {fiche.description?.source && fiche.description.source !== depot && <span className="aide">{t("Fiche du modèle d'origine")} : {fiche.description.source}</span>}
+                    </div>
+                    {fiche.description ? (
+                      <div className="markdown">
+                        <Markdown remarkPlugins={[remarkGfm]}>{fiche.description.texte}</Markdown>
+                      </div>
+                    ) : (
+                      <p className="tres-faible">{t("Aucune description disponible.")}</p>
+                    )}
+                  </div>
+                  </div>
+                </div>
+              )}
+
+              {onglet === "versions" && (
+                <section style={{ marginTop: 22 }}>
                   <div className="section-tete">
                     <h2>{t("Versions")}</h2>
                     <span className="aide">{t("Le PC télécharge le modèle une seule fois, puis l'envoie aux appareils.")}</span>
@@ -253,22 +304,12 @@ function Fiche({ depot }: { depot: string }) {
                     </table>
                   </div>
 
-                  <div className="section">
-                    <div className="section-tete">
-                      <h2>{t("Description")}</h2>
-                      {fiche.description?.source && fiche.description.source !== depot && <span className="aide">{t("Fiche du modèle d'origine")} : {fiche.description.source}</span>}
-                    </div>
-                    {fiche.description ? (
-                      <div className="markdown">
-                        <Markdown remarkPlugins={[remarkGfm]}>{fiche.description.texte}</Markdown>
-                      </div>
-                    ) : (
-                      <p className="tres-faible">{t("Aucune description disponible.")}</p>
-                    )}
-                  </div>
                 </section>
+              )}
 
-                <aside style={{ position: "sticky", top: 0 }}>
+              {onglet === "appareils" && (
+                <aside style={{ marginTop: 22 }}>
+
                   <div className="section-tete">
                     <h2>{t("Sur vos appareils")}</h2>
                   </div>
@@ -279,8 +320,8 @@ function Fiche({ depot }: { depot: string }) {
                       <PropositionAppareil key={p.appareil} p={p} a={appareils[p.appareil]} depot={depot} />
                     ))}
                   </div>
-                </aside>
-              </div>
+                                </aside>
+              )}
             </>
           )}
         </div>
@@ -306,7 +347,7 @@ function PropositionAppareil({ p, a, depot }: { p: any; a: Appareil | undefined;
         <MarqueAppareil a={a} petite />
         <span>{a.nom}</span>
         <span className="tres-faible petit" style={{ fontWeight: 400 }}>{a.fiche.nom_carte}</span>
-        <span style={{ marginLeft: "auto" }}>{pr ? <Verdict v={pr.verdict} /> : <Verdict v="trop_gros" />}</span>
+        <span style={{ marginLeft: "auto" }}>{pr ? <Verdict v={pr.verdict} /> : <Verdict v={p.streaming ? "streaming" : "trop_gros"} />}</span>
       </div>
       <div className="cadre-corps" style={{ display: "grid", gap: 12 }}>
         <BarreMemoire
@@ -333,7 +374,11 @@ function PropositionAppareil({ p, a, depot }: { p: any; a: Appareil | undefined;
             </span>
           </div>
         ) : (
-          <p className="petit faible">{raison("rien_ne_tient")}</p>
+          <p className="petit faible">
+            {p.streaming
+              ? `${t("Trop gros pour la mémoire, mais il peut tourner en lisant ses poids depuis le disque")} (${p.streaming.format}) : ≈ ${p.streaming.tokens_s >= 1 ? `${nombre(p.streaming.tokens_s, 1)} tokens/s` : `${nombre(1 / p.streaming.tokens_s, 0)} s par token`}, ${p.streaming.debit_mesure ? t("débit du disque mesuré") : t("débit du disque supposé")} ${nombre(p.streaming.debit_disque_go_s, 2)} Go/s.`
+              : raison("rien_ne_tient")}
+          </p>
         )}
         <a className={`btn ${pr ? "principal" : ""}`} href={url} onClick={(e) => lien(e, url)}>
           {t("Optimiser")} {t("pour")} {a.nom}

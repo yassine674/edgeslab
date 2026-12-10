@@ -1,5 +1,5 @@
-import { ArrowUp, FileText, Plus, Square, Stethoscope, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { ArrowUp, Box, ChevronDown, Cpu, FileText, Layers, Plus, Square, Stethoscope, Trash2 } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, estLLM, suivreTache, toast, useEtat, useSeries } from "../api";
@@ -41,8 +41,23 @@ function ListeDiscussions({ actif, liste }: { actif?: string; liste: any[] }) {
   );
 }
 
-// nouvelle discussion : un modèle téléchargé sur le PC, un appareil ; les réglages sont choisis
-// automatiquement (ou réglés à la main dans Modèles > Optimiser)
+// Choix d'un modèle ou d'un appareil sous la barre de saisie : une pastille qui montre le choix actuel, par-dessus un
+// <select> natif transparent (clavier, lecteurs d'écran et mobile fonctionnent sans menu à réécrire).
+function Pastille({ icone, valeur, etiquette, enligne, children, onChange }: { icone: ReactNode; valeur: string; etiquette: string; enligne?: boolean; children: ReactNode; onChange: (v: string) => void }) {
+  return (
+    <label className="pastille-choix">
+      {icone}
+      {enligne !== undefined && <i className={`point ${enligne ? "ok" : "off"}`} />}
+      <span>{etiquette}</span>
+      <ChevronDown size={13} />
+      <select value={valeur} aria-label={etiquette} onChange={(e) => onChange(e.target.value)}>{children}</select>
+    </label>
+  );
+}
+
+// Nouvelle discussion, comme Ollama : la barre de saisie est là d'emblée, le modèle et l'appareil se choisissent en
+// dessous. Le premier message crée la discussion puis part ; les réglages sont automatiques (ou réglés à la main
+// dans Modèles > Optimiser).
 function NouvelleDiscussion() {
   useLangue();
   const { params } = useRoute();
@@ -52,9 +67,10 @@ function NouvelleDiscussion() {
   const approuves = Object.values(appareils).filter((a) => a.statut === "approuve").sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne));
   const textes = stock.filter((m) => (estLLM(m) && m.categorie !== "embeddings") || m.categorie === "generation");
   const [modele, setModele] = useState(params.get("modele") ?? textes[0]?.id ?? "");
-  const [appareil, setAppareil] = useState(params.get("appareil") ?? approuves[0]?.id ?? "");
+  const [appareil, setAppareil] = useState(params.get("appareil") ?? approuves.find((x) => x.en_ligne)?.id ?? approuves[0]?.id ?? "");
   const [apercu, setApercu] = useState<any>(null);
   const [envoi, setEnvoi] = useState(false);
+  const [texte, setTexte] = useState("");
   const [groupes, setGroupes] = useState<any[]>([]);
   // « groupe:ID » = un groupe d'edges ; l'aperçu se fait alors sur son premier membre (le répartiteur choisit à chaque réponse)
   const groupe = appareil.startsWith("groupe:") ? groupes.find((g) => g.id === appareil.slice(7)) : null;
@@ -70,6 +86,9 @@ function NouvelleDiscussion() {
     if (!modele && textes[0]) setModele(textes[0].id);
   }, [textes.length]);
   useEffect(() => {
+    if (!appareil && approuves[0]) setAppareil(approuves.find((x) => x.en_ligne)?.id ?? approuves[0].id);
+  }, [approuves.length]);
+  useEffect(() => {
     setApercu(null);
     if (!choisi || !cible || groupe || choisi.categorie === "generation") return;
     api<any[]>("/api/optimiser", { corps: { depot: choisi.depot, appareil: cible, imposer: { format: choisi.format } } })
@@ -77,11 +96,19 @@ function NouvelleDiscussion() {
       .catch(() => setApercu(null));
   }, [modele, cible, !!groupe]);
 
+  const p = apercu?.proposition;
+  const a = appareils[cible];
+  const enLigne = groupe ? groupe.membres_detail.some((m: any) => m.en_ligne) : !!a?.en_ligne;
+  const tient = choisi?.categorie === "generation" || !!p || !apercu;
+  const pret = !!texte.trim() && !!choisi && !!appareil && enLigne && tient && !envoi;
+
   async function commencer() {
-    if (!choisi || !appareil) return;
+    if (!pret || !choisi) return;
     setEnvoi(true);
     try {
       const d = await api<any>("/api/discussions", { corps: groupe ? { groupe: groupe.id, modele: choisi.id, reglages: {} } : { appareil, modele: choisi.id, reglages: {} } });
+      // la discussion ouverte reprend la tâche en cours : on n'a qu'à envoyer le premier message puis y aller
+      await api(`/api/discussions/${d.id}/messages`, { corps: { contenu: texte.trim() } });
       naviguer(`/discuter/${d.id}`);
     } catch (e: any) {
       toast(e.message, "erreur");
@@ -89,81 +116,77 @@ function NouvelleDiscussion() {
     }
   }
 
-  const p = apercu?.proposition;
-  const a = appareils[cible];
-  const enLigne = groupe ? groupe.membres_detail.some((m: any) => m.en_ligne) : !!a?.en_ligne;
+  const nomCible = groupe ? groupe.nom : a?.nom ?? fr("Choisir un appareil", "Pick a device");
+  const lien_optimiser = choisi && cible && !groupe ? `/modeles/optimiser?depot=${encodeURIComponent(choisi.depot)}&appareil=${appareil}` : null;
   return (
     <>
       <Barre titre={t("Discuter")} />
       <div className="page volets discussion" style={{ ["--cols" as any]: "230px minmax(0, 1fr)" }}>
         <ListeDiscussions liste={liste} />
-        <div style={{ overflow: "auto" }}>
-          <div className="nouvelle-discussion">
-            <h2 className="titre-page" style={{ margin: 0 }}>{t("Nouvelle discussion")}</h2>
-            {textes.length === 0 ? (
-              <div className="cadre cadre-corps" style={{ display: "grid", gap: 12, justifyItems: "start" }}>
-                <p style={{ margin: 0 }}>
-                  {fr("Aucun modèle téléchargé sur le PC pour l'instant. Choisissez-en un, il sera envoyé à l'appareil au premier message.", "No model downloaded on the PC yet. Pick one: it is sent to the device with the first message.")}
-                </p>
-                <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <a className="btn principal" href="/modeles/choisir" onClick={(e) => lien(e, "/modeles/choisir")}>{t("Choisir pour moi")}</a>
-                  <a className="btn" href="/modeles/catalogue" onClick={(e) => lien(e, "/modeles/catalogue")}>{t("Explorer")}</a>
-                </span>
-              </div>
-            ) : (
-              <div className="cadre cadre-corps" style={{ display: "grid", gap: 16 }}>
-                <label className="champ-ligne">
-                  <span>{t("Modèle")}</span>
-                  <select className="champ" value={modele} onChange={(e) => setModele(e.target.value)}>
-                    {textes.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {nomModele(m.id)} · {octets(m.taille_octets)}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="champ-ligne">
-                  <span>{t("Appareil")}</span>
-                  <select className="champ" value={appareil} onChange={(e) => setAppareil(e.target.value)}>
-                    {approuves.map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.nom}{x.en_ligne ? "" : ` (${t("Hors connexion")})`}
-                      </option>
-                    ))}
+        <div className="nd">
+          {textes.length === 0 ? (
+            <div className="nd-centre">
+              <h2 className="nd-titre">{fr("Aucun modèle sur le PC", "No model on the PC")}</h2>
+              <p className="tres-faible" style={{ margin: 0, maxWidth: 420, textAlign: "center" }}>
+                {fr("Choisissez-en un : il sera envoyé à l'appareil au premier message.", "Pick one: it is sent to the device with the first message.")}
+              </p>
+              <span style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
+                <a className="btn principal" href="/modeles/choisir" onClick={(e) => lien(e, "/modeles/choisir")}>{t("Choisir pour moi")}</a>
+                <a className="btn" href="/modeles/catalogue" onClick={(e) => lien(e, "/modeles/catalogue")}>{t("Explorer")}</a>
+              </span>
+            </div>
+          ) : (
+            <div className="nd-centre">
+              <h2 className="nd-titre">{fr("Que voulez-vous demander ?", "What do you want to ask?")}</h2>
+              <form className="nd-compositeur" onSubmit={(e) => { e.preventDefault(); commencer(); }}>
+                <textarea
+                  autoFocus
+                  className="nd-saisie"
+                  rows={Math.min(8, Math.max(2, texte.split("\n").length))}
+                  placeholder={choisi?.categorie === "generation" ? fr("Décrivez l'image à créer", "Describe the image to create") : t("Écrivez un message")}
+                  value={texte}
+                  onChange={(e) => setTexte(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      commencer();
+                    }
+                  }}
+                  aria-label={t("Écrivez un message")}
+                />
+                <div className="nd-pied">
+                  <Pastille icone={<Box size={14} />} valeur={modele} etiquette={choisi ? nomModele(choisi.id) : fr("Choisir un modèle", "Pick a model")} onChange={setModele}>
+                    {textes.map((m) => <option key={m.id} value={m.id}>{nomModele(m.id)} · {octets(m.taille_octets)}</option>)}
+                  </Pastille>
+                  <Pastille icone={groupe ? <Layers size={14} /> : <Cpu size={14} />} valeur={appareil} etiquette={nomCible} enligne={enLigne} onChange={setAppareil}>
+                    {approuves.map((x) => <option key={x.id} value={x.id}>{x.nom}{x.en_ligne ? "" : ` (${t("Hors connexion")})`}</option>)}
                     {groupes.length > 0 && (
                       <optgroup label={fr("Groupes d'edges", "Edge groups")}>
-                        {groupes.map((g) => (
-                          <option key={g.id} value={`groupe:${g.id}`}>
-                            {g.nom} · {g.membres.length} edges
-                          </option>
-                        ))}
+                        {groupes.map((g) => <option key={g.id} value={`groupe:${g.id}`}>{g.nom} · {g.membres.length} edges</option>)}
                       </optgroup>
                     )}
-                  </select>
-                </label>
-                {p ? (
-                  <p className="petit faible num" style={{ margin: 0 }}>
-                    {fr("Réglages automatiques", "Automatic settings")} : {fr("contexte", "context")} {p.contexte} · KV {p.type_k} · ≈ {octets(p.estimation.total)}
-                    {p.vitesse_estimee ? ` · ≈ ${nombre(p.vitesse_estimee, 1)} tokens/s` : ""} <Verdict v={p.verdict} />
-                  </p>
-                ) : (
-                  apercu && <p className="petit erreur-texte" style={{ margin: 0 }}>{fr("Ce modèle ne tient pas dans la mémoire de cet appareil.", "This model does not fit in this device's memory.")}</p>
-                )}
-                <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="btn principal" disabled={(!p && choisi?.categorie !== "generation") || envoi || !enLigne} onClick={commencer}>
-                    {t("Commencer")}
+                  </Pastille>
+                  <span style={{ flex: 1 }} />
+                  <Dictee appareil={cible} enLigne={enLigne} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
+                  <button className="btn principal icone" aria-label={t("Envoyer")} title={t("Envoyer")} disabled={!pret}>
+                    {envoi ? <span className="point travail" /> : <ArrowUp size={15} />}
                   </button>
-                  {choisi && cible && !groupe && (
-                    <a className="btn fantome" href={`/modeles/optimiser?depot=${encodeURIComponent(choisi.depot)}&appareil=${appareil}`} onClick={(e) => lien(e, `/modeles/optimiser?depot=${encodeURIComponent(choisi.depot)}&appareil=${appareil}`)}>
-                      {t("Régler l'optimisation")}
-                    </a>
-                  )}
-                </span>
-                {!enLigne && <p className="petit tres-faible" style={{ margin: 0 }}>{groupe ? fr("Aucun edge du groupe n'est en ligne.", "No edge in the group is online.") : fr("L'appareil est hors ligne.", "The device is offline.")}</p>}
-                {groupe && <p className="petit tres-faible" style={{ margin: 0 }}>{fr("Si le modèle tient sur un edge, chaque réponse part vers celui qui a la file la plus courte. S'il est trop gros pour chacun, il est découpé entre eux (plus lent).", "If the model fits on one edge, each answer goes to the one with the shortest queue. If it is too big for each, it is split across them (slower).")}</p>}
-              </div>
-            )}
-          </div>
+                </div>
+              </form>
+              <p className="nd-note petit tres-faible">
+                {!enLigne ? (groupe ? fr("Aucun edge du groupe n'est en ligne.", "No edge in the group is online.") : fr("L'appareil est hors ligne.", "The device is offline."))
+                  : apercu && !p && choisi?.categorie !== "generation" ? <span className="erreur-texte">{fr("Ce modèle ne tient pas dans la mémoire de cet appareil : choisissez-en un plus léger.", "This model does not fit in this device's memory: pick a lighter one.")}</span>
+                  : groupe ? fr("Si le modèle tient sur un edge, chaque réponse part vers celui qui a la file la plus courte. Sinon il est découpé entre eux (plus lent).", "If the model fits on one edge, each answer goes to the one with the shortest queue. Otherwise it is split across them (slower).")
+                  : p ? (
+                    <>
+                      {fr("Réglages automatiques", "Automatic settings")} · {fr("contexte", "context")} {p.contexte} · ≈ {octets(p.estimation.total)}
+                      {p.vitesse_estimee ? ` · ≈ ${nombre(p.vitesse_estimee, 1)} tokens/s` : ""} <Verdict v={p.verdict} />
+                      {lien_optimiser && <> · <a href={lien_optimiser} onClick={(e) => lien(e, lien_optimiser)}>{t("Régler l'optimisation")}</a></>}
+                    </>
+                  ) : null}
+              </p>
+            </div>
+          )}
         </div>
       </div>
     </>

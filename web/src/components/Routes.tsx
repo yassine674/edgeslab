@@ -25,10 +25,10 @@ type EtatRoutes = {
 export function libelleRoute(r: Pick<Route, "type" | "hote" | "via" | "cable">, nom: (id: string) => string) {
   switch (r.type) {
     case "direct":
-      if (r.cable) return fr(`Câble · branché directement au PC (${r.cable})`, `Cable · plugged straight into the PC (${r.cable})`);
-      return fr(`Réseau local · ${r.hote}`, `Local network · ${r.hote}`);
-    case "via": return fr(`Câble · à travers ${nom(r.via ?? "")}`, `Cable · through ${nom(r.via ?? "")}`);
-    case "pont": return fr("Internet · lien public (secours)", "Internet · public link (fallback)");
+      if (r.cable) return fr(`Câble · PC (${r.cable})`, `Cable · PC (${r.cable})`);
+      return fr(`SSH · ${r.hote}`, `SSH · ${r.hote}`);
+    case "via": return fr(`Câble · ${nom(r.via ?? "")}`, `Cable · ${nom(r.via ?? "")}`);
+    case "pont": return fr("Funnel · appairage et secours", "Funnel · pairing and fallback");
     case "tailscale": return "Internet · Tailscale";
     default: return "Internet · iroh";
   }
@@ -40,11 +40,11 @@ type Famille = { id: string; titre: () => string; aide: () => string; types: Rou
 const familleDe = (r: Route) => (r.type === "direct" ? (r.cable ? "cable" : "local") : r.type === "via" ? "cable" : "internet");
 const FAMILLES: Famille[] = [
   { id: "local", types: ["direct"], icone: Wifi, titre: () => fr("Réseau local", "Local network"),
-    aide: () => fr("Wi-Fi ou Ethernet : le PC et l'appareil sont sur le même réseau.", "Wi-Fi or Ethernet: the PC and the device are on the same network.") },
-  { id: "cable", types: ["direct", "via"], icone: Cable, titre: () => fr("Câble, à travers un appareil", "Cable, through a device"),
+    aide: () => fr("Wi-Fi ou Ethernet : le PC et l'appareil sont sur le même réseau (SSH).", "Wi-Fi or Ethernet: the PC and the device are on the same network (SSH).") },
+  { id: "cable", types: ["direct", "via"], icone: Cable, titre: () => fr("Câble", "Cable"),
     aide: () => fr("Branché au PC par un câble, ou à un autre appareil déjà joint qui le relaie. Aucune adresse à gérer.", "Plugged into the PC by a cable, or into another device already reached, which relays it. No address to manage.") },
   { id: "internet", types: ["iroh", "tailscale", "pont"], icone: Globe, titre: () => "Internet",
-    aide: () => fr("Fonctionne depuis n'importe quel réseau, sans ouvrir de port.", "Works from any network, without opening a port.") },
+    aide: () => fr("Fonctionne depuis n'importe quel réseau, sans ouvrir de port : iroh, Tailscale, et Funnel pour l'appairage.", "Works from any network, without opening a port: iroh, Tailscale, and Funnel for pairing.") },
 ];
 
 type Ligne = { route: Route; adresses: string[] };
@@ -163,35 +163,33 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
               const ts = f.types.includes("tailscale") ? e.tailscale : null;
               const deLaFamille = e.routes.filter((r) => familleDe(r) === f.id);
               const presentes = f.types.flatMap((type) => lignesDe(type, deLaFamille));
-              // « Réseau local » et « Câble » n'ont qu'une ligne d'absence : celle de leur type principal
+              // ce que la famille n'offre pas : une seule ligne courte, l'explication est dans l'infobulle
               const absents = f.types.filter((type) => type !== "pont" && !deLaFamille.some((r) => r.type === type)
                 && !(f.id === "cable" && type === "direct") && !(f.id === "local" && e.routes.some((r) => r.cable)) && !(f.id === "cable" && type === "via" && deLaFamille.length > 0));
+              if (!presentes.length && !absents.length) return null;
               return (
                 <div key={f.id} className="rt-groupe">
-                  <div className="rt-grp">
-                    <span className="rt-grp-titre"><f.icone size={14} strokeWidth={1.8} />{f.titre()}</span>
+                  <div className="rt-grp" title={f.aide()}>
+                    <span className="rt-grp-titre"><f.icone size={13} strokeWidth={1.8} />{f.titre()}</span>
                     {ts?.installe && (
                       <span className="rt-ts">
                         <span className="petit tres-faible">
-                          {ts.actif
-                            ? ts.voulu ? fr("Tailscale allumé, reste allumé", "Tailscale on, stays on") : fr("Tailscale allumé pour la liaison en cours", "Tailscale on for the current link")
-                            : fr("Tailscale éteint, ne prend pas de mémoire", "Tailscale off, uses no memory")}
+                          {ts.actif ? (ts.voulu ? fr("Tailscale allumé", "Tailscale on") : fr("Tailscale allumé le temps de la liaison", "Tailscale on for this link")) : fr("Tailscale éteint (0 Mo)", "Tailscale off (0 MB)")}
                         </span>
                         <button className="btn petit" disabled={occupe !== null} onClick={() => agir("ts", "tailscale", { actif: !ts.actif })}>
                           {occupe === "ts" ? <RefreshCw size={13} className="tourne" /> : null}
-                          {ts.actif ? fr("Éteindre", "Turn off") : fr("Allumer Tailscale", "Turn Tailscale on")}
+                          {ts.actif ? fr("Éteindre", "Turn off") : fr("Allumer", "Turn on")}
                         </button>
                       </span>
                     )}
                   </div>
-                  <p className="rt-aide petit tres-faible">{f.aide()}</p>
                   {presentes.map((l) => {
                     const r = l.route;
                     const m = r.mesure;
                     const etat = !m ? "inconnue" : m.ok ? "ok" : "panne";
                     const meilleure = !r.active && etat === "ok" && e.routes[0]?.id === r.id;
                     return (
-                      <div key={r.id} className={`rt-ligne ${etat}${r.active ? " on" : ""}`} title={l.adresses.length > 1 ? l.adresses.join(", ") : undefined}>
+                      <div key={r.id} className={`rt-ligne ${etat}${r.active ? " on" : ""}`} title={l.adresses.length > 1 ? l.adresses.join(", ") : SURETE[r.exposition][0]}>
                         <button
                           role="radio"
                           aria-checked={r.active}
@@ -204,28 +202,19 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
                         <span className="rt-icone"><Icone type={r.type} /></span>
                         <span className="rt-texte">
                           <span className="gras">{libelleRoute(r, nom)}</span>
-                          <span className="petit tres-faible">
-                            {etat === "panne" ? m?.erreur ?? fr("injoignable", "unreachable")
-                              : r.type === "pont" ? fr("Appairage, puis secours seulement", "Pairing, then fallback only")
-                              : SURETE[r.exposition][0]}
-                          </span>
+                          {etat === "panne" && <span className="petit tres-faible">{m?.erreur ?? fr("injoignable", "unreachable")}</span>}
                         </span>
-                        <span className="rt-lat">
-                          {etat === "ok" && m?.latence_ms != null ? (
-                            <>
-                              <span className="mono">{m.latence_ms} ms</span>
-                              <span className="rt-barre"><i style={{ width: `${Math.max(6, 100 - Math.min(94, m.latence_ms))}%` }} /></span>
-                            </>
-                          ) : etat === "inconnue" ? <span className="petit tres-faible">{fr("pas mesurée", "not measured")}</span> : null}
+                        <span className="rt-mesure mono">
+                          {etat === "ok" && m?.latence_ms != null ? `${m.latence_ms} ms` : etat === "inconnue" ? <span className="petit tres-faible">{fr("pas mesurée", "not measured")}</span> : null}
                         </span>
                         <span className="rt-debit">
                           {etat === "ok" && m?.debit_mbps ? (
                             <span className="mono">{m.debit_mbps} Mbit/s</span>
                           ) : etat === "ok" ? (
                             <button className="rt-lien" disabled={occupe !== null} onClick={() => agir("d" + r.id, "routes/debit", { route: r.id })}>
-                              {occupe === "d" + r.id ? fr("Mesure…", "Measuring…") : fr("Mesurer le débit", "Measure speed")}
+                              {occupe === "d" + r.id ? fr("Mesure…", "Measuring…") : fr("Débit", "Speed")}
                             </button>
-                          ) : <span className="petit tres-faible">—</span>}
+                          ) : null}
                         </span>
                         <span className="rt-tag">
                           {r.active ? <span className="etiquette ok">{fr("En service", "In use")}</span>
@@ -237,12 +226,11 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
                   {absents.map((type) => {
                     const [titre, texte] = manque(type, e.tailscale);
                     return (
-                      <div key={type} className="rt-ligne absent">
+                      <div key={type} className="rt-ligne absent" title={texte}>
                         <span />
                         <span className="rt-icone"><Icone type={type} /></span>
                         <span className="rt-texte rt-large">
-                          <span className="gras">{type === "tailscale" ? "Tailscale" : type === "iroh" ? "iroh" : f.titre()} · {titre}</span>
-                          <span className="petit tres-faible">{texte}</span>
+                          <span className="tres-faible">{type === "tailscale" ? "Tailscale" : type === "iroh" ? "iroh" : f.titre()} · {titre}</span>
                         </span>
                         <span className="rt-tag">
                           {type === "tailscale" && e.tailscale && !e.tailscale.installe && (
@@ -258,22 +246,12 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
               );
             })}
           </div>
-          <dl className="rt-details">
-            <div><dt>{fr("Adresse", "Address")}</dt><dd className="mono">{!active ? `${a.connexion?.hote ?? "–"}:${a.connexion?.port ?? 22}`
-              : active.type === "via" ? fr(`à travers ${nom(active.via ?? "")}`, `through ${nom(active.via ?? "")}`)
-              : active.type === "direct" || active.type === "tailscale" ? `${active.hote}:${a.connexion?.port ?? 22}` : fr("tunnel, sans adresse", "tunnel, no address")}</dd></div>
-            <div><dt>{fr("Utilisateur", "User")}</dt><dd className="mono">{a.connexion?.utilisateur ?? "–"}</dd></div>
-            <div><dt>{fr("Empreinte SSH", "SSH fingerprint")}</dt><dd className="mono">{a.connexion?.empreinte ?? "–"}</dd></div>
-          </dl>
-          <p className="petit tres-faible" style={{ margin: "6px 0 0" }}>
-            {fr("La clé du PC est bridée sur l'appareil : pas de terminal, seulement l'agent EdgesLab.", "The PC key is restricted on the device: no terminal, only the EdgesLab agent.")}
+          <p className="rt-identite petit tres-faible" title={fr("La clé du PC est bridée sur l'appareil : pas de terminal, seulement l'agent EdgesLab.", "The PC key is restricted on the device: no terminal, only the EdgesLab agent.")}>
+            <span>{fr("Identité", "Identity")} <span className="mono">{a.id.slice(0, 8)}</span></span>
+            <span>{fr("Empreinte SSH", "SSH fingerprint")} <span className="mono">{a.connexion?.empreinte ?? "–"}</span></span>
+            <span>{fr("Utilisateur", "User")} <span className="mono">{a.connexion?.utilisateur ?? "–"}</span></span>
+            {e.journal.length > 0 && <span>{fr("Dernier changement", "Last change")} {new Date(e.journal[e.journal.length - 1].t * 1000).toLocaleTimeString()}</span>}
           </p>
-          {e.journal.length > 0 && (
-            <p className="petit tres-faible" style={{ margin: "8px 0 0" }}>
-              {fr("Dernier changement : ", "Last change: ")}
-              {new Date(e.journal[e.journal.length - 1].t * 1000).toLocaleTimeString()} · {e.journal[e.journal.length - 1].raison}
-            </p>
-          )}
         </div>
       </Depliable>
     </Groupe>
