@@ -1,6 +1,6 @@
 // Plan de travail à noeuds (design « interactive-workflow-blueprint ») : cartes reliées par des courbes où circule un
 // signal. Dans EdgesLab il montre les étapes d'un travail en cours (voir ../Raisonnement.tsx) : rien à dessiner à la main.
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import {
   ReactFlow, Handle, Position, getBezierPath, useReactFlow,
   type Node, type Edge, type NodeProps, type EdgeProps,
@@ -8,7 +8,7 @@ import {
 import "@xyflow/react/dist/style.css";
 
 export type EtatNoeud = "fait" | "cours" | "attente";
-export type DonneesNoeud = { role: string; label: string; etat: EtatNoeud; choisi: boolean; detail?: string; puce?: string; niveau?: "ok" | "attention" | "mal" };
+export type DonneesNoeud = { role: string; label: string; etat: EtatNoeud; choisi: boolean; detail?: string; puce?: string; niveau?: "ok" | "attention" | "mal"; icone?: ReactNode };
 export type NoeudFlux = Node<DonneesNoeud, "blueprint">;
 
 const glyphes: Record<EtatNoeud, string> = {
@@ -21,7 +21,7 @@ function Noeud({ data }: NodeProps<NoeudFlux>) {
   return <div className="wb-node" data-etat={data.etat} data-niveau={data.etat === "fait" ? data.niveau : undefined} data-selected={data.choisi}>
     <Handle type="target" position={Position.Left} />
     <div className="wb-node-head">
-      <span className="wb-glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={data.etat === "fait" && (data.niveau === "mal" || data.niveau === "attention") ? "M12 6.5v7 M12 17.5h.01" : glyphes[data.etat]} /></svg></span>
+      {data.icone ? <span className="wb-glyph wb-icone">{data.icone}<i className="wb-badge" data-etat={data.etat}>{data.etat === "fait" && <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>}</i></span> : <span className="wb-glyph"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={data.etat === "fait" && (data.niveau === "mal" || data.niveau === "attention") ? "M12 6.5v7 M12 17.5h.01" : glyphes[data.etat]} /></svg></span>}
       <div><strong>{data.role}</strong><small>{data.label}</small></div>
     </div>
     <div className="wb-node-body"><p>{data.detail ?? "…"}</p>{data.puce && <span>{data.puce}</span>}</div>

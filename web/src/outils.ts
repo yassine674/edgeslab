@@ -104,7 +104,8 @@ export function naviguer(chemin: string, remplacer = false) {
   if (remplacer) history.replaceState(null, "", chemin);
   else history.pushState(null, "", chemin);
   abonnes.forEach((f) => f());
-  document.querySelector(".page")?.scrollTo(0, 0);
+  // un simple réglage (remplacer) ne doit pas faire remonter la page ; un vrai changement de page, si
+  if (!remplacer) document.querySelector(".page")?.scrollTo(0, 0);
 }
 
 export function useRoute(): { chemin: string; parties: string[]; params: URLSearchParams } {

@@ -73,8 +73,19 @@ function Segments<T extends string>({ valeur, options, changer }: { valeur: T; o
   );
 }
 
+const COULEURS: [string, string, string, string][] = [
+  ["menthe", "Menthe", "Mint", "#3ecf8e"], ["violet", "Violet", "Violet", "#8b6cff"], ["or", "Or", "Gold", "#f5b942"], ["cyan", "Cyan", "Cyan", "#2fc4dc"],
+  ["rose", "Rose", "Pink", "#f0568a"], ["graphite", "Graphite", "Graphite", "#71717a"], ["bleu", "Bleu", "Blue", "#5a78f0"],
+];
+
 function Apparence() {
   const langue = useLangue();
+  const [accent, setAccent] = useState(document.documentElement.dataset.accent || "menthe");
+  const reglerCouleur = (x: string) => {
+    document.documentElement.dataset.accent = x;
+    try { localStorage.setItem("edgeslab.accent", x); } catch { /* rien */ }
+    setAccent(x);
+  };
   const [theme, setTheme] = useState(document.documentElement.dataset.theme || "dark");
   const regler = (x: string) => {
     document.documentElement.dataset.theme = x;
@@ -92,6 +103,18 @@ function Apparence() {
         titre={fr("Thème", "Theme")}
         description={fr("Sombre ou clair, retenu sur ce navigateur", "Dark or light, remembered in this browser")}
         droite={<Segments valeur={theme} options={[["dark", fr("Sombre", "Dark")], ["light", fr("Clair", "Light")]]} changer={regler} />}
+      />
+      <Rangee
+        icone={<Palette size={20} strokeWidth={1.6} />}
+        titre={fr("Couleur d'accent", "Accent colour")}
+        description={fr("Boutons, sélections et étapes de toute l'application", "Buttons, selections and steps across the whole app")}
+        droite={
+          <span className="pm-couleurs" role="radiogroup" aria-label={fr("Couleur d'accent", "Accent colour")}>
+            {COULEURS.map(([k, f, e, c]) => (
+              <button key={k} type="button" role="radio" aria-checked={accent === k} aria-label={fr(f, e)} title={fr(f, e)} className="pm-couleur" style={{ ["--c" as any]: c }} onClick={() => reglerCouleur(k)} />
+            ))}
+          </span>
+        }
       />
       <Rangee
         icone={<Languages size={20} strokeWidth={1.6} />}

@@ -1217,6 +1217,24 @@ def _appareils_de_recherche(choisi=None):
     return [a for a in list(tous.values()) + groupes if not choisi or a["id"] == choisi]
 
 
+@app.get("/api/guide/appareils")
+async def api_guide_appareils():
+    """Les cibles possibles de « Pour mes appareils » (chaque appareil approuvé, puis chaque groupe) avec leur budget mémoire
+    et la vitesse de leur disque : ce qui décide ce qu'on peut leur proposer."""
+    sortie = []
+    for a in _appareils_de_recherche():
+        p = a["profil"]
+        groupe = a["id"].startswith("groupe:")
+        disque = p.get("debit_disque_go_s")
+        support = p.get("support_disque")
+        sortie.append({"id": a["id"], "nom": a["nom"], "groupe": groupe,
+                       "budget": E.budget(p["ram_totale"], p["ram_disponible"]),
+                       "disque": {"debit_go_s": disque or E.DEBIT_DISQUE_DEFAUT.get(support, E.DEBIT_DISQUE_DEFAUT["emmc"]),
+                                  "mesure": bool(disque), "support": support},
+                       "acceleration": p.get("acceleration"), "bande_passante_go_s": p.get("bande_passante_go_s")})
+    return sortie
+
+
 @app.post("/api/guide")
 async def api_guide(corps: dict):
     """Chercher pour mon besoin : {usage, curseur: intelligence|equilibre|rapidite, francais, textes_longs, appareil?}.

@@ -7,7 +7,7 @@ import WorkflowBlueprint, { type EtatNoeud } from "./ui/interactive-workflow-blu
 export type EtapeRz = { cle: string; titre: string; sous: string };
 export type LigneRz = { etape: string; niveau: "ok" | "mal" | "info" | "attention" | "lu"; texte: string; valeur?: string };
 
-export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions }: {
+export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions, seulActif = false, ecart = 222, icones }: {
   titre: string;
   sous?: string;
   etapes: EtapeRz[];
@@ -15,12 +15,15 @@ export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions
   actif: number;               // index de l'étape en cours ; >= etapes.length : tout est fini
   pied?: ReactNode;            // phrase de résultat
   actions?: ReactNode;         // boutons (Appliquer, Interrompre...)
+  icones?: Record<string, ReactNode>;   // une icône par étape (clé de l'étape)
+  ecart?: number;              // distance entre deux étapes sur le plan
+  seulActif?: boolean;         // ne montrer que les lignes de l'étape en cours (les autres réapparaissent quand leur tour vient)
 }) {
   const [sel, setSel] = useState<string | null>(null);
   const fini = actif >= etapes.length;
   const etatDe = (i: number): EtatNoeud => (i < actif ? "fait" : i === actif ? "cours" : "attente");
   return (
-    <section className="rz" aria-label={titre}>
+    <section className="rz" aria-label={titre} style={{ ["--rz-prog" as any]: Math.min(1, actif / etapes.length) }}>
       <header className="rz-tete">
         <span><i className={`rz-pt${fini ? " fini" : ""}`} />{titre}</span>
         {sous && <span className="mono">{sous}</span>}
@@ -32,8 +35,8 @@ export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions
           const dernier = [...lignes].reverse().find((l) => l.etape === e.cle);
           const pire = lignes.filter((l) => l.etape === e.cle).some((l) => l.niveau === "mal") ? "mal" : lignes.some((l) => l.etape === e.cle && l.niveau === "attention") ? "attention" : "ok";
           return {
-            id: e.cle, type: "blueprint" as const, position: { x: i * 222, y: i % 2 ? 56 : 0 },
-            data: { role: e.titre, label: e.sous, etat: etatDe(i), choisi: sel === e.cle, detail: dernier?.texte, puce: dernier?.valeur, niveau: pire as "ok" | "attention" | "mal" },
+            id: e.cle, type: "blueprint" as const, position: { x: i * ecart, y: i % 2 ? 56 : 0 },
+            data: { role: e.titre, label: e.sous, etat: etatDe(i), choisi: sel === e.cle, detail: dernier?.texte, puce: dernier?.valeur, niveau: pire as "ok" | "attention" | "mal", icone: icones?.[e.cle] },
           };
         })}
         edges={etapes.slice(1).map((e, i) => ({ id: e.cle, source: etapes[i].cle, target: e.cle, type: "blueprint", data: { etat: etatDe(i + 1) } }))}
@@ -41,6 +44,7 @@ export function Raisonnement({ titre, sous, etapes, lignes, actif, pied, actions
       <div className="rz-lignes">
         {etapes.map((e, i) => {
           if (sel !== null && sel !== e.cle) return null;
+          if (seulActif && i !== Math.min(actif, etapes.length - 1)) return null;
           const siennes = lignes.filter((l) => l.etape === e.cle);
           const etat = etatDe(i);
           return (

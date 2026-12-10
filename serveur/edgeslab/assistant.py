@@ -30,7 +30,7 @@ PRIORITES = {
 }
 CONTEXTE_COURT, CONTEXTE_LONG = 4096, 16384
 GARDES = 3
-GARDES_GUIDE = 8
+GARDES_GUIDE = 60
 
 
 def _n(v, d=1):
@@ -78,7 +78,10 @@ def evaluer(modele, appareil, besoin, mesurees=None):
         return None
     contexte = CONTEXTE_LONG if besoin.get("textes_longs") else CONTEXTE_COURT
     versions = [{**v, "exacte": True, "source": "huggingface"} for v in modele["versions"]]
-    p = O.proposer(modele["architecture"], versions, appareil["profil"], prio["objectif"], contexte)["proposition"]
+    prop = O.proposer(modele["architecture"], versions, appareil["profil"], prio["objectif"], contexte)
+    p = prop["proposition"]
+    if not p and besoin.get("streaming") and prop["streaming"]:
+        return _evaluer_streaming(modele, appareil, besoin, prop["streaming"], contexte)
     if not p:
         return {"depot": modele["depot"], "nom": modele["nom"], "trop_gros": True}
 
@@ -128,6 +131,33 @@ def evaluer(modele, appareil, besoin, mesurees=None):
             "note": round(100 * note), "vitesse": vitesse if seuil else None, "vitesse_mesuree": bool(mesuree), "memoire": total,
             "utilisable": utilisable, "verdict": p["verdict"], "contexte": p["contexte"], "nb_param": modele.get("nb_param"),
             "raisons": raisons, "alertes": alertes}
+
+
+def _evaluer_streaming(modele, appareil, besoin, st, contexte):
+    """Rien ne tient en RAM mais l'utilisateur accepte le streaming : le modèle tourne en lisant ses poids
+    sur le disque. Vitesse = débit du disque / octets lus par jeton (estimation.streaming), jamais mesurée ici."""
+    usage = besoin.get("usage", "discussion")
+    prio = PRIORITES.get(besoin.get("priorite"), PRIORITES["qualite"])
+    seuil = USAGES[usage]["seuil"]
+    bits = E.bits(st["format"], st["taille_octets"], modele.get("nb_param"))
+    q = note_qualite(modele.get("nb_param")) * facteur_compression(bits)
+    vitesse = st["tokens_s"]
+    v = 0.5 if not seuil or not vitesse else min(1.0, vitesse / seuil)
+    # la vitesse compte moins quand on a accepté d'attendre : la qualité décide
+    note = 0.8 * q + 0.2 * v if prio["qualite"] >= 0.5 else prio["vitesse"] * v + prio["qualite"] * q
+    note *= 0.9
+    utilisable = E.budget(appareil["profil"]["ram_totale"], appareil["profil"]["ram_disponible"])["utilisable"]
+    source = "mesuré" if st["debit_mesure"] else "supposé d'après le type de disque"
+    raisons = [f"Ne tient pas en mémoire : tourne en lisant ses poids sur le disque ({_o(st['taille_octets'])}).",
+               f"≈ {_n(vitesse)} tokens/s attendus, disque à {_n(st['debit_disque_go_s'], 2)} Go/s ({source})."]
+    if st.get("moe"):
+        raisons.append("Modèle à experts : seule une partie des poids est lue pour chaque jeton.")
+    alertes = ["Réponses lentes : adapté aux tâches où l'on peut attendre, pas à une discussion fluide."] if seuil and vitesse < seuil / 2 else []
+    return {"depot": modele["depot"], "nom": modele["nom"], "format": st["format"], "modele": f"{modele['depot']}:{st['format']}",
+            "note": round(100 * note), "vitesse": vitesse if seuil else None, "vitesse_mesuree": False, "memoire": st["residents"],
+            "utilisable": utilisable, "verdict": "streaming", "contexte": st["contexte"], "nb_param": modele.get("nb_param"),
+            "raisons": raisons, "alertes": alertes, "streaming": {"debit_disque_go_s": st["debit_disque_go_s"], "debit_mesure": st["debit_mesure"],
+                                                                  "taille_octets": st["taille_octets"], "moe": bool(st.get("moe"))}}
 
 
 def recommander(besoin, selection, appareils, mesurees=None, gardes=GARDES):

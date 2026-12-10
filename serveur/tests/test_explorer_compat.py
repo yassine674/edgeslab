@@ -32,3 +32,12 @@ async def test_compat_par_appareil(monkeypatch):
     assert c["pi"]["verdict"] == "streaming" and c["pi"]["streaming"]["tokens_s"] > 0 and not c["pi"]["streaming"]["debit_mesure"]
     assert r["indisponibles"] == ["org/sans-gguf"] and r["a_lire"] == []
     assert [a["id"] for a in r["appareils"]] == ["nano", "pi"]
+
+
+async def test_cibles_de_pour_mes_appareils(monkeypatch):
+    nano = appareil("nano", 3)
+    nano["profil"]["support_disque"] = "sd_emmc"
+    monkeypatch.setattr(A, "_appareils_de_recherche", lambda choisi=None: [nano, appareil("groupe:g", 6)])
+    r = await A.api_guide_appareils()
+    assert [c["id"] for c in r] == ["nano", "groupe:g"] and [c["groupe"] for c in r] == [False, True]
+    assert r[0]["budget"]["utilisable"] > 0 and r[0]["disque"] == {"debit_go_s": 0.09, "mesure": False, "support": "sd_emmc"}

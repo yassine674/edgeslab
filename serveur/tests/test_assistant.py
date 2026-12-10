@@ -80,3 +80,16 @@ def test_vitesses_mesurees_mediane():
          for v in (5, 9, 7)] + [{"sous_type": "chauffe", "etat": "termine", "appareil": "a", "modele": "m",
                                  "resultat": {"ecriture_tokens_s": 1}}]
     assert A.vitesses_mesurees(t) == {("a", "m"): 7}
+
+
+def test_streaming_accepte_garde_les_modeles_trop_gros_en_ram():
+    petit = appareil("pi-2go", ram=2, dispo=1.5)
+    petit["profil"]["support_disque"] = "nvme"
+    sans = A.recommander({"usage": "discussion", "priorite": "intelligence"}, SELECTION, [petit])[0]
+    avec = A.recommander({"usage": "discussion", "priorite": "intelligence", "streaming": True}, SELECTION, [petit])[0]
+    en_streaming = [e for e in avec["recommandes"] + avec["autres"] if e["verdict"] == "streaming"]
+    assert not any(e["verdict"] == "streaming" for e in sans["recommandes"] + sans["autres"])
+    assert en_streaming, "avec le streaming, un modèle trop gros pour la RAM doit être proposé"
+    e = en_streaming[0]
+    assert e["streaming"]["debit_disque_go_s"] > 0 and e["vitesse_mesuree"] is False
+    assert any("disque" in r for r in e["raisons"])

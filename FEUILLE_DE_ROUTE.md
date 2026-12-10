@@ -327,3 +327,61 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [ ] Google AI Edge Gallery (Apache 2.0, github.com/google-ai-edge/gallery) : accueil par cas d'usage avec « N modèles » par tuile, sélecteur de modèle en puce dans l'en-tête, benchmark intégré. Captures dans carriere/design_references/google_ai_edge_gallery_*.
 - [x] Accueil du catalogue par cas d'usage : 8 tuiles ; un clic filtre les recommandés ou lance la recherche.
 - [ ] Étudier exo et distributed-llama (répartition d'un modèle entre appareils) pour la fonction Groupe.
+
+## Revue 18 : Explorer = recherche seule
+- [x] Tuiles par cas d'usage déplacées dans « Choisir pour moi » (section « Pour quoi faire ? »).
+- [x] Explorer : plus de barre latérale, de « Essayer », de « Recommandés » ni de « Guide du catalogue » (doublons de Choisir pour moi). Recherche en haut (raccourci « / »), capacités en pastilles, Tâche / Taille / Licence / Langue en listes, puis Tient sur / Tout, Tient en RAM, + Streaming / Tri.
+- [x] AssistantCatalogue.tsx supprimé (remplacé par Choisir pour moi).
+
+## Revue 19 : « Choisir pour moi » en parcours (étape B1)
+
+- Look final (choix B de Yassine) : fenêtre de workflow (blueprint d'origine) avec les étapes Appareil → Besoin → Vitesse → Recherche → Classement, la question en cours dessous en listes plates (plus de grosses cartes colorées). Parcours en 3 étapes : Appareil (budget mémoire utilisable + débit du disque, mesuré ou supposé, pour chaque appareil et groupe), Besoin (phrase, usage, domaine, affiner), Vitesse (intelligence / équilibré / rapidité + question streaming).
+- Le streaming accepté (`streaming=1`) fait chercher des modèles jusqu'à 4 × la RAM (`guide.STREAMING_FACTEUR`) et les classe avec le verdict « streaming » (`assistant._evaluer_streaming`), vitesse = débit du disque / octets lus par jeton.
+- Nouvelle route `GET /api/guide/appareils` (budget et disque de chaque cible).
+- À faire : B2 résultats (3 à 5 classés avec raison, un seul bouton « Lancer sur … », non-tenant repliés), B3 passerelles Explorer ↔ Choisir, B4 partage d'un groupe + historique des vitesses mesurées.
+
+## Revue 20 : « Choisir pour moi » refait (retour de Yassine)
+
+- Les préférences sont gardées (`localStorage`, clé `edgeslab.choisir.preferences`) : en revenant sur l'onglet on retrouve les résultats ; « Modifier mes préférences » rouvre le parcours.
+- Parcours : un clic sur un appareil passe à l'étape suivante ; plus de workflow dans le parcours.
+- Le workflow (Appareil, Besoin, Vitesse, Hugging Face) n'est plus qu'une courte animation au lancement de la recherche (~3 s), puis les résultats.
+- `naviguer(..., true)` ne remonte plus la page (c'était le saut en haut quand on cliquait un usage).
+- Résultats : un « meilleur choix » en grand, puis des cartes (mémoire, vitesse, raisons, « Lancer sur … »), onglets par appareil, les modèles qui ne tiennent pas repliés avec « Les voir en streaming ».
+- À faire : passerelles Explorer ↔ Choisir, historique des vitesses mesurées, partage d'un groupe.
+
+## Revue 21 : retours sur « Choisir pour moi »
+
+- Le workflow reste affiché jusqu'à la vraie réponse de Hugging Face (au moins ~4 s), avec sous chaque étape les données collectées (mémoire, disque, usage, priorité, modèles trouvés, fiches lues, modèles retenus).
+- Plus de modèles : 12 en cartes (au lieu de 8), jusqu'à 24 candidats lus sur Hugging Face (au lieu de 10), et les suivants en cartes derrière « Voir N modèles de plus ». Les listes en texte (« Possibles aussi », « Trop gros ») et la phrase d'avertissement sont supprimées ; les modèles trop gros se voient d'un clic en streaming.
+- Écriture réduite (titres, chiffres, raisons).
+
+## Revue 22 : workflow d'attente étape par étape, défilement des résultats
+
+- Chaque étape du workflow (Appareil, Besoin, Vitesse, Hugging Face) a son petit texte, puis ses vérifications qui arrivent une à une ; l'étape suivante démarre quand la précédente a fini, et la dernière attend la vraie réponse de Hugging Face.
+- Résultats : jusqu'à 60 candidats lus (40 par requête), tous classés ; 13 affichés d'abord, puis 12 de plus à chaque fois qu'on arrive en bas (ou bouton « Voir plus »).
+
+## Revue 23 : workflow de recherche plus moderne
+
+- Sous le workflow, seules les lignes de l'étape en cours sont affichées (2 à 4) ; à l'étape suivante l'écran se vide puis ses propres lignes arrivent (`Raisonnement` : `seulActif`, `ecart`).
+- Look : verre dépoli, lueur sur l'étape en cours, coche verte pleine pour les étapes finies, étapes à venir en pointillés, traits fins en dégradé, fond à points qui s'efface sur les bords.
+
+## Revue 24 : workflow de recherche, deuxième passe de look
+
+- Fond en aurore douce animée (bleu, vert, violet) derrière une grille de points très légère ; barre de progression fine sous l'en-tête.
+- Nœuds : bordure dégradée (verte quand l'étape est finie, bleu vers vert quand elle est en cours), icône propre à chaque étape (appareil, besoin, vitesse, recherche) avec une pastille d'état. Les lignes bleu vers vert entre les étapes sont gardées.
+
+## Revue 25 : accent et fond de « Choisir pour moi »
+
+- Plus de bleu : accent « encre » (noir en clair, blanc en sombre) limité à la rubrique (`.pv2`, `.rs`) ; le vert reste réservé aux étapes réussies, l'ambre aux alertes.
+- Workflow : fond technique à quadrillage fin (deux échelles) qui s'estompe sur les bords, à la place de l'aurore colorée.
+
+## Revue 26 : retour sur le rythme et les couleurs
+
+- Animation de recherche raccourcie : environ 2,5 s si Hugging Face répond vite (300 ms par texte d'étape, 190 ms par vérification, 0,7 s à la fin).
+- Accent corail (orange chaud) à la place de l'encre, trop terne : `#ff8a5b` en sombre, `#e2552b` en clair. Les barres de mémoire sont vertes (ça tient), le vert reste pour les étapes réussies, l'ambre pour les alertes.
+
+## Revue 27 : couleur d'accent au choix
+
+- Paramètres, « Apparence et langue » : 7 couleurs (Menthe par défaut, Violet, Or, Cyan, Rose, Graphite, Bleu), chacune réglée pour le thème clair et sombre. Le choix vaut pour toute l'application et reste retenu sur ce navigateur.
+- Les boutons principaux suivent la couleur choisie (ils étaient blancs ou noirs). Le corail de la revue 26 est retiré.
+- Le vert reste réservé à « ça tient » et aux étapes réussies, l'ambre aux alertes.

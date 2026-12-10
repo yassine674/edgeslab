@@ -34,7 +34,7 @@ AUTRES = {
 }
 CURSEURS = ("intelligence", "equilibre", "rapidite")
 CURSEUR_VERS_PRIORITE = {"intelligence": "intelligence", "equilibre": "equilibre", "rapidite": "rapide"}
-MAX_CANDIDATS = 10
+MAX_CANDIDATS = 60
 GO_PAR_MD_PARAMETRES = 0.62      # ordre de grandeur d'un modèle en Q4 : ~0,6 Go par milliard de paramètres
 
 
@@ -45,6 +45,9 @@ def taille_annoncee(nom):
         return None
     v = float(m.group(1).replace(",", "."))
     return v if m.group(2) in "bB" else v / 1000
+
+
+STREAMING_FACTEUR = 4      # avec le streaming, un modèle jusqu'à ~4 fois la RAM reste envisageable
 
 
 def tient_peut_etre(nom, ram_totale):
@@ -94,7 +97,7 @@ français francais french anglais english arabe code coder programmer discuter d
 ecrire écrire document documents long longs generer génerer générer genere génère creer créer faire donne veux the for with and""".split())
 FAMILLES = ("llama", "qwen", "gemma", "mistral", "phi", "smollm", "deepseek", "granite", "falcon")
 LICENCES_LIBRES = {"apache-2.0", "mit", "bsd-3-clause", "bsd-2-clause", "cc0-1.0", "cc-by-4.0"}
-MAX_PRECIS = 20
+MAX_PRECIS = 40
 
 
 def termes(mots="", themes=()):
@@ -150,7 +153,7 @@ async def candidats(catalogue, usage, ram_totale, tri="downloads", proteges=None
     `proteges` (s'il est fourni) pour être montré avec un cadenas, au lieu d'être caché."""
     a_jeton = getattr(catalogue, "a_jeton_hf", False)
     cfg = USAGES_LIVE[usage]
-    reponses = await asyncio.gather(*(catalogue.rechercher(q, cfg["categorie"], tri, 20) for q in cfg["requetes"]),
+    reponses = await asyncio.gather(*(catalogue.rechercher(q, cfg["categorie"], tri, 40) for q in cfg["requetes"]),
                                     return_exceptions=True)
     vus, sortie = set(), []
     for r in reponses:
@@ -216,7 +219,7 @@ async def guider(catalogue, besoin, appareils, mesurees, media=(), rapide=False,
         return not langue or not m.get("langues") or langue in m["langues"] or "multilingual" in m["langues"]
 
     async def pour(a):
-        ram = a["profil"]["ram_totale"]
+        ram = a["profil"]["ram_totale"] * (STREAMING_FACTEUR if besoin.get("streaming") else 1)   # streaming : on regarde plus gros que la RAM
         proteges, trouves, lus, attente = [], [], [], []
         if not rapide:        # rapide : la sélection de l'application seulement, sans réseau (réponse immédiate)
             try:
@@ -229,7 +232,7 @@ async def guider(catalogue, besoin, appareils, mesurees, media=(), rapide=False,
                 trouves = [d for d in trouves if convient(d, besoin, ram)]
             lus = [m for m in await fiches(catalogue, trouves, usage, besoin.get("francais"), budget, attente) if parle(m)]
         # dépôts trouvés dont la fiche n'est pas encore lue : l'interface redemande, la liste se complète
-        etape = {"appareil": a["id"], "nom": a["nom"], "ram": ram, "trouves": len(trouves), "lus": len(lus), "a_lire": len(attente)}
+        etape = {"appareil": a["id"], "nom": a["nom"], "ram": a["profil"]["ram_totale"], "trouves": len(trouves), "lus": len(lus), "a_lire": len(attente)}
         deja = {m["depot"] for m in lus}
         # la sélection fixe complète une recherche générale (et marche hors ligne) ; jamais une recherche précise
         retenus = [] if groupes else [s for s in catalogue.selection() if usage in (s.get("usages") or []) and s["depot"] not in deja
@@ -241,7 +244,7 @@ async def guider(catalogue, besoin, appareils, mesurees, media=(), rapide=False,
                 for x in reco["recommandes"] + reco["autres"]]
         tous.sort(key=lambda x: -len(x["correspond"] or []))          # tri stable : à égalité, la note d'origine
         reco = {**reco, "recommandes": tous[:AS.GARDES_GUIDE], "autres": tous[AS.GARDES_GUIDE:]}
-        return etape, {**reco, "ram": ram, "proteges": sorted(proteges, key=lambda p: -p["telechargements"])[:6]}
+        return etape, {**reco, "ram": a["profil"]["ram_totale"], "proteges": sorted(proteges, key=lambda p: -p["telechargements"])[:6]}
 
     resultats = await asyncio.gather(*(pour(a) for a in appareils))
     etapes, sortie = [r[0] for r in resultats], [r[1] for r in resultats]

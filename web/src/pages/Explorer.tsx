@@ -1,7 +1,7 @@
-import { Brain, Code2, Download, Drama, Eye, Heart, Languages, Lock, LockOpen, MessageSquare, Mic, PenLine, RefreshCw, ScrollText, Search, ShieldOff, Sigma, SlidersHorizontal, Sparkles, Wrench, X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Brain, Code2, LayoutGrid, Layers, List, SlidersHorizontal, Download, Drama, Eye, Heart, Languages, Lock, LockOpen, RefreshCw, ScrollText, Search, ShieldOff, Sigma, Wrench, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { api, useEtat } from "../api";
-import { MarqueAppareil, Squelette, Verdict } from "../components/commun";
+import { Squelette, Verdict } from "../components/commun";
 import { LogoModele } from "../components/LogoModele";
 import { langueActuelle } from "../i18n";
 import { compact, depuis, lien, naviguer, octets, parametres, useRoute } from "../outils";
@@ -35,14 +35,6 @@ const TRIS: [string, string, string][] = [
   ["trendingScore", "Tendances", "Trending"], ["downloads", "Plus téléchargés", "Most downloads"], ["likes", "Plus aimés", "Most likes"],
   ["createdAt", "Plus récents", "Newest"], ["lastModified", "Mis à jour récemment", "Recently updated"],
 ];
-const EXEMPLES: [string, string, string][] = [
-  ["Un assistant pour la cybersécurité", "A cybersecurity assistant", "q=un+assistant+pour+la+cybersécurité"],
-  ["Sans censure", "Uncensored", "q=sans+censure"],
-  ["Mixture of experts", "Mixture of experts", "moe=1"],
-  ["Pour apprendre les maths", "To learn maths", "q=un+tuteur+de+maths"],
-  ["Embeddings multilingues", "Multilingual embeddings", "tache=feature-extraction&q=multilingual"],
-];
-
 // Ce qu'un modèle sait faire (déduit côté serveur du modèle de conversation, des étiquettes et du nom)
 const CAPACITES: Record<string, [string, string, typeof Eye]> = {
   vision: ["Vision", "Vision", Eye],
@@ -66,18 +58,6 @@ const AIDE_CAPACITES: Record<string, [string, string]> = {
   sans_censure: ["Refuse moins de demandes", "Refuses fewer requests"],
   jeu_de_role: ["Incarne des personnages", "Plays characters"],
 };
-// Accueil par cas d'usage (idée de Google AI Edge Gallery) : on part de ce qu'on veut faire, pas du nom d'un modèle.
-// `usage` relie la tuile à la sélection de l'application (donnees/selection.json) ; sans lui, un clic lance la recherche.
-const TUILES: { cle: string; usage?: string; adresse: string; icone: LucideIcon; teinte: number; f: [string, string]; e: [string, string] }[] = [
-  { cle: "discuter", usage: "discussion", adresse: "tache=text-generation", icone: MessageSquare, teinte: 250, f: ["Discuter", "Parler à un assistant"], e: ["Chat", "Talk to an assistant"] },
-  { cle: "ecrire", usage: "redaction", adresse: "tache=summarization", icone: PenLine, teinte: 35, f: ["Écrire et résumer", "Rédiger, reformuler, résumer"], e: ["Write and summarise", "Draft, rephrase, summarise"] },
-  { cle: "code", usage: "code", adresse: "cap=code", icone: Code2, teinte: 150, f: ["Programmer", "Compléter et expliquer du code"], e: ["Code", "Complete and explain code"] },
-  { cle: "images", usage: "images", adresse: "cap=vision", icone: Eye, teinte: 320, f: ["Comprendre des images", "Décrire une photo, lire un schéma"], e: ["Understand images", "Describe a photo, read a diagram"] },
-  { cle: "raisonner", usage: "raisonnement", adresse: "cap=raisonnement", icone: Brain, teinte: 285, f: ["Raisonner et calculer", "Problèmes, maths, logique"], e: ["Reason and calculate", "Problems, maths, logic"] },
-  { cle: "documents", usage: "documents", adresse: "cap=contexte_long", icone: ScrollText, teinte: 80, f: ["Lire des documents", "Longs textes, contrats, rapports"], e: ["Read documents", "Long texts, contracts, reports"] },
-  { cle: "sens", adresse: "tache=feature-extraction", icone: Sparkles, teinte: 195, f: ["Chercher par le sens", "Embeddings pour retrouver un passage"], e: ["Search by meaning", "Embeddings to find a passage"] },
-  { cle: "voix", adresse: "tache=automatic-speech-recognition", icone: Mic, teinte: 10, f: ["Parler et écouter", "Transcrire la voix en texte"], e: ["Speak and listen", "Turn speech into text"] },
-];
 const tailleContexte = (n: number) => (n >= 1048576 ? `${Math.round(n / 1048576)} M` : `${Math.round(n / 1024)} K`);
 
 function Capacite({ id, petit }: { id: string; petit?: boolean }) {
@@ -101,14 +81,14 @@ type Compat = { verdict: string; format: string | null; total: number | null; vi
 type ReponseCompat = { compat: Record<string, Record<string, Compat>>; indisponibles: string[]; a_lire: string[]; appareils: { id: string; nom: string }[] };
 
 // image de profil de l'auteur (comme sur Hugging Face) ; à défaut, le monogramme du modèle
-function Avatar({ auteur, nom }: { auteur: string; nom: string }) {
+export function Avatar({ auteur, nom }: { auteur: string; nom: string }) {
   const [echec, setEchec] = useState(false);
   if (echec) return <LogoModele nom={nom} />;
   return <img className="avatar-hf" src={`/api/catalogue/avatar?auteur=${encodeURIComponent(auteur)}`} alt="" loading="lazy" onError={() => setEchec(true)} />;
 }
 
 // Explorer : la recherche de Hugging Face dans l'application, avec en plus « est-ce que ça tient sur mes appareils ? »
-export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactNode }) {
+export function Explorer() {
   const { params } = useRoute();
   const q = params.get("q") ?? "";
   const tache = params.get("tache") ?? "";
@@ -251,63 +231,74 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
   const tient = (x: Resultat) => !compat[x.depot] || Object.values(compat[x.depot]).some((c) => c.verdict !== "trop_gros" && (modeTient === "2" || c.verdict !== "streaming"));
   const visibles = liste.filter((x) => !seulementTient || (!indispo.has(x.depot) && tient(x)));
 
-  // recommandés pour les edges (sélection de l'application) : affichés tant qu'on ne cherche rien
-  const [selection, setSelection] = useState<any[] | null>(null);
-  const [toutVoir, setToutVoir] = useState(false);
-  const [usage, setUsage] = useState<string | null>(null);        // tuile choisie : ne garde que les recommandés de ce cas d'usage
-  const [filtresOuverts, setFiltresOuverts] = useState(false);          // sur petit écran seulement : les filtres se replient
   const [groupes, setGroupes] = useState<{ id: string; nom: string }[]>([]);
   useEffect(() => {
     api<{ id: string; nom: string }[]>("/api/groupes").then(setGroupes, () => {});
   }, []);
-  const [compatSel, setCompatSel] = useState<Record<string, Record<string, any>>>({});
-  const cleAppareils = approuves.map((a) => `${a.id}:${a.en_ligne}`).join(",");
+  // « / » met le curseur dans la recherche, comme sur Hugging Face
+  const champRecherche = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    api<any[]>("/api/catalogue/selection").then(setSelection).catch(() => setSelection([]));
+    const touche = (e: KeyboardEvent) => {
+      const cible = e.target as HTMLElement;
+      if (e.key === "/" && !["INPUT", "SELECT", "TEXTAREA"].includes(cible.tagName)) {
+        e.preventDefault();
+        champRecherche.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", touche);
+    return () => window.removeEventListener("keydown", touche);
   }, []);
-  useEffect(() => {
-    api("/api/catalogue/compatibilite").then(setCompatSel as any).catch(() => {});
-  }, [cleAppareils]);
 
-  const FiltreBoutons = ({ titre, valeur, options, cle }: { titre: string; valeur: string; options: [string, string][]; cle: string }) => (
-    <div className="filtre-hf">
-      <h3>{titre}</h3>
-      <div className="filtre-hf-liste">
-        {options.map(([k, nom]) => (
-          <button key={k} type="button" className="puce" aria-pressed={valeur === k} onClick={() => regler(cle, valeur === k ? null : k)}>
-            {nom}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
   const nomTache = (t: string | null) => (t && TACHES.find((x) => x[0] === t)?.[langueActuelle() === "fr" ? 1 : 2]) || t || fr("Modèle", "Model");
+
+  const [panneau, setPanneau] = useState(false);
+  const popover = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!panneau) return;
+    const dehors = (e: MouseEvent) => { if (popover.current && !popover.current.contains(e.target as Node)) setPanneau(false); };
+    const echap = (e: KeyboardEvent) => e.key === "Escape" && setPanneau(false);
+    document.addEventListener("mousedown", dehors);
+    document.addEventListener("keydown", echap);
+    return () => { document.removeEventListener("mousedown", dehors); document.removeEventListener("keydown", echap); };
+  }, [panneau]);
+  const liste_ = params.get("vue") === "liste";
+  const nbFiltres = [tache, taille, licence, langue].filter(Boolean).length;
+  const nomOption = (liste: [string, string][], v: string) => liste.find(([k]) => k === v)?.[1] ?? v;
+  const filtresActifs: [string, string][] = [
+    ...(tache ? [["tache", fr(...(TACHES.find(([k]) => k === tache)?.slice(1) as [string, string] ?? [tache, tache]))] as [string, string]] : []),
+    ...(taille ? [["taille", nomOption(TAILLES, taille)] as [string, string]] : []),
+    ...(licence ? [["licence", nomOption(LICENCES, licence)] as [string, string]] : []),
+    ...(langue ? [["langue", fr(...(LANGUES.find(([k]) => k === langue)?.slice(1) as [string, string] ?? [langue, langue]))] as [string, string]] : []),
+  ];
+  const selectFiltre = (cle: string, valeur: string, titre: string, options: [string, string][]) => (
+    <label className={`filtre-select${valeur ? " actif" : ""}`}>
+      <span>{titre}</span>
+      <select value={valeur} onChange={(e) => regler(cle, e.target.value || null)} aria-label={titre}>
+        <option value="">{fr("Tous", "Any")}</option>
+        {options.map(([k, n]) => <option key={k} value={k}>{n}</option>)}
+      </select>
+    </label>
+  );
 
   return (
     <>
-      {entete}
       <div className="recherche recherche-grande">
         <Search size={18} />
         <input
+          ref={champRecherche}
           className="champ"
           value={saisie}
           onChange={(e) => setSaisie(e.target.value)}
-          placeholder={fr("Cherchez un modèle, ou décrivez ce que vous voulez (ex. : assistant cybersécurité sans censure)", "Search a model, or describe what you want")}
+          placeholder={fr("Cherchez un modèle, ou décrivez ce que vous voulez", "Search a model, or describe what you want")}
           aria-label={fr("Rechercher sur Hugging Face", "Search Hugging Face")}
         />
-        {saisie && (
+        {saisie ? (
           <button type="button" className="recherche-vider" aria-label={fr("Effacer", "Clear")} onClick={() => (setSaisie(""), regler("q", null))}>
             <X size={16} />
           </button>
+        ) : (
+          <kbd className="recherche-raccourci" aria-hidden="true">/</kbd>
         )}
-      </div>
-      <div className="besoin-puces">
-        <span className="petit tres-faible">{fr("Essayer", "Try")}</span>
-        {EXEMPLES.map(([f, e, adr]) => (
-          <button key={adr} type="button" className="puce" onClick={() => naviguer(`/modeles/catalogue?${adr}`, true)}>
-            {fr(f, e)}
-          </button>
-        ))}
       </div>
       {termes.length > 0 && (
         <p className="petit faible" style={{ margin: "10px 0 0" }}>
@@ -318,158 +309,80 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
         </p>
       )}
 
-      {guide}
-
-      <div className="explorer">
-        <aside className={`explorer-filtres${filtresOuverts ? " ouvert" : ""}`} aria-label={fr("Filtres", "Filters")}>
-          <div className="filtre-hf-tete">
-            <button type="button" className="filtre-hf-bascule" aria-expanded={filtresOuverts} onClick={() => setFiltresOuverts(!filtresOuverts)}>
-              <SlidersHorizontal size={14} /> {fr("Filtres", "Filters")}{actif ? " •" : ""}
+      <div className="ex-commandes">
+        <div className="ex-pastilles" role="group" aria-label={fr("Ce que le modèle sait faire", "What the model can do")}>
+          {Object.entries(CAPACITES).map(([id, [f, e, Icone]]) => (
+            <button key={id} type="button" className="puce" aria-pressed={capsActives.includes(id)} title={fr(...AIDE_CAPACITES[id])}
+              onClick={() => regler("cap", (capsActives.includes(id) ? capsActives.filter((c) => c !== id) : [...capsActives, id]).join(",") || null)}>
+              <Icone size={13} strokeWidth={2} />{fr(f, e)}
             </button>
-            {actif && (
-              <button type="button" className="lien-bouton petit" onClick={() => naviguer("/modeles/catalogue", true)}>{fr("Réinitialiser", "Reset")}</button>
-            )}
-          </div>
-          <div className="filtre-hf">
-            <h3>{fr("Tâche", "Task")}</h3>
-            <div className="filtre-hf-liste">
-              {TACHES.map(([k, f, e]) => (
-                <button key={k} type="button" className="puce" aria-pressed={tache === k} onClick={() => regler("tache", k || null)}>{fr(f, e)}</button>
-              ))}
-            </div>
-          </div>
-          <div className="filtre-hf">
-            <h3>{fr("Ce que le modèle sait faire", "What the model can do")}</h3>
-            <div className="filtre-hf-liste">
-              {Object.entries(CAPACITES).map(([id, [f, e, Icone]]) => (
-                <button key={id} type="button" className="puce" aria-pressed={capsActives.includes(id)} title={fr(...AIDE_CAPACITES[id])}
-                  onClick={() => regler("cap", (capsActives.includes(id) ? capsActives.filter((c) => c !== id) : [...capsActives, id]).join(",") || null)}>
-                  <Icone size={12} strokeWidth={2} style={{ marginRight: 5, verticalAlign: -1 }} />{fr(f, e)}
-                </button>
-              ))}
-            </div>
-          </div>
-          <FiltreBoutons titre={fr("Paramètres", "Parameters")} valeur={taille} options={TAILLES} cle="taille" />
-          <div className="filtre-hf">
-            <h3>{fr("Architecture", "Architecture")}</h3>
-            <div className="filtre-hf-liste">
-              <button type="button" className="puce" aria-pressed={moe} onClick={() => regler("moe", moe ? null : "1")}>Mixture of experts</button>
-            </div>
-          </div>
-          <FiltreBoutons titre={fr("Licence", "Licence")} valeur={licence} options={LICENCES} cle="licence" />
-          <FiltreBoutons titre={fr("Langue", "Language")} valeur={langue} options={LANGUES.map(([k, f, e]) => [k, fr(f, e)])} cle="langue" />
-        </aside>
-
-        <section className="explorer-liste" aria-label={fr("Résultats", "Results")}>
-          {!actif && (
-            <div className="tuiles" role="list" aria-label={fr("Que voulez-vous faire ?", "What do you want to do?")}>
-              {TUILES.map((t) => {
-                const Icone = t.icone;
-                const n = t.usage && selection ? selection.filter((x) => x.usages?.includes(t.usage)).length : null;
-                const choisie = usage !== null && usage === t.usage;
-                const url = `/modeles/catalogue?${t.adresse}`;
-                return (
-                  <a key={t.cle} role="listitem" className="tuile" aria-pressed={choisie} style={{ ["--teinte" as any]: t.teinte }} href={url}
-                    onClick={(e) => { if (t.usage) { e.preventDefault(); setUsage(choisie ? null : t.usage!); setToutVoir(false); setTimeout(() => document.getElementById("reco")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); } else lien(e, url); }}>
-                    <span className="tuile-icone"><Icone size={20} strokeWidth={1.8} /></span>
-                    <span className="tuile-nom">{fr(t.f[0], t.e[0])}</span>
-                    <span className="tuile-desc">{fr(t.f[1], t.e[1])}</span>
-                    <span className="tuile-nb num">{n !== null ? fr(`${n} recommandés`, `${n} recommended`) : fr("Chercher sur Hugging Face", "Search Hugging Face")}</span>
-                  </a>
-                );
-              })}
-            </div>
-          )}
-          {!actif && (
-            <div className="section" id="reco" style={{ marginTop: 0, scrollMarginTop: 12 }}>
-              <div className="explorer-reco-tete">
-                <h2>{usage ? fr(TUILES.find((x) => x.usage === usage)!.f[0], TUILES.find((x) => x.usage === usage)!.e[0]) : fr("Recommandés pour les edges", "Recommended for edges")}</h2>
-                <span className="aide">
-                  {fr("Choisis pour bien tourner sur de petits appareils.", "Picked to run well on small devices.")}
-                  {usage && (
-                    <>
-                      {" "}<a href={`/modeles/catalogue?${TUILES.find((x) => x.usage === usage)!.adresse}`} onClick={(e) => lien(e, `/modeles/catalogue?${TUILES.find((x) => x.usage === usage)!.adresse}`)}>{fr("Chercher plus sur Hugging Face", "Search more on Hugging Face")} →</a>
-                      {" · "}<button type="button" className="lien-bouton" onClick={() => setUsage(null)}>{fr("Tout voir", "Show all")}</button>
-                    </>
-                  )}
-                </span>
-              </div>
-              <div className="cartes-modeles">
-                {selection === null && [0, 1, 2].map((i) => <Squelette key={i} h={150} />)}
-                {(selection ?? []).filter((x) => !usage || x.usages?.includes(usage)).slice(0, toutVoir || usage ? undefined : 4).map((s) => {
-                  const tailles = s.versions.map((v: any) => v.taille_octets);
-                  const url = `/modeles/fiche?depot=${encodeURIComponent(s.depot)}`;
-                  return (
-                    <a key={s.depot} className="carte-modele" href={url} onClick={(e) => lien(e, url)}>
-                      <LogoModele nom={s.nom} />
-                      <span className="carte-modele-texte">
-                        <span className="carte-modele-nom">{s.nom}</span>
-                        <span className="carte-modele-sous num">
-                          {parametres(s.nb_param)} · {Math.min(...tailles) === Math.max(...tailles) ? octets(tailles[0]) : `${octets(Math.min(...tailles))} – ${octets(Math.max(...tailles))}`}
-                        </span>
-                        <span className="carte-modele-desc">{s.description?.[langueActuelle()]}</span>
-                      </span>
-                      {approuves.length > 0 && (
-                        <span className="carte-modele-compat">
-                          {approuves.map((a) => {
-                            const c = compatSel[s.depot]?.[a.id];
-                            return (
-                              <span key={a.id} className="compat-puce" title={`${a.nom} : ${c?.format ?? "–"}${c?.total ? ` · ≈ ${octets(c.total)}` : ""}`}>
-                                <MarqueAppareil a={a} petite />
-                                <span className="compat-nom">{a.nom}</span>
-                                {c ? <Verdict v={c.verdict} /> : <span className="tres-faible">–</span>}
-                              </span>
-                            );
-                          })}
-                        </span>
-                      )}
-                    </a>
-                  );
-                })}
-              </div>
-              {selection && !usage && selection.length > 4 && (
-                <p style={{ margin: "10px 0 0" }}>
-                  <button type="button" className="lien-bouton" onClick={() => setToutVoir(!toutVoir)}>
-                    {toutVoir ? fr("Réduire", "Show fewer") : fr(`Voir les ${selection.length} recommandés`, `Show all ${selection.length}`)}
-                  </button>
-                </p>
-              )}
-            </div>
-          )}
-
-          <div className="explorer-barre">
-            <h2>
-              {actif ? fr("Résultats Hugging Face", "Hugging Face results") : fr("Tendances sur Hugging Face", "Trending on Hugging Face")}
-              {etatListe === "fini" && <span className="aide num"> · {visibles.length}{suivant ? "+" : ""}</span>}
-            </h2>
-            <div className="explorer-outils">
-              {approuves.length > 0 && (
-                <>
-                  <span className="explorer-outil">
-                  <label className="petit faible" htmlFor="ex-appareil">{fr("Tient sur", "Fits on")}</label>
-                  <select id="ex-appareil" className="champ" value={appareilCompat} onChange={(e) => regler("appareil", e.target.value || null)}>
+          ))}
+          <button type="button" className="puce" aria-pressed={moe} title={fr("Mélange d'experts : seule une partie du modèle travaille à chaque mot", "Mixture of experts: only part of the model works on each word")} onClick={() => regler("moe", moe ? null : "1")}>
+            <Layers size={13} strokeWidth={2} />MoE
+          </button>
+        </div>
+        <div className="ex-outils">
+          <span className="ex-compte num" aria-live="polite">
+            {etatListe === "fini" ? <><strong>{visibles.length}{suivant ? "+" : ""}</strong> {fr(visibles.length > 1 ? "modèles" : "modèle", "models")}</> : <span className="tres-faible">{fr("Recherche…", "Searching…")}</span>}
+            <small>{actif ? fr("sur Hugging Face", "on Hugging Face") : fr("tendances sur Hugging Face", "trending on Hugging Face")}</small>
+          </span>
+          <div className="ex-droite">
+            {approuves.length > 0 && (
+              <>
+                <label className="filtre-select" title={fr("Calculer ce qui tient sur", "Work out what fits on")}>
+                  <span>{fr("Tient sur", "Fits on")}</span>
+                  <select value={appareilCompat} onChange={(e) => regler("appareil", e.target.value || null)} aria-label={fr("Tient sur", "Fits on")}>
                     <option value="">{fr("Tous mes appareils", "All my devices")}</option>
                     {approuves.map((a) => <option key={a.id} value={a.id}>{a.nom}</option>)}
                     {groupes.map((g) => <option key={g.id} value={`groupe:${g.id}`}>{g.nom} ({fr("groupe", "group")})</option>)}
                   </select>
-                  </span>
-                  <span className="segments" role="group" aria-label={fr("Ce qui tient", "What fits")}>
-                    {([["", fr("Tout", "All"), ""], ["1", fr("Tient en RAM", "Fits in RAM"), fr("Seulement les modèles qui tiennent en mémoire, à vitesse normale", "Only models that fit in memory, at normal speed")],
-                       ["2", fr("+ Streaming", "+ Streaming"), fr("Inclut les modèles trop gros pour la RAM, lus depuis le disque : plus lents, mais ils tournent", "Includes models too big for RAM, read from disk: slower, but they run")]] as [string, string, string][]).map(([k, nom, aide]) => (
-                      <button key={k} type="button" aria-pressed={modeTient === k} title={aide || undefined} onClick={() => regler("tient", k || null)}>{nom}</button>
-                    ))}
-                  </span>
-                </>
+                </label>
+                <span className="segments" role="group" aria-label={fr("Ce qui tient", "What fits")}>
+                  {([["", fr("Tout", "All"), ""], ["1", fr("Tient en RAM", "Fits in RAM"), fr("Seulement les modèles qui tiennent en mémoire, à vitesse normale", "Only models that fit in memory, at normal speed")],
+                     ["2", fr("+ Streaming", "+ Streaming"), fr("Inclut les modèles trop gros pour la RAM, lus depuis le disque : plus lents, mais ils tournent", "Includes models too big for RAM, read from disk: slower, but they run")]] as [string, string, string][]).map(([k, nom, aide]) => (
+                    <button key={k} type="button" aria-pressed={modeTient === k} title={aide || undefined} onClick={() => regler("tient", k || null)}>{nom}</button>
+                  ))}
+                </span>
+              </>
+            )}
+            <div className="ex-popover" ref={popover}>
+              <button type="button" className={`ex-bouton${nbFiltres ? " actif" : ""}`} aria-expanded={panneau} onClick={() => setPanneau(!panneau)}>
+                <SlidersHorizontal size={14} /> {fr("Filtres", "Filters")}{nbFiltres ? <span className="ex-pastille-nb num">{nbFiltres}</span> : null}
+              </button>
+              {panneau && (
+                <div className="ex-panneau" role="dialog" aria-label={fr("Filtres", "Filters")}>
+                  {selectFiltre("tache", tache, fr("Tâche", "Task"), TACHES.filter(([k]) => k).map(([k, f, e]) => [k, fr(f, e)]))}
+                  {selectFiltre("taille", taille, fr("Taille", "Size"), TAILLES)}
+                  {selectFiltre("licence", licence, fr("Licence", "Licence"), LICENCES)}
+                  {selectFiltre("langue", langue, fr("Langue", "Language"), LANGUES.map(([k, f, e]) => [k, fr(f, e)]))}
+                </div>
               )}
-              <span className="explorer-outil">
-              <label className="petit faible" htmlFor="ex-tri">{fr("Trier par", "Sort by")}</label>
-              <select id="ex-tri" className="champ" value={tri} onChange={(e) => regler("tri", e.target.value === "trendingScore" ? null : e.target.value)} disabled={termes.length > 0} title={termes.length > 0 ? fr("Avec une phrase, les modèles qui répondent à plus de mots passent devant", "With a sentence, models matching more words come first") : undefined}>
+            </div>
+            <label className="filtre-select">
+              <span>{fr("Trier", "Sort")}</span>
+              <select value={tri} onChange={(e) => regler("tri", e.target.value === "trendingScore" ? null : e.target.value)} disabled={termes.length > 0} aria-label={fr("Trier par", "Sort by")}
+                title={termes.length > 0 ? fr("Avec une phrase, les modèles qui répondent à plus de mots passent devant", "With a sentence, models matching more words come first") : undefined}>
                 {TRIS.map(([k, f, e]) => <option key={k} value={k}>{fr(f, e)}</option>)}
               </select>
-              </span>
-            </div>
+            </label>
+            <span className="segments vue" role="group" aria-label={fr("Affichage", "View")}>
+              <button type="button" aria-pressed={!liste_} title={fr("Grille", "Grid")} onClick={() => regler("vue", null)}><LayoutGrid size={15} /></button>
+              <button type="button" aria-pressed={liste_} title={fr("Liste", "List")} onClick={() => regler("vue", "liste")}><List size={15} /></button>
+            </span>
           </div>
+        </div>
+        {filtresActifs.length > 0 && (
+          <div className="ex-actifs">
+            {filtresActifs.map(([cle, nom]) => (
+              <button key={cle} type="button" className="ex-actif" onClick={() => regler(cle, null)} aria-label={`${fr("Retirer", "Remove")} ${nom}`}>{nom}<X size={12} /></button>
+            ))}
+            <button type="button" className="lien-bouton petit" onClick={() => naviguer("/modeles/catalogue" + (q ? `?q=${encodeURIComponent(q)}` : ""), true)}>{fr("Tout effacer", "Clear all")}</button>
+          </div>
+        )}
+      </div>
 
+      <div className="explorer explorer-seul">
+        <section className="explorer-liste" aria-label={fr("Résultats", "Results")}>
           {compris.length > 0 && (
             <p className="explorer-compris" role="status">
               <span>{fr("J'ai compris que vous cherchez un modèle qui sait faire :", "I understood you want a model that can do:")}</span>
@@ -477,7 +390,7 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
             </p>
           )}
           {erreur && <div className="erreur-bloc">{fr("Recherche impossible : ", "Search failed: ")}{erreur}</div>}
-          <div className="explorer-grille">
+          <div className={`explorer-grille${liste_ ? " liste" : ""}`}>
             {etatListe === "cours" && [0, 1, 2, 3, 4, 5].map((i) => <Squelette key={i} h={132} />)}
             {visibles.map((x) => {
               const url = `/modeles/fiche?depot=${encodeURIComponent(x.depot)}`;
@@ -502,6 +415,7 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
                       </span>
                     ) : null}
                   </span>
+                  <span className="carte-hf-meta">
                   {(x.moe || x.protege || x.correspond?.length || x.licence) && (
                     <span className="carte-hf-etiquettes">
                       {x.correspond?.map((m) => <span key={m} className="etiquette ok">{m}</span>)}
@@ -523,6 +437,7 @@ export function Explorer({ entete, guide }: { entete?: ReactNode; guide?: ReactN
                     <span><Heart size={12} /> {compact(x.likes)}</span>
                     <span><RefreshCw size={12} /> {x.modifie ? depuis(Date.parse(x.modifie) / 1000) : "–"}</span>
                     {x.contexte ? <span title={fr("Longueur de contexte maximale", "Maximum context length")}>{tailleContexte(x.contexte)} {fr("de contexte", "context")}</span> : null}
+                  </span>
                   </span>
                   {approuves.length > 0 && (
                     <span className="fit-liste">
