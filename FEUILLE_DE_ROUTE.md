@@ -382,6 +382,6 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 
 ## Revue 27 : couleur d'accent au choix
 
-- Paramètres, « Apparence et langue » : 7 couleurs (Menthe par défaut, Violet, Or, Cyan, Rose, Graphite, Bleu), chacune réglée pour le thème clair et sombre. Le choix vaut pour toute l'application et reste retenu sur ce navigateur.
+- Paramètres, « Apparence et langue » : 8 couleurs (Pétrole, un bleu-vert sobre, par défaut ; Menthe, Violet, Or, Cyan, Rose, Graphite, Bleu), chacune réglée pour le thème clair et sombre. Le choix vaut pour toute l'application et reste retenu sur ce navigateur.
 - Les boutons principaux suivent la couleur choisie (ils étaient blancs ou noirs). Le corail de la revue 26 est retiré.
 - Le vert reste réservé à « ça tient » et aux étapes réussies, l'ambre aux alertes.

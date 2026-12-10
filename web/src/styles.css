@@ -4158,6 +4158,8 @@ textarea.champ {
 .rc-grand { overflow: hidden; }
 
 /* couleur d'accent choisie dans Paramètres (toute l'application) */
+html[data-accent="petrole"] { --accent: #5fb3bd; --accent-hover: #79c2cb; --accent-soft: rgb(95 179 189 / 0.14); --accent-ink: #041619; }
+html[data-theme="light"][data-accent="petrole"] { --accent: #0f6674; --accent-hover: #0c5663; --accent-soft: rgb(15 102 116 / 0.09); --accent-ink: #ffffff; }
 html[data-accent="menthe"] { --accent: #3ecf8e; --accent-hover: #62dba6; --accent-soft: rgb(62 207 142 / 0.14); --accent-ink: #04180e; }
 html[data-theme="light"][data-accent="menthe"] { --accent: #0b8f5f; --accent-hover: #097a51; --accent-soft: rgb(11 143 95 / 0.09); --accent-ink: #ffffff; }
 html[data-accent="violet"] { --accent: #9b87ff; --accent-hover: #b0a0ff; --accent-soft: rgb(155 135 255 / 0.14); --accent-ink: #0d0824; }

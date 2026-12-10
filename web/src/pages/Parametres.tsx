@@ -74,13 +74,13 @@ function Segments<T extends string>({ valeur, options, changer }: { valeur: T; o
 }
 
 const COULEURS: [string, string, string, string][] = [
-  ["menthe", "Menthe", "Mint", "#3ecf8e"], ["violet", "Violet", "Violet", "#8b6cff"], ["or", "Or", "Gold", "#f5b942"], ["cyan", "Cyan", "Cyan", "#2fc4dc"],
+  ["petrole", "Pétrole", "Petrol", "#1d7f8c"], ["menthe", "Menthe", "Mint", "#3ecf8e"], ["violet", "Violet", "Violet", "#8b6cff"], ["or", "Or", "Gold", "#f5b942"], ["cyan", "Cyan", "Cyan", "#2fc4dc"],
   ["rose", "Rose", "Pink", "#f0568a"], ["graphite", "Graphite", "Graphite", "#71717a"], ["bleu", "Bleu", "Blue", "#5a78f0"],
 ];
 
 function Apparence() {
   const langue = useLangue();
-  const [accent, setAccent] = useState(document.documentElement.dataset.accent || "menthe");
+  const [accent, setAccent] = useState(document.documentElement.dataset.accent || "petrole");
   const reglerCouleur = (x: string) => {
     document.documentElement.dataset.accent = x;
     try { localStorage.setItem("edgeslab.accent", x); } catch { /* rien */ }
