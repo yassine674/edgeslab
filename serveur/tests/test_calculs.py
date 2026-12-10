@@ -157,3 +157,10 @@ def test_streaming_prend_le_debit_mesure_ou_celui_du_support():
     sd = O.proposer(arch, versions, {**base, "support_disque": "sd_emmc"}, "equilibre", 2048)["streaming"]
     assert not sd["debit_mesure"] and sd["debit_disque_go_s"] == 0.09
     assert mesure["tokens_s"] > 10 * sd["tokens_s"]
+
+
+def test_fichiers_de_brouillon_speculatif_ignores():
+    fichiers = [{"type": "file", "path": "dflash-M-Q4_K_M.gguf", "size": 1}, {"type": "file", "path": "mtp-M-Q4_K_M.gguf", "size": 1},
+                {"type": "file", "path": "M-Q4_K_M.gguf", "size": 100}]
+    v = versions_depuis_arbre(fichiers)
+    assert v[0]["fichiers"] == ["M-Q4_K_M.gguf"] and v[0]["taille_octets"] == 100

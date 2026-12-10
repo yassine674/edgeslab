@@ -95,7 +95,8 @@ def _chaleur(fen):
     if "sous_tension" in alertes:
         c.append(constat("alimentation", "probleme", "Alimentation trop faible",
                          "La carte signale une sous-tension : elle baisse sa fréquence pour ne pas s'éteindre.",
-                         "Utilisez l'alimentation officielle de la carte (Raspberry Pi 5 : 5 V, 5 A) et un câble court."))
+                         "Utilisez l'alimentation officielle de la carte et un câble court (Pi 3 : 5 V, 2,5 A ; Pi 4 : 5 V, 3 A ; "
+                         "Pi 5 : 5 V, 5 A ; Jetson Nano : 5 V, 4 A sur la prise ronde)."))
     vues = [ALERTES_PI[a] for a in ALERTES_PI if a in alertes]
     if vues:
         c.append(constat("bridage", "probleme", "Bridage : le processeur ralentit",
@@ -202,7 +203,8 @@ def diagnostiquer(fen, mesures=None, contexte=None):
 def sante(recentes, moteur=None, acceleration="cpu"):
     """Santé en direct d'un appareil (30 dernières secondes de mesures, état du moteur)."""
     c = _arret(moteur)
-    if moteur and moteur.get("etat") == "pret":
+    # modèle découpé (--rpc) : les « couches sur le GPU » sont celles confiées aux aides, pas à une carte graphique
+    if moteur and moteur.get("etat") == "pret" and "--rpc" not in (moteur.get("args") or []):
         c += _gpu({"acceleration": acceleration, "couches_gpu": moteur.get("couches_gpu")})
     if recentes:
         c += _memoire(recentes) + _chaleur(recentes) + _reglages_carte(recentes)

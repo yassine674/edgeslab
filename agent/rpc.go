@@ -85,7 +85,19 @@ func (a *Agent) demarrerRPC(p map[string]any) (map[string]any, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	go func() { _ = cmd.Wait() }()
+	// s'il meurt (mémoire pleine, connexion coupée), le PC doit le savoir : il le croirait encore actif
+	go func() {
+		_ = cmd.Wait()
+		a.rpc.mu.Lock()
+		mort := a.rpc.cmd == cmd
+		if mort {
+			a.rpc.cmd, a.rpc.Port = nil, 0
+		}
+		a.rpc.mu.Unlock()
+		if mort {
+			a.envoyer(a.etatRPC())
+		}
+	}()
 	// prêt quand le port répond
 	for i := 0; i < 50; i++ {
 		if c, err := net.DialTimeout("tcp", net.JoinHostPort(hote, strconv.Itoa(port)), 200*time.Millisecond); err == nil {

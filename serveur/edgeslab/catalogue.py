@@ -78,6 +78,8 @@ def versions_depuis_arbre(fichiers):
         if "mmproj" in chemin.lower() and chemin.lower().endswith(".gguf"):
             projecteurs.append({"fichier": chemin, "taille_octets": taille})
             continue
+        if re.match(r"(dflash|mtp|draft|eagle3?)[-_.]", chemin.rsplit("/", 1)[-1].lower()):
+            continue  # brouillon pour le décodage spéculatif : ce n'est pas le modèle
         q = quant_depuis_fichier(chemin)
         if q is None:
             continue

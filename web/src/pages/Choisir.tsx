@@ -12,7 +12,7 @@ import { comprendre } from "../besoin";
 import { lien, naviguer, nombre, octets, parametres, useRoute } from "../outils";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
-const CLE_PREFERENCES = "edgeslab.choisir.preferences";
+export const CLE_PREFERENCES = "edgeslab.choisir.preferences";
 let lancement = false;      // vrai juste après « Trouver le meilleur modèle » : les résultats jouent alors l'animation
 
 const USAGES = [
@@ -200,12 +200,12 @@ export function Choisir() {
   })();
   useEffect(() => {
     if (!attente || revele >= sequence.length) return;
-    const id = setTimeout(() => setRevele((r) => r + 1), sequence[revele].niveau === "info" ? 300 : 190);
+    const id = setTimeout(() => setRevele((r) => r + 1), sequence[revele].niveau === "info" ? 520 : 330);
     return () => clearTimeout(id);
   }, [attente, revele, sequence.length]);
   useEffect(() => {
     if (!attente || !premiere || revele < sequence.length) return;
-    const id = setTimeout(() => setAttente(false), 700);
+    const id = setTimeout(() => setAttente(false), 900);
     return () => clearTimeout(id);
   }, [attente, premiere, revele, sequence.length]);
   // défilement sans fin : en bas de la liste, on montre les modèles suivants
@@ -579,6 +579,8 @@ export function Choisir() {
               const a = appareils[r.appareil];
               const communes = r.recommandes.length > 1 ? r.recommandes[0].alertes.filter((x) => r.recommandes.every((y) => y.alertes.includes(x))) : [];
               const liste = [...r.recommandes, ...r.autres];
+              // la même recherche, ouverte sur tout Hugging Face : même appareil, mêmes mots, même exigence de mémoire
+              const versExplorer = `/modeles/catalogue?${new URLSearchParams({ appareil: r.appareil, tient: streaming ? "2" : "1", ...(guide?.termes?.[0] ? { q: guide.termes[0] } : {}) })}`;
               return (
                 <>
                   <div className="rs-cible">
@@ -586,6 +588,7 @@ export function Choisir() {
                     <b>{r.nom}</b>
                     {cibleActuelle && <span className="petit faible num">{octets(cibleActuelle.budget.utilisable)} {fr("utilisables", "usable")} · {fr("disque", "disk")} {nombre(cibleActuelle.disque.debit_go_s, 2)} Go/s</span>}
                     {a && !a.en_ligne && <span className="etiquette">{fr("hors ligne : mémoire de sa dernière connexion", "offline: memory from last connection")}</span>}
+                    <a className="btn fantome petit rs-explorer" href={versExplorer} onClick={(e) => lien(e, versExplorer)}><Search size={13} /> {fr("Voir tout dans l'Explorer", "See everything in Explore")}</a>
                   </div>
                   {communes.map((x) => <p key={x} className="reco-commune petit">{x}</p>)}
                   {liste.length === 0 ? (

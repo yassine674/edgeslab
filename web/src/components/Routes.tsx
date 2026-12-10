@@ -27,7 +27,7 @@ export function libelleRoute(r: Pick<Route, "type" | "hote" | "via" | "cable">, 
     case "direct":
       if (r.cable) return fr(`Câble · PC (${r.cable})`, `Cable · PC (${r.cable})`);
       return fr(`SSH · ${r.hote}`, `SSH · ${r.hote}`);
-    case "via": return fr(`Câble · ${nom(r.via ?? "")}`, `Cable · ${nom(r.via ?? "")}`);
+    case "via": return fr(`Câble, en passant par ${nom(r.via ?? "")}`, `Cable, through ${nom(r.via ?? "")}`);
     case "pont": return fr("Funnel · appairage et secours", "Funnel · pairing and fallback");
     case "tailscale": return "Internet · Tailscale";
     default: return "Internet · iroh";
@@ -145,7 +145,7 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
                 .filter(Boolean).join(" · ")
             : fr(`${e.routes.length} route(s) essayée(s)`, `${e.routes.length} route(s) tried`)
         }
-        ouvert
+        ouvert={!active}
       >
         <div className="rt">
           <div className="rt-tete">

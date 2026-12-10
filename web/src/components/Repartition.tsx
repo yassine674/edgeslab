@@ -15,6 +15,8 @@ type Plan = {
   possible: boolean;
   couches: number;
   manuel: boolean;
+  rapide: number[] | null;
+  ngl: number;
   vitesse: null | { tokens_s: number | null; calcul_ms: number; reseau_ms: number; reseau_mesure: boolean; part_reseau: number; reseau_domine: boolean };
   appareils: { id: string; nom: string; role: string; couches: number; recommande: number; memoire: number; utilisable: number; verdict: string; mesure?: number }[];
 };
@@ -53,6 +55,14 @@ function BarreRepartition({ plan, couches, changer }: { plan: Plan; couches: num
       ))}
       <span className="rp-pied petit">
         <span className="tres-faible">{fr("Le trait marque la répartition recommandée (selon la mémoire de chacun).", "The tick marks the recommended split (based on each device's memory).")}</span>
+        {plan.rapide && plan.rapide.slice(1).some((n) => n > 0) && plan.rapide.join() !== couches.join() && (
+          <button className="btn" onClick={() => changer(plan.rapide)} title={fr("Remplit d'abord l'appareil à la mémoire la plus rapide", "Fills the device with the fastest memory first")}>
+            {fr("Au plus rapide", "Fastest")}
+          </button>
+        )}
+        {plan.rapide && plan.rapide.slice(1).every((n) => n === 0) && (
+          <span className="tres-faible">{fr(`Pour la vitesse seule : tout tient sur ${plan.appareils[0].nom}, sans découpage.`, `For speed alone: everything fits on ${plan.appareils[0].nom}, without splitting.`)}</span>
+        )}
         {plan.manuel && <button className="btn" onClick={() => changer(null)}>{fr("Revenir à la recommandée", "Back to recommended")}</button>}
       </span>
     </div>
@@ -86,7 +96,7 @@ export function Repartition({ depot, principal, formats, format: formatPropose, 
   const candidats = Object.values(appareils).filter((a) => a.statut === "approuve" && a.id !== principal.id);
   const [aides, setAides] = useState<string[]>([]);
   const [format, setFormat] = useState(formatPropose ?? formats.find((f) => f.startsWith("Q4_K_M")) ?? formats[0] ?? "");
-  const [res, setRes] = useState<{ problemes: string[]; plan: Plan } | null>(null);
+  const [res, setRes] = useState<{ problemes: string[]; plan: Plan; annonces?: string[] } | null>(null);
   const [tache, setTache] = useState<string | null>(null);
   // null = répartition recommandée ; sinon les couches choisies au curseur (un nombre par appareil, principal en premier)
   const [couches, setCouches] = useState<number[] | null>(null);
@@ -100,7 +110,7 @@ export function Repartition({ depot, principal, formats, format: formatPropose, 
     let actuel = true;
     // pendant qu'on déplace un curseur, on attend la fin du geste avant de redemander le plan
     const delai = setTimeout(() => {
-      api<any>("/api/repartition", { corps: { depot, format, principal: principal.id, aides, contexte, type_kv: typeKv, couches } })
+      api<any>("/api/repartition", { corps: { depot, format, principal: principal.id, aides, contexte, type_kv: typeKv, objectif, couches } })
         .then((r) => actuel && setRes(r))
         .catch((e) => {
           if (!actuel) return;
@@ -146,7 +156,7 @@ export function Repartition({ depot, principal, formats, format: formatPropose, 
     }
   }
 
-  const pret = res && res.plan.possible && res.problemes.length === 0;
+  const pret = res && res.plan.possible && res.plan.ngl > 0 && res.problemes.length === 0;
   const basculer = (id: string) => setAides((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
 
   return (
@@ -189,6 +199,7 @@ export function Repartition({ depot, principal, formats, format: formatPropose, 
             {res.problemes.map((x) => (
               <p key={x} className="petit erreur-texte" style={{ margin: 0 }}>{x}</p>
             ))}
+            {res.annonces?.map((x) => <p key={x} className="gd-alerte">{x}</p>)}
             <BarreRepartition plan={res.plan} couches={couches ?? res.plan.appareils.map((x) => x.couches)} changer={setCouches} />
             <table className="donnees">
               <thead>
@@ -213,6 +224,11 @@ export function Repartition({ depot, principal, formats, format: formatPropose, 
               </tbody>
             </table>
             <VitesseRepartition v={res.plan.vitesse} />
+            {res.plan.possible && res.plan.ngl === 0 && (
+              <p className="petit erreur-texte" style={{ margin: 0 }}>
+                {fr("Aucun aide ne prend de couche : rien à répartir. Lancez le modèle sur un seul appareil, ou choisissez un autre aide.", "No helper takes a layer: nothing to split. Run the model on a single device, or pick another helper.")}
+              </p>
+            )}
             {!res.plan.possible && (
               <p className="petit erreur-texte" style={{ margin: 0 }}>
                 {res.plan.manuel

@@ -66,6 +66,7 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
     # prompt dépasse quelques dizaines de tokens (erreur CUDA), et sans elle le cache KV ne peut pas être
     # quantifié ; un micro-lot de 128 remplit le prompt 1,8 fois plus vite que 512 (16,6 contre 9,3 tokens/s).
     ancien_cuda = appareil.get("compat") == "b5050"
+    lent = appareil.get("acceleration", "cpu") == "cpu" and appareil.get("sans_dotprod")
     if ancien_cuda:
         types_kv = ["f16"]
         if not imposer.get("micro_lot"):
@@ -114,7 +115,10 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
         raisons.append({"code": "sous_plancher_qualite"})
     if pool:
         if objectif in ("rapide", "energie"):
-            choix = max(pool, key=lambda e: (e["contexte"] == souhaite, round(cle_vitesse(e), 1), *preferences(e)[1:],
+            # sans DotProd, Q4_0 passe devant tant que sa vitesse estimée (qui ignore le processeur) reste proche
+            vmax = max(cle_vitesse(e) for e in pool)
+            accelere = lambda e: lent and e["format"] == "Q4_0" and cle_vitesse(e) >= 0.8 * vmax  # noqa: E731
+            choix = max(pool, key=lambda e: (e["contexte"] == souhaite, accelere(e), round(cle_vitesse(e), 1), *preferences(e)[1:],
                                              -(e["perte_ppl"] or 0)))
             raisons.append({"code": "objectif_" + objectif})
         elif objectif == "memoire":
@@ -131,6 +135,11 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
             raisons.append({"code": "objectif_equilibre"})
 
     proposition = None
+    if choix and lent:
+        if choix["format"] == "Q4_0":
+            raisons.append({"code": "processeur_q4_0"})
+        elif choix["format"] not in FORMATS_ACCELERES_SANS_DOTPROD and any(v["format"] == "Q4_0" for v in candidats_versions):
+            raisons.append({"code": "processeur_comparer_q4_0", "params": {"format": choix["format"]}})
     if choix:
         couches = (arch["num_layers"] + 1) if accel != "cpu" else 0
         coeurs = appareil.get("coeurs") or 4
@@ -179,6 +188,18 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
     return {"objectif": objectif, "proposition": proposition, "raisons": raisons, "options": options, "budget": b,
             "rendement": rendement, "contexte_souhaite": souhaite,
             "streaming": None if proposition else _streaming(arch, candidats_versions, appareil, b, souhaite, ancien_cuda)}
+
+
+# llama.cpp (ggml-cpu/repack.cpp) réorganise les poids pour calculer plus vite ; sur un arm64 sans DotProd (Cortex-A53,
+# A57, A72), il ne le fait qu'en Q4_0 et Q8_0, pas en Q4_K_M ni Q4_K_S
+FORMATS_ACCELERES_SANS_DOTPROD = ("Q4_0", "Q8_0")
+
+
+def sans_dotprod(materiel):
+    """Processeur arm64 Linux dont les jeux d'instructions ont été lus et ne contiennent pas DotProd."""
+    m = materiel or {}
+    return m.get("os") == "linux" and m.get("architecture") == "arm64" and bool(m.get("instructions")) \
+        and "DotProd" not in m["instructions"]
 
 
 def _streaming(arch, versions, appareil, b, souhaite, ancien_cuda):

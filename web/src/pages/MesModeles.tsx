@@ -69,7 +69,7 @@ export function MesModeles() {
         </div>
         {enMarche.length === 0 ? (
           <p className="faible petit" style={{ margin: 0 }}>
-            {fr("Aucun modèle n'est chargé. Lancez une discussion ou une optimisation : le modèle apparaît ici.", "No model is loaded. Start a chat or an optimisation: the model shows up here.")}
+            {fr("Aucun modèle n'est chargé. Lancez une discussion ou un test : le modèle apparaît ici.", "No model is loaded. Start a chat or a test: the model shows up here.")}
           </p>
         ) : (
           <div className="liste-modeles">
@@ -194,10 +194,10 @@ export function MesModeles() {
                       </a>
                     )}
                     <a className="btn fantome petit" href={optimiser} onClick={(e) => lien(e, optimiser)}>
-                      <SlidersHorizontal size={14} /> {t("Optimiser")}
+                      <SlidersHorizontal size={14} /> {t("Régler")}
                     </a>
-                    <a className="btn fantome petit icone" href={`/tests?modele=${encodeURIComponent(m.id)}`} onClick={(e) => lien(e, `/tests?modele=${encodeURIComponent(m.id)}`)} title={t("Lancer un test")} aria-label={t("Lancer un test")}>
-                      <FlaskConical size={14} />
+                    <a className="btn fantome petit" href={`/tests?modele=${encodeURIComponent(m.id)}`} onClick={(e) => lien(e, `/tests?modele=${encodeURIComponent(m.id)}`)} title={t("Lancer un test")} aria-label={t("Lancer un test")}>
+                      <FlaskConical size={14} /> {t("Tester")}
                     </a>
                     <button className="btn fantome petit icone" onClick={() => supprimer(m)} title={t("Supprimer")} aria-label={t("Supprimer")}>
                       <Trash2 size={14} />

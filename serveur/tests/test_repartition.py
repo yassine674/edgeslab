@@ -36,8 +36,8 @@ def test_arguments_remplacent_ngl():
     args = ["-m", "m.gguf", "-c", "4096", "-ngl", "0", "-t", "4"]
     p = {"ngl": 20, "ts": [12, 8]}
     a = R.arguments(args, ["10.0.0.2:5000", "10.0.0.3:5001"], p)
-    assert a.count("-ngl") == 1 and a[a.index("-ngl") + 1] == "20"
-    assert a[a.index("--rpc") + 1] == "10.0.0.2:5000,10.0.0.3:5001" and a[a.index("-ts") + 1] == "12,8"
+    assert a.count("-ngl") == 1 and a[a.index("-ngl") + 1] == "21"
+    assert a[a.index("--rpc") + 1] == "10.0.0.2:5000,10.0.0.3:5001" and a[a.index("-ts") + 1] == "12,9"
 
 
 def etat(nom, build="12852", en_ligne=True, via=None):
@@ -144,7 +144,7 @@ def test_moteur_de_groupe_pour_la_jetson_nano():
     assert R.verifier(nano, [pi]) == []
 
 
-def test_groupe_decoupe_seulement_si_aucun_edge_ne_suffit():
+def test_groupe_decoupe_le_modele_entre_ses_edges():
     from edgeslab.execution import Execution
     gio = 1024 ** 3
     arch = {"num_layers": 28, "num_heads": 16, "num_kv_heads": 2, "head_dim": 128, "embedding": 2048, "vocab": 150000,
@@ -153,7 +153,8 @@ def test_groupe_decoupe_seulement_si_aucun_edge_ne_suffit():
 
     class C:
         def etat(self, id_):
-            return {"id": id_, "nom": id_, "materiel": {"ram_totale": ram[id_], "ram_disponible": ram[id_]}, "mesure": None, "fiche": {}}
+            return {"id": id_, "nom": id_, "materiel": {"ram_totale": ram[id_], "ram_disponible": ram[id_]}, "mesure": None, "fiche": {},
+                    "en_ligne": True, "moteur_choisi": {"ok": True, "variante": "ubuntu-arm64", "sortie": "version: " + R.VERSION_LLAMA.lstrip("b")}}
 
     class S:
         def __init__(self, taille):
@@ -164,10 +165,27 @@ def test_groupe_decoupe_seulement_si_aucun_edge_ne_suffit():
 
     def decoupage(taille, tient):
         x = Execution.__new__(Execution)
-        x.c, x.stockage = C(), S(taille)
+        x.c, x.stockage, x.repartitions = C(), S(taille), {}
         x.candidats_groupe = lambda g, m: [{"id": i, "en_ligne": True, "tient": tient} for i in ("n", "p")]
         return x.decoupage_groupe("g", "m")
 
-    assert decoupage(gio, True) is None                    # tient sur un edge : requêtes réparties
+    assert sorted(decoupage(gio, True)) == ["n", "p"]      # un groupe est un seul appareil : découpé même si un edge suffirait
     assert sorted(decoupage(4 * gio, False)) == ["n", "p"]  # trop gros pour chacun : découpé
     assert decoupage(30 * gio, False) is None              # ne tient pas, même réuni
+
+
+def test_annonce_l_edge_qui_ne_peut_prendre_aucune_couche():
+    arch = {"num_layers": 24, "num_heads": 16, "num_kv_heads": 2, "head_dim": 128, "embedding": 2048, "vocab": 150000,
+            "context_max": 32768, "nb_param": 2_000_000_000}
+    ap = [{"id": "n", "nom": "nano", "utilisable": 2 * 1024 ** 3}, {"id": "p", "nom": "pi", "utilisable": 40 * 1024 ** 2}]
+    p = R.plan(arch, 1_300_000_000, 4096, "q8_0", ap)
+    assert p["appareils"][1]["couches"] == 0
+    textes = R.annonces(p)
+    assert len(textes) == 1 and textes[0].startswith("pi ne peut prendre aucune couche")
+
+
+def test_annonce_le_moteur_de_groupe_sans_cuda():
+    p = {"couches": 10, "par_couche": 1, "appareils": [{"id": "n", "nom": "nano", "couches": 5, "fixe": 0, "utilisable": 1},
+                                                     {"id": "p", "nom": "pi", "couches": 5, "fixe": 0, "utilisable": 1}]}
+    textes = R.annonces(p, {"n": R.MO.GROUPE, "p": "ubuntu-arm64"}, {"n": "cuda", "p": "cpu"})
+    assert len(textes) == 1 and "sans CUDA" in textes[0]

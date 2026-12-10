@@ -1,9 +1,11 @@
-import { Brain, Code2, LayoutGrid, Layers, List, SlidersHorizontal, Download, Drama, Eye, Heart, Languages, Lock, LockOpen, RefreshCw, ScrollText, Search, ShieldOff, Sigma, Wrench, X } from "lucide-react";
+import { Brain, Code2, LayoutGrid, Layers, List, SlidersHorizontal, Download, Drama, Eye, Heart, Languages, Lock, LockOpen, RefreshCw, ScrollText, Search, ShieldOff, Sigma, Wrench, X, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, useEtat } from "../api";
+import { ApercuModele } from "../components/ApercuModele";
 import { Squelette, Verdict } from "../components/commun";
 import { LogoModele } from "../components/LogoModele";
 import { langueActuelle } from "../i18n";
+import { CLE_PREFERENCES } from "./Choisir";
 import { compact, depuis, lien, naviguer, octets, parametres, useRoute } from "../outils";
 
 const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
@@ -103,6 +105,18 @@ export function Explorer() {
   const modeTient = params.get("tient") ?? "";              // "" tout · "1" tient en RAM · "2" tient aussi en streaming (vitesse peu importe)
   const seulementTient = modeTient !== "";
   const actif = !!(q || tache || taille || licence || langue || moe || cap);
+
+  // le modèle ouvert dans le panneau de droite ; Ctrl ou clic du milieu ouvre toujours la fiche complète
+  const voir = params.get("voir") ?? "";
+  const ouvrir = (e: React.MouseEvent, depot: string) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return;
+    e.preventDefault();
+    regler("voir", depot);
+  };
+  const [selection, setSelection] = useState<{ depot: string; nom: string; nb_param: number; description: { fr: string; en: string } }[]>([]);
+  useEffect(() => {
+    api<typeof selection>("/api/catalogue/selection?categorie=texte").then(setSelection, () => {});
+  }, []);
 
   const regler = (cle: string, valeur: string | null) => {
     const u = new URLSearchParams(params);
@@ -228,6 +242,17 @@ export function Explorer() {
   }, [cleListe, appareilCompat, tour, approuves.length]);
 
   const vitesseLisible = (t: number) => (t >= 1 ? `≈ ${t.toFixed(1)} tok/s` : t >= 1 / 60 ? `≈ ${(1 / t).toFixed(0)} s/token` : `≈ ${(1 / t / 60).toFixed(0)} min/token`);
+  // vers « Choisir pour moi » : les préférences déjà données sont reprises, seul l'appareil change
+  const versChoisir = (() => {
+    if (!appareilCompat) return "/modeles/choisir";
+    let sauvees: string | null = null;
+    try { sauvees = localStorage.getItem(CLE_PREFERENCES); } catch { /* stockage indisponible */ }
+    const u = new URLSearchParams(sauvees ?? "");
+    u.set("appareil", appareilCompat);
+    if (sauvees) return `/modeles/choisir/resultats?${u}`;
+    u.set("modifier", "1"); u.set("etape", "2");
+    return `/modeles/choisir?${u}`;
+  })();
   const tient = (x: Resultat) => !compat[x.depot] || Object.values(compat[x.depot]).some((c) => c.verdict !== "trop_gros" && (modeTient === "2" || c.verdict !== "streaming"));
   const visibles = liste.filter((x) => !seulementTient || (!indispo.has(x.depot) && tient(x)));
 
@@ -343,6 +368,9 @@ export function Explorer() {
                     <button key={k} type="button" aria-pressed={modeTient === k} title={aide || undefined} onClick={() => regler("tient", k || null)}>{nom}</button>
                   ))}
                 </span>
+                <a className="ex-bouton" href={versChoisir} onClick={(e) => lien(e, versChoisir)} title={fr("Une recommandation selon votre appareil et votre besoin", "A recommendation for your device and need")}>
+                  <Sparkles size={14} /> {fr("Choisir pour moi", "Pick for me")}
+                </a>
               </>
             )}
             <div className="ex-popover" ref={popover}>
@@ -381,6 +409,24 @@ export function Explorer() {
         )}
       </div>
 
+      {!actif && selection.length > 0 && (
+        <section className="ex-selection" aria-label={fr("Sélection EdgesLab", "EdgesLab picks")}>
+          <h3>{fr("Sélection EdgesLab", "EdgesLab picks")} <small>{fr("des modèles choisis pour les petites cartes", "models picked for small boards")}</small></h3>
+          <div className="ex-rail">
+            {selection.map((x) => (
+              <a key={x.depot} className="ex-choix" href={`/modeles/fiche?depot=${encodeURIComponent(x.depot)}`} onClick={(e) => ouvrir(e, x.depot)}>
+                <span className="ex-choix-tete">
+                  <Avatar auteur={x.depot.split("/")[0]} nom={x.nom} />
+                  <b>{x.nom}</b>
+                  <span className="badge-taille num">{parametres(x.nb_param)}</span>
+                </span>
+                <span className="ex-choix-texte">{fr(x.description.fr, x.description.en)}</span>
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div className="explorer explorer-seul">
         <section className="explorer-liste" aria-label={fr("Résultats", "Results")}>
           {compris.length > 0 && (
@@ -396,7 +442,7 @@ export function Explorer() {
               const url = `/modeles/fiche?depot=${encodeURIComponent(x.depot)}`;
               const c = compat[x.depot];
               return (
-                <a key={x.depot} className="carte-hf" href={url} onClick={(e) => lien(e, url)}>
+                <a key={x.depot} className={`carte-hf${voir === x.depot ? " ouverte" : ""}`} href={url} onClick={(e) => ouvrir(e, x.depot)}>
                   <span className="carte-hf-tete">
                     <Avatar auteur={x.auteur} nom={x.nom} />
                     <span className="carte-hf-titre">
@@ -485,6 +531,14 @@ export function Explorer() {
           )}
         </section>
       </div>
+      {voir && (
+        <ApercuModele depot={voir} appareil={appareilCompat} fermer={() => regler("voir", null)}
+          voisin={(pas) => {
+            const i = visibles.findIndex((x) => x.depot === voir);
+            const suivante = visibles[i + pas];
+            if (i >= 0 && suivante) regler("voir", suivante.depot);
+          }} />
+      )}
     </>
   );
 }

@@ -9,9 +9,16 @@ const EN: Record<string, string> = {
   Appareils: "Devices",
   Exécuter: "Run",
   Tests: "Tests",
+  "en ligne sur": "online of",
+  "Tester": "Test",
+  "Changer les réglages": "Change settings",
+  "Régler": "Tune",
+  "Disponible": "Available",
+  Benchmark: "Benchmark",
   "Tableau de bord": "Dashboard",
   "Exécuter un modèle": "Run a model",
   "Ajouter un appareil": "Add a device",
+  "Choisir un modèle": "Pick a model",
   "Vos edges": "Your edges",
   "Dernière discussion": "Last chat",
   Reprendre: "Resume",
@@ -264,7 +271,7 @@ const TESTS_FR: Record<string, [string, string]> = {
   demarrage: ["Démarrage", "Combien de temps pour charger le modèle, à froid et à chaud ?"],
   energie: ["Énergie", "Combien de tokens par joule ?"],
   quantification: ["Quantification", "Q4 contre Q8 : vitesse, mémoire et qualité."],
-  optimisation: ["Auto-optimisation", "Quels réglages (threads, micro-lot, cache KV) font répondre le plus vite ?"],
+  optimisation: ["Auto-optimisation", "Quels réglages font répondre ce modèle le plus vite sur cette carte ?"],
 };
 const TESTS_EN: Record<string, [string, string]> = {
   rapide: ["Quick", "Prompt and writing speed, first token, memory."],
@@ -295,6 +302,14 @@ const RAISONS: Record<string, { fr: (p: any) => string; en: (p: any) => string }
   objectif_energie: {
     fr: () => "Sur un même appareil, finir plus vite consomme moins par token : à confirmer par le test Énergie.",
     en: () => "On the same device, finishing faster costs less per token: confirm with the Energy test.",
+  },
+  processeur_q4_0: {
+    fr: () => "Processeur sans DotProd (Cortex-A53, A57) : llama.cpp y accélère le Q4_0, pas le Q4_K_M.",
+    en: () => "CPU without DotProd (Cortex-A53, A57): llama.cpp speeds up Q4_0 there, not Q4_K_M.",
+  },
+  processeur_comparer_q4_0: {
+    fr: (p) => `Processeur sans DotProd : llama.cpp n'y accélère pas le ${p.format}. Pour la vitesse, essayez la version Q4_0.`,
+    en: (p) => `CPU without DotProd: llama.cpp does not speed up ${p.format} there. For speed, try the Q4_0 version.`,
   },
   version_a_fabriquer: {
     fr: (p) => `La version ${p.format} n'existe pas sur Hugging Face : le PC la fabriquera depuis ${p.depuis}.`,

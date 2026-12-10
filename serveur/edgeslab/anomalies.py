@@ -12,6 +12,10 @@ HAUSSE_TEMP_C = 8.0     # température maximale en hausse de 8 °C
 TOKENS_MIN = 16
 
 
+def virgule(x):
+    return f"{x:.1f}".replace(".", ",")
+
+
 def _propres(vitesses):
     return [v for v in vitesses if not v.get("degrade") and not v.get("reparti") and v.get("ecriture")
             and (v.get("n_gen") or 0) >= TOKENS_MIN]
@@ -42,14 +46,14 @@ def deriver(vitesses, modele=None):
                  "poussière et la pâte thermique.") if chaud else ""
         sortie.append(constat("derive_vitesse", "probleme" if ratio < SEUIL_PROBLEME else "attention",
                               "La vitesse a baissé par rapport à d'habitude",
-                              f"{r:.1f} tokens/s sur les {RECENTES} dernières réponses, contre {b:.1f} avant ({100 * (1 - ratio):.0f} % de moins)."
+                              f"{virgule(r)} tokens/s sur les {RECENTES} dernières réponses, contre {virgule(b)} avant ({100 * (1 - ratio):.0f} % de moins)."
                               + cause,
                               "Relancez le test « Chauffe » pour voir si l'appareil se bride, et regardez ce qui a changé depuis "
                               "(mise à jour du moteur, nouveau programme sur l'appareil, alimentation).",
                               vitesse_recente=round(r, 2), vitesse_habituelle=round(b, 2)))
     elif hausse_t is not None and hausse_t >= HAUSSE_TEMP_C:
         sortie.append(constat("derive_temperature", "attention", "L'appareil chauffe plus qu'avant",
-                              f"Température maximale en hausse de {hausse_t:.0f} °C à vitesse comparable ({r:.1f} contre {b:.1f} tokens/s).",
+                              f"Température maximale en hausse de {hausse_t:.0f} °C à vitesse comparable ({virgule(r)} contre {virgule(b)} tokens/s).",
                               "Vérifiez la ventilation et la poussière avant que l'appareil ne se bride.",
                               hausse_c=round(hausse_t, 1)))
     return sortie

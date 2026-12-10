@@ -63,7 +63,7 @@ export function TuileAppareil({ a, taches }: { a: Appareil; taches: Record<strin
       </span>
       {m && a.en_ligne && (
         <span className="tuile-chiffres num">
-          {octets(m.ram_utilisee)} / {octets(m.ram_totale)}
+          {t("Mémoire")} {octets(m.ram_utilisee)} / {octets(m.ram_totale)}
           {m.temp_c != null && <> · {Math.round(m.temp_c)} °C</>}
         </span>
       )}

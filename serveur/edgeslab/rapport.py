@@ -109,6 +109,21 @@ class Pdf(FPDF):
 NIVEAUX = {"probleme": "Problème", "attention": "À surveiller"}
 
 
+def _aides(t):
+    return sorted(((t.get("parametres") or {}).get("reglages") or {}).get("aides") or [])
+
+
+def _cible(t, noms):
+    """Sur quoi le test a tourné : un edge seul, ou un modèle découpé entre plusieurs."""
+    return " + ".join(noms.get(a, "–") for a in [t.get("appareil"), *_aides(t)])
+
+
+def _memoire(r):
+    if r.get("memoire_octets"):
+        return r["memoire_octets"] + (r.get("memoire_aides_octets") or 0)   # découpé : les aides comptent
+    return r.get("ram_max_octets")
+
+
 def diagnostic(pdf, tests, appareils, noms):
     """Ce qui a freiné les appareils pendant les tests (swap, bridage, alimentation...), puis leur
     santé au moment du rapport. Les tests faits avant le diagnostic (sans la clé) sont ignorés."""
@@ -120,7 +135,7 @@ def diagnostic(pdf, tests, appareils, noms):
     lignes, conseils = [], {}
     for t in sorted(suivis, key=lambda t: t.get("fini") or t.get("cree") or 0, reverse=True)[:30]:
         for c in t["resultat"]["diagnostic"]:
-            lignes.append([_date(t.get("fini") or t.get("cree")), noms.get(t.get("appareil"), "–"),
+            lignes.append([_date(t.get("fini") or t.get("cree")), _cible(t, noms),
                            NOMS_TESTS.get(t.get("sous_type"), t.get("sous_type") or "–"),
                            NIVEAUX.get(c.get("niveau"), "–"), f"{c['titre']}. {c['detail']}"])
             conseils.setdefault(c["code"], c)
@@ -174,13 +189,14 @@ def produire(tests, observations, appareils, choisi=None):
     meilleurs = {}
     for t in base:
         r = t["resultat"]
-        if t["appareil"] not in meilleurs or (r.get("score") or 0) > (meilleurs[t["appareil"]]["resultat"].get("score") or 0):
-            meilleurs[t["appareil"]] = t
+        cle = (t["appareil"], *_aides(t))
+        if cle not in meilleurs or (r.get("score") or 0) > (meilleurs[cle]["resultat"].get("score") or 0):
+            meilleurs[cle] = t
     if meilleurs:
         pdf.tableau(["Appareil", "Modèle", "Score", "Écriture", "Lecture", "Premier mot", "Mémoire"],
-                    [[noms.get(t["appareil"], "–"), _modele(t.get("modele")), f"{t['resultat'].get('score', '–')}/100",
+                    [[_cible(t, noms), _modele(t.get("modele")), f"{t['resultat'].get('score', '–')}/100",
                       f"{_n(t['resultat'].get('ecriture_tokens_s'))} tok/s", f"{_n(t['resultat'].get('prefill_tokens_s'), 0)} tok/s",
-                      _duree(t["resultat"].get("ttft_s")), _o(t["resultat"].get("memoire_octets") or t["resultat"].get("ram_max_octets"))]
+                      _duree(t["resultat"].get("ttft_s")), _o(_memoire(t["resultat"]))]
                      for t in meilleurs.values()],
                     (26, 40, 16, 22, 22, 22, 22), droite=(2, 3, 4, 5, 6))
         pdf.note("Score sur 100 : combine la vitesse d'écriture et la réactivité (délai du premier mot).")
@@ -192,10 +208,10 @@ def produire(tests, observations, appareils, choisi=None):
         lignes = []
         for t in sorted(tests, key=lambda t: t.get("fini") or t.get("cree") or 0, reverse=True)[:60]:
             r = t.get("resultat") or {}
-            lignes.append([_date(t.get("fini") or t.get("cree")), noms.get(t.get("appareil"), "–"),
+            lignes.append([_date(t.get("fini") or t.get("cree")), _cible(t, noms),
                            NOMS_TESTS.get(t.get("sous_type"), t.get("sous_type") or "–"), _modele(t.get("modele")),
                            f"{_n(r.get('ecriture_tokens_s'))} tok/s" if r.get("ecriture_tokens_s") else "–",
-                           _duree(r.get("ttft_s")), _o(r.get("memoire_octets") or r.get("ram_max_octets")),
+                           _duree(r.get("ttft_s")), _o(_memoire(r)),
                            f"{r['score']}/100" if r.get("score") is not None else "–"])
         pdf.tableau(["Date", "Appareil", "Test", "Modèle", "Écriture", "Premier mot", "Mémoire", "Score"], lignes,
                     (26, 22, 22, 34, 20, 18, 18, 18), droite=(4, 5, 6, 7))

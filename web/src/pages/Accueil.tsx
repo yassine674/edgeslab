@@ -1,4 +1,4 @@
-import { MessageSquare } from "lucide-react";
+import { Check, MessageSquare } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useEtat, type Tache } from "../api";
 import { Barre } from "../components/commun";
@@ -45,18 +45,27 @@ export function lienTache(x: Tache): string {
 export function Accueil() {
   const appareils = useEtat((e) => e.appareils);
   const taches = useEtat((e) => e.taches);
-  const [derniere, setDerniere] = useState<any>(null);
+  const [derniere, setDerniere] = useState<any>(undefined);   // undefined : pas encore chargée
+  const stock = useEtat((e) => e.stock);
   useEffect(() => {
-    api<any[]>("/api/discussions").then((l) => setDerniere(l[0] ?? null)).catch(() => {});
+    api<any[]>("/api/discussions").then((l) => setDerniere(l[0] ?? null)).catch(() => setDerniere(null));
   }, []);
   const liste = Object.values(appareils).sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne) || a.nom.localeCompare(b.nom));
   const recentes = Object.values(taches).sort((a, b) => b.cree - a.cree).slice(0, 9);
+
+  // la prochaine chose à faire, tant qu'aucune discussion n'existe
+  const etapes = [
+    { nom: t("Ajouter un appareil"), href: "/appareils?ajouter=1", fait: liste.some((a) => a.statut === "approuve") },
+    { nom: t("Choisir un modèle"), href: "/modeles/choisir", fait: stock.some((m) => m.categorie !== "generation") },
+    { nom: t("Discuter"), href: "/discuter", fait: !!derniere },
+  ];
+  const suivante = derniere === null ? etapes.find((e) => !e.fait) : undefined;
 
   return (
     <>
       <Barre
         titre={t("Accueil")}
-        actions={
+        actions={!suivante &&
           <a href="/discuter" className="btn principal" onClick={(e) => lien(e, "/discuter")}>
             <MessageSquare size={14} /> {t("Nouvelle discussion")}
           </a>
@@ -65,9 +74,26 @@ export function Accueil() {
       <div className="page">
         <div className="contenu large grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) 340px" }}>
           <div>
+            {suivante && (
+              <ol className="demarrage">
+                {etapes.map((e, i) => (
+                  <li key={e.href}>
+                    {e === suivante ? (
+                      <a className="btn principal" href={e.href} onClick={(ev) => lien(ev, e.href)}>
+                        {i + 1}. {e.nom}
+                      </a>
+                    ) : (
+                      <span className="faible">
+                        {e.fait ? <Check size={14} /> : `${i + 1}.`} {e.nom}
+                      </span>
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
             <div className="section-tete">
               <h2>{t("Vos edges")}</h2>
-              <span className="aide num">{liste.filter((a) => a.en_ligne).length} / {liste.length}</span>
+              <span className="aide num">{liste.filter((a) => a.en_ligne).length} {t("en ligne sur")} {liste.length}</span>
             </div>
             <div className="tuiles">
               {liste.map((a) => (
@@ -120,8 +146,9 @@ export function Accueil() {
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{libelleTache(x)}</div>
                     <div className="tres-faible petit" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {[x.appareil && appareils[x.appareil]?.nom, nomModele(x.modele), depuis(x.cree)].filter(Boolean).join(" · ")}
+                      {[[x.appareil, ...((x.parametres as any)?.reglages?.aides ?? [])].map((i: string) => i && appareils[i]?.nom).filter(Boolean).join(" + "), nomModele(x.modele), depuis(x.cree)].filter(Boolean).join(" · ")}
                     </div>
+                    {x.etat === "erreur" && typeof x.message === "string" && <div className="petit erreur-texte">{x.message}</div>}
                   </div>
                   <EtatTache x={x} />
                 </a>

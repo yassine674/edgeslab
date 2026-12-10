@@ -74,13 +74,13 @@ function Segments<T extends string>({ valeur, options, changer }: { valeur: T; o
 }
 
 const COULEURS: [string, string, string, string][] = [
-  ["petrole", "Pétrole", "Petrol", "#1d7f8c"], ["menthe", "Menthe", "Mint", "#3ecf8e"], ["violet", "Violet", "Violet", "#8b6cff"], ["or", "Or", "Gold", "#f5b942"], ["cyan", "Cyan", "Cyan", "#2fc4dc"],
+  ["ardoise", "Ardoise", "Slate", "#475569"], ["marine", "Marine", "Navy", "#2f5bc4"], ["petrole", "Pétrole", "Petrol", "#1d7f8c"], ["menthe", "Menthe", "Mint", "#3ecf8e"], ["violet", "Violet", "Violet", "#8b6cff"], ["or", "Or", "Gold", "#f5b942"], ["cyan", "Cyan", "Cyan", "#2fc4dc"],
   ["rose", "Rose", "Pink", "#f0568a"], ["graphite", "Graphite", "Graphite", "#71717a"], ["bleu", "Bleu", "Blue", "#5a78f0"],
 ];
 
 function Apparence() {
   const langue = useLangue();
-  const [accent, setAccent] = useState(document.documentElement.dataset.accent || "petrole");
+  const [accent, setAccent] = useState(document.documentElement.dataset.accent || "ardoise");
   const reglerCouleur = (x: string) => {
     document.documentElement.dataset.accent = x;
     try { localStorage.setItem("edgeslab.accent", x); } catch { /* rien */ }
@@ -110,9 +110,11 @@ function Apparence() {
         description={fr("Boutons, sélections et étapes de toute l'application", "Buttons, selections and steps across the whole app")}
         droite={
           <span className="pm-couleurs" role="radiogroup" aria-label={fr("Couleur d'accent", "Accent colour")}>
-            {COULEURS.map(([k, f, e, c]) => (
-              <button key={k} type="button" role="radio" aria-checked={accent === k} aria-label={fr(f, e)} title={fr(f, e)} className="pm-couleur" style={{ ["--c" as any]: c }} onClick={() => reglerCouleur(k)} />
-            ))}
+            {COULEURS.map(([k, f, e, c], i) => {
+              const nom = i === 0 ? `${fr(f, e)} (${fr("par défaut", "default")})` : fr(f, e);
+              const pastille = <button key={k} type="button" role="radio" aria-checked={accent === k} aria-label={nom} title={nom} className="pm-couleur" style={{ ["--c" as any]: c }} onClick={() => reglerCouleur(k)} />;
+              return i === 0 ? <span key={k} className="pm-defaut">{pastille}<small>{fr("Par défaut", "Default")}</small></span> : pastille;
+            })}
           </span>
         }
       />

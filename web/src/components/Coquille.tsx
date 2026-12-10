@@ -1,4 +1,4 @@
-import { Boxes, ChartSpline, Cpu, FlaskConical, House, MessageSquare, Plus, Settings, Layers } from "lucide-react";
+import { Boxes, Cpu, FlaskConical, House, MessageSquare, Plus, Settings, Layers } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { api, useEtat } from "../api";
 import { t } from "../i18n";
@@ -25,8 +25,7 @@ const NAV: { groupe?: string; liens: { chemin: string; nom: string; icone: typeo
   {
     groupe: "Mesurer",
     liens: [
-      { chemin: "/tests", nom: "Tests", icone: FlaskConical },
-      { chemin: "/resultats", nom: "Résultats", icone: ChartSpline },
+      { chemin: "/benchmark", nom: "Benchmark", icone: FlaskConical },
     ],
   },
 ];
@@ -60,7 +59,7 @@ export function Coquille({ children }: { children: ReactNode }) {
   const appareils = useEtat((e) => e.appareils);
   const taches = useEtat((e) => e.taches);
   const liste = Object.values(appareils).sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne) || a.nom.localeCompare(b.nom));
-  const actif = (c: string) => (c === "/" ? chemin === "/" : chemin.startsWith(c));
+  const actif = (c: string) => (c === "/" ? chemin === "/" : chemin.startsWith(c) || (c === "/benchmark" && chemin.startsWith("/tests")));
   const [groupes, setGroupes] = useState<{ id: string; nom: string; membres: string[]; memoire?: number }[]>([]);
   useEffect(() => {
     api<typeof groupes>("/api/groupes").then(setGroupes, () => {});
@@ -118,6 +117,7 @@ export function Coquille({ children }: { children: ReactNode }) {
                 {m && a.en_ligne && (
                   <span style={{ gridColumn: "2 / 4" }}>
                     <BarreRam utilisee={m.ram_utilisee} totale={m.ram_totale} />
+                    <span className="tres-faible" style={{ fontSize: 11 }}>{t("Mémoire")} {Math.round((100 * m.ram_utilisee) / Math.max(1, m.ram_totale))} %</span>
                   </span>
                 )}
               </a>

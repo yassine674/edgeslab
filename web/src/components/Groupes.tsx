@@ -1,6 +1,6 @@
-// Groupes d'edges : un groupe compte comme un appareil, avec la mémoire de ses edges réunie. Un modèle qui tient sur un
-// edge : le PC envoie chaque requête à celui qui la servira le plus vite (serveur/edgeslab/repartiteur.py). Un modèle
-// trop gros pour chacun : il est découpé entre eux (execution.decoupage_groupe).
+// Groupes d'edges : un groupe compte comme un appareil, avec la mémoire de ses edges réunie. En discussion, le modèle est
+// découpé entre eux par défaut (execution.decoupage_groupe) ; on peut préférer envoyer chaque requête à l'edge le plus
+// rapide (serveur/edgeslab/repartiteur.py).
 import { Layers, Pencil, Plus, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, toast, type Appareil } from "../api";
@@ -81,8 +81,8 @@ export function GroupesEdges({ appareils }: { appareils: Appareil[] }) {
             icone={<Plus size={20} strokeWidth={1.6} />}
             titre={fr("Créer un groupe", "Create a group")}
             description={fr(
-              "Le groupe compte comme un appareil : mémoire réunie, requêtes réparties, et modèle découpé s'il est trop gros pour un seul edge",
-              "The group counts as one device: pooled memory, balanced requests, and the model split when too big for a single edge",
+              "Le groupe compte comme un appareil : mémoire réunie et modèle découpé entre ses edges. En discussion, vous pouvez plutôt répartir les requêtes.",
+              "The group counts as one device: pooled memory and the model split across its edges. In a chat you can balance requests instead.",
             )}
             onClick={() => setEdition("nouveau")}
           />

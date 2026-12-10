@@ -10,7 +10,7 @@
         var t = localStorage.getItem("edgeslab.theme");
         if (!t) t = matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
         document.documentElement.dataset.theme = t;
-        document.documentElement.dataset.accent = localStorage.getItem("edgeslab.accent") || "petrole";
+        document.documentElement.dataset.accent = localStorage.getItem("edgeslab.accent") || "ardoise";
         var l = localStorage.getItem("edgeslab.langue");
         if (l) document.documentElement.lang = l;
       } catch (e) {}

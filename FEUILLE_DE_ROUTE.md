@@ -385,3 +385,121 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - Paramètres, « Apparence et langue » : 8 couleurs (Pétrole, un bleu-vert sobre, par défaut ; Menthe, Violet, Or, Cyan, Rose, Graphite, Bleu), chacune réglée pour le thème clair et sombre. Le choix vaut pour toute l'application et reste retenu sur ce navigateur.
 - Les boutons principaux suivent la couleur choisie (ils étaient blancs ou noirs). Le corail de la revue 26 est retiré.
 - Le vert reste réservé à « ça tient » et aux étapes réussies, l'ambre aux alertes.
+
+## Revue 28 : rythme et cartes du workflow
+
+- Animation de recherche ralentie (environ 5 à 6 s : 520 ms par texte d'étape, 330 ms par vérification, 0,9 s à la fin), la version à 2,5 s était trop rapide.
+- Cartes sobres (fond uni, bordure fine) ; la couleur reste sur l'étape en cours, les traits et les coches.
+- Couleur par défaut : Ardoise (gris bleuté, plus sérieux que le marine), en première place dans les Paramètres avec la mention « Par défaut » ; le pétrole reste au choix.
+
+## Revue 29 : passerelles Explorer et « Choisir pour moi »
+
+- Résultats de « Choisir pour moi » : « Voir tout dans l'Explorer » ouvre Hugging Face avec le même appareil, le même mot cherché et la même exigence (RAM ou streaming).
+- Explorer : bouton « Choisir pour moi » ; si un appareil est sélectionné dans « Tient sur », il est repris avec les préférences déjà données.
+
+## Revue 30 : l'Explorer, le meilleur de LM Studio, Hugging Face et Ollama
+
+- Un clic sur un modèle ouvre un aperçu à droite (comme LM Studio) : version conseillée pour l'appareil, mémoire, vitesse, toutes les versions avec leur verdict, téléchargement, « Utiliser sur … ». La liste reste en place ; flèches haut et bas pour passer au modèle voisin, Échap pour fermer. Ctrl + clic ouvre la fiche complète.
+- Rangée « Sélection EdgesLab » au-dessus des résultats quand aucune recherche n'est en cours.
+
+## Revue 31 : le groupe se comporte comme un seul appareil
+
+- Cause : un groupe ne découpait le modèle que si aucun edge ne pouvait le porter seul ; sinon tout allait sur la Nano.
+- Désormais le groupe découpe le modèle entre ses edges par défaut (« Un modèle par edge » reste au choix).
+- Avant de lancer : couches et mémoire par edge, et en clair ce qui ne va pas (edge qui ne peut prendre aucune couche, moteur de groupe sans CUDA sur la Nano).
+- Chat : les deux edges sont dans le panneau de droite dès le chargement.
+- Fichiers dflash-, mtp-, draft- ignorés : ils étaient pris pour le modèle (Qwen 35B).
+- Message clair quand le moteur d'un appareil est trop ancien pour l'architecture (qwen35moe sur la Nano).
+- À vérifier sur les vraies cartes : lancement découpé Nano + Pi 3, durée de chargement.
+
+## Revue 32 : répartition d'un modèle (load balancing)
+
+Corrigé :
+- L'aide recevait en plus la couche de sortie (des centaines de Mio) : sur la Pi 3, swap puis erreur. Elle reste sur le principal ; chaque aide reçoit exactement ses couches (vérifié avec llama.cpp réel, 2 et 3 aides).
+- Un modèle déjà découpé et chargé n'est plus rechargé d'un message à l'autre (mémoire libre qui varie, aide à 0 couche, ordre des edges dans le groupe).
+- La mémoire déjà occupée par le modèle ou le serveur d'aide en place n'est plus comptée comme prise.
+- Serveurs d'aide oubliés (PC redémarré, moteur planté) arrêtés ; arrêter un aide arrête le découpage ; relancer un edge seul rend la mémoire des aides.
+- Deux demandes en même temps ne chargent qu'une fois.
+- Aide débranché pendant une réponse : message qui le nomme.
+- L'agent signale la mort de son serveur d'aide.
+- L'aperçu utilise les mêmes réglages que le lancement ; la vitesse prédite n'utilise plus le rendement du GPU pour le moteur de groupe (processeur).
+
+Ajouté : bouton « Au plus rapide » (remplit d'abord l'edge à la mémoire la plus rapide). La répartition par défaut reste selon la mémoire.
+
+À vérifier sur les vraies cartes : lancement Nano + Pi 3, durée de chargement, vitesse. Non testé : principal avec un moteur GPU compatible RPC (pas de matériel).
+
+## Revue 33 : la proposition tient compte du processeur (question du tuteur)
+
+- Nano (Cortex-A57) et Pi 3 (Cortex-A53) n'ont pas DotProd : llama.cpp n'y réorganise les poids pour calculer plus vite qu'en Q4_0 et Q8_0 (lu dans son code source, b12852).
+- Objectif « Le plus rapide » sur un tel processeur : Q4_0 passe devant si sa vitesse estimée reste proche. Les autres objectifs gardent la meilleure qualité et le signalent.
+- Découpage : annonce quand le format choisi n'est pas accéléré sur les processeurs utilisés.
+- Le gain en tokens par seconde n'est pas mesuré : à faire sur les deux cartes avec le même modèle en Q4_0 et en Q4_K_M.
+
+## Revue 34 : essais sur les vraies cartes (Nano + Pi 3, version 1.9.1)
+
+- Découpage par « groupe1 » : Minnow 0.5B (8 à 14 s, 7,5 tokens/s) et Qwen3.5 2B MoE (56 s avec la réponse, 2,7 tokens/s). Second message sans rechargement. La Pi prend 1 couche (environ 270 Mo libres).
+- Redémarrage de l'application : le serveur d'aide de la Pi n'était plus vu (l'agent ne l'annonçait pas à la reconnexion). Corrigé et vérifié ; l'arrêt de la Nano libère la Pi.
+- Fausse alerte « couches sur le GPU » sur un modèle découpé : corrigée.
+- Vitesse prédite d'un découpage : 24 tokens/s annoncés pour 7 mesurés ; maintenant 7,7 pour 7,5.
+- Processeur, mesuré sur la Pi 3 avec SmolLM2 135M (3 essais, médiane) : Q4_0 écrit à 4,9 tokens/s et lit le prompt à 24,5 ; Q4_K_M à 4,3 et 11,7. Mesures dispersées (Pi bridée, swap).
+- Matériel : la Pi 3 signale une sous-alimentation et un bridage. Changer son alimentation avant tout nouveau chronométrage.
+
+## Revue 35 : ce qui n'était pas clair ou pas fini
+
+- Liaison coupée : le diagnostic essaie réellement chaque chemin, dit depuis quand, ce que la carte signalait juste avant (alimentation, chaleur, mémoire) et quoi faire, dans l'ordre. Avant, il conseillait presque toujours d'attendre.
+- Auto-optimisation : la réponse d'abord (temps avant et après), réglages en français courant, tableau des essais, et il est écrit qu'aucune IA ne devine : ce sont des mesures.
+- Qualité d'une version (perplexité) : bouton « Mesurer » ajouté, le serveur savait le faire sans écran.
+- Conseil d'alimentation adapté au modèle de carte (il citait la Pi 5 sur une Pi 3).
+- Routes remplacées (/api/assistant, /api/catalogue/recherche, /api/catalogue/compatibilite) : retirées (revue 37).
+- Pas d'écran : /api/accueil/auto (accepter les appareils sans confirmation).
+
+## Revue 36 : erreurs lisibles, historique des tests, IA du diagnostic
+
+- Les erreurs disent ce qui s'est passé et quoi faire (modèle trop récent, mémoire, fichier abîmé, liaison coupée) au lieu du journal brut du moteur ; le détail reste dans le journal du serveur.
+- Page Tests : l'historique était vide dès qu'il y avait plus de 30 discussions ; les tests sont maintenant toujours envoyés.
+- « Reformuler avec l'IA de l'edge » : dit avant le clic qu'il faut un modèle chargé.
+
+## Revue 37 : comparaison des cibles, coupure, ménage (version 1.9.2)
+
+- Résultats : tableau « Comparaison », même modèle et même test sur chaque cible (edge seul ou découpage) : écriture, lecture, premier mot, mémoire (aides comprises), énergie, ce qui a freiné.
+- Coupure reproduite avec llama.cpp réel sur le PC : aide tuée, llama-server s'arrête ; liaison gelée (carte débranchée), llama-server ne répond plus. L'application interrompt maintenant la réponse dès que l'aide disparaît et la nomme.
+- Coupure non faite sur les cartes : pas d'accès sans mot de passe. À faire à la main : débrancher la Pi pendant une réponse du groupe.
+- Deux tests sur la même carte passent l'un après l'autre (ils se coupaient le moteur).
+- Nano : lecture de la puissance sur le capteur INA3221 quand tegrastats ne la donne pas.
+- Routes inutilisées retirées.
+- Rapport PDF : les essais d'un groupe étaient nommés comme ceux du Nano seul ; ils portent maintenant les deux noms.
+- Test général : le redémarrage à froid attend que la mémoire revienne avant de conclure que le modèle ne tient pas.
+- Mesuré (SmolLM2 135M Q4_0, test rapide) : Nano 20,2 tok/s, Nano + Pi 9,8, Pi 2,3. La Pi, à la limite de sa mémoire, refuse maintenant le test général.
+
+## Revue 38 : maintenance depuis la carte (version 1.9.3)
+
+- L'agent pose le script d'installation sous `~/.local/bin/edgeslab` : menu, état, mise à jour, redémarrage, sans navigateur ni GitHub.
+- Interface de la carte : bouton « Maintenance de la carte » avec les commandes à copier (rien n'est exécuté depuis le web).
+- Vérifié sur la Nano et la Pi (1.9.3).
+- Corrigé : une discussion effacée sur le PC l'est aussi sur les cartes (à la reconnexion pour celles hors ligne).
+- Rubrique « Labo » (accord de Yassine) : carte ou groupe, puis Tester, Optimiser, Dépanner, Résultats ; remplace Tests et Résultats. Un groupe se teste découpé (rapide, général).
+- Dépanner : les anciens échecs sont aussi dits en clair.
+
+## Revue 39 : clarté de l'interface
+
+Pages relues à l'écran une par une, avec les yeux de quelqu'un qui découvre l'application.
+
+- États des cartes : « Disponible » avec un point vert, au lieu de « Travail terminé » et « Au repos ».
+- Chiffres : « Mémoire N % », « N en ligne sur M ».
+- Un mot par action : « Régler » (réglages d'un modèle), « Optimiser » (Labo), « Tester ».
+- Accueil : les essais de groupe portent les deux noms ; une tâche en échec dit pourquoi.
+- Fiche d'une carte : santé d'abord, connexion repliée quand elle marche.
+- Résultats : détails repliés sous la comparaison.
+- Labo : phrase d'accueil de chaque onglet refaite, note sur les conditions de test retirée de l'onglet Optimiser, nom du modèle entier, échecs répétés montrés une fois.
+- Virgule décimale dans le diagnostic.
+- Vérifié : 328 tests serveur, interface reconstruite et photographiée.
+- Retour de Yassine : libellés courts et usuels (« câble · X », « 35 B ») ; la clarté demandée est la facilité d'utilisation, pas des textes plus longs. Rallonges annulées.
+
+## Revue 40 : facilité d'utilisation
+
+- Fiche d'une carte : boutons « Discuter » et « Tester », la carte est déjà choisie.
+- Accueil : tant qu'aucune discussion n'existe, les trois premiers pas (appareil, modèle, discussion), un seul bouton.
+- Modèle trop gros : bouton « Choisir un autre modèle » (nouvelle discussion, discussion ouverte, test), la recherche s'ouvre sur la même cible.
+- À voir en vrai : le bouton dans une discussion ouverte (pas provoqué, pour ne pas écrire dans les discussions de Yassine).
+
+- Rubrique « Labo » renommée « Benchmark » (choix de Yassine).

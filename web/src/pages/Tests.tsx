@@ -2,7 +2,7 @@ import { BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskC
 import { useEffect, useState } from "react";
 import { api, estLLM, suivreTache, toast, useEtat, type Tache } from "../api";
 import { Raisonnement, type LigneRz } from "../components/Raisonnement";
-import { Barre, MarqueAppareil } from "../components/commun";
+import { Barre, MarqueAppareil, ModeleQuiTient } from "../components/commun";
 import { Groupe, Rangee } from "../components/Fluent";
 import { Constats, compteConstats } from "../components/Constats";
 import { Barres, Courbe } from "../components/graphiques";
@@ -12,23 +12,27 @@ import { DebitEnvoi } from "../components/DebitEnvoi";
 import { EtatTache } from "./Accueil";
 
 const BASE = ["rapide", "general"];
-const CIBLES = ["contexte_long", "limite_memoire", "chauffe", "gpu", "demarrage", "energie", "quantification", "optimisation"];
+const CIBLES = ["contexte_long", "limite_memoire", "chauffe", "gpu", "demarrage", "energie"];
+const OPTIMISER = ["optimisation", "quantification"];
 
 export function Tests() {
-  const { parties } = useRoute();
-  if (parties[1]) return <DetailTest id={parties[1]} />;
-  return <Lanceur />;
+  const { parties, params } = useRoute();
+  const detail = parties[1];
+  useEffect(() => {
+    if (!detail) naviguer(`/benchmark/tester${params.toString() ? `?${params}` : ""}`, true);
+  }, [detail]);
+  return detail ? <DetailTest id={detail} /> : null;
 }
 
-function Lanceur() {
+// la carte ou le groupe est choisi par la page Benchmark ; ici, le modèle et les tests
+export function Lanceur({ cible, groupe, onglet }: { cible: string; groupe?: { nom: string; membres: string[] }; onglet: "tester" | "optimiser" }) {
   useLangue();
   const { params } = useRoute();
   const appareils = useEtat((e) => e.appareils);
   const stock = useEtat((e) => e.stock).filter(estLLM);
   const taches = useEtat((e) => e.taches);
   const definitions = useEtat((e) => e.tests);
-  const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
-  const [appareil, setAppareil] = useState(params.get("appareil") ?? approuves[0]?.id ?? "");
+  const appareil = cible;
   const [choisi, setModele] = useState(params.get("modele") ?? "");
   const [dureeChauffe, setDureeChauffe] = useState(300);
   const a = appareils[appareil];
@@ -37,10 +41,18 @@ function Lanceur() {
   const absents = stock.filter((m) => !surAppareil(a, m));
   const modele = choisi || presents[0]?.id || stock[0]?.id || "";
   const fiche = stock.find((m) => m.id === modele);
-  const pret = !!fiche && surAppareil(a, fiche);
+  // un groupe : EdgesLab envoie lui-même le modèle à l'edge qui mène le découpage
+  const pret = !!fiche && (groupe ? true : surAppareil(a, fiche));
+  const enLigne = groupe ? groupe.membres.filter((m) => appareils[m]?.en_ligne).length > 1 : !!a?.en_ligne;
+  const optimiser = onglet === "optimiser";
+  const types = optimiser ? OPTIMISER : groupe ? BASE : [...BASE, ...CIBLES];
   const envoi = Object.values(taches).find((x) => x.type === "envoi" && x.etat === "en_cours" && x.appareil === appareil && x.modele === modele);
   const tests = Object.values(taches)
-    .filter((x) => x.type === "test")
+    .filter((x) => x.type === "test" && types.includes(x.sous_type ?? ""))
+    .filter((x) => {
+      const aides: string[] = (x.parametres as any)?.reglages?.aides ?? [];
+      return groupe ? aides.length > 0 && [x.appareil, ...aides].every((m) => groupe.membres.includes(m!)) : x.appareil === appareil && !aides.length;
+    })
     .sort((x, y) => y.cree - x.cree);
 
   async function lancer(type: string) {
@@ -96,7 +108,7 @@ function Lanceur() {
               </select>
             )}
             <span className="num tres-faible petit">{impossible ? t("Pas de GPU sur cet appareil") : type === "chauffe" ? "" : def.duree}</span>
-            <button className="btn" disabled={!appareil || !pret || !a?.en_ligne || impossible} onClick={() => lancer(type)}>
+            <button className="btn" disabled={!appareil || !pret || !enLigne || impossible} onClick={() => lancer(type)}>
               <Play size={13} /> {t("Lancer")}
             </button>
           </>
@@ -106,40 +118,19 @@ function Lanceur() {
   };
 
   return (
-    <>
-      <Barre titre={t("Tests")} />
-      <div className="page">
-        <div className="contenu large grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) 380px" }}>
+        <div className="grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) 380px" }}>
           <div>
-            <Groupe titre={fr("Sur quoi", "What to test")}>
-              <Rangee
-                icone={<Cpu {...ic} />}
-                titre={t("Appareil")}
-                description={a ? `${a.fiche.nom_carte} · ${a.en_ligne ? t("En ligne") : t("Hors connexion")}` : t("Choisissez un appareil")}
-                droite={
-                  <select className="champ" value={appareil} onChange={(e) => (setAppareil(e.target.value), setModele(""))} style={{ width: 240 }}>
-                    <option value="" disabled>
-                      {t("Choisissez un appareil")}
-                    </option>
-                    {approuves.map((x) => (
-                      <option key={x.id} value={x.id}>
-                        {x.nom}
-                        {x.en_ligne ? "" : ` (${t("Hors connexion").toLowerCase()})`}
-                      </option>
-                    ))}
-                  </select>
-                }
-              />
+            <Groupe titre={fr("Avec quel modèle", "With which model")}>
               <Rangee
                 icone={<Boxes {...ic} />}
                 titre={t("Modèle")}
-                description={!a?.en_ligne ? t("Stock du PC") : fr(`${presents.length} sur ${a.nom}, ${absents.length} à envoyer`, `${presents.length} on ${a.nom}, ${absents.length} to send`)}
+                description={groupe || !a?.en_ligne ? t("Stock du PC") : fr(`${presents.length} déjà sur ${a.nom}`, `${presents.length} already on ${a.nom}`) + (absents.length ? fr(`, ${absents.length} à envoyer`, `, ${absents.length} to send`) : "")}
                 droite={
-                  <select className="champ" value={modele} onChange={(e) => setModele(e.target.value)} style={{ width: 240 }}>
+                  <select className="champ" value={modele} onChange={(e) => setModele(e.target.value)} style={{ width: 320 }}>
                     <option value="" disabled>
                       {t("Choisissez un modèle")}
                     </option>
-                    {[
+                    {groupe ? stock.map((m) => <option key={m.id} value={m.id}>{nomModele(m.id)} · {octets(m.taille_octets)}</option>) : [
                       [fr(`Sur ${a?.nom ?? "l'appareil"}`, `On ${a?.nom ?? "the device"}`), presents] as const,
                       [fr("Sur le PC seulement (à envoyer)", "On the PC only (to send)"), absents] as const,
                     ].map(([titre, liste]) =>
@@ -156,6 +147,10 @@ function Lanceur() {
                   </select>
                 }
               />
+              {groupe && !enLigne && (
+                <Rangee icone={<Cpu {...ic} />} titre={fr("Le groupe n'est pas au complet", "The group is incomplete")}
+                  description={fr("Il faut au moins deux de ses edges en ligne pour découper le modèle. Voir l'onglet Dépanner.", "At least two of its edges must be online to split the model. See the Troubleshoot tab.")} />
+              )}
               {fiche && a?.en_ligne && !pret && (
                 <Rangee
                   icone={<Send {...ic} />}
@@ -181,14 +176,20 @@ function Lanceur() {
                 </a>
               </div>
             )}
-            <p className="tres-faible petit" style={{ marginTop: 10 }}>
+            {!optimiser && <p className="tres-faible petit" style={{ marginTop: 10 }}>
               {fr(
                 "Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, cache du prompt désactivé. Réglages : la proposition équilibrée d'EdgesLab pour l'appareil.",
                 "Same conditions for all: temperature 0, fixed seed, fixed answer length, prompt cache disabled. Settings: EdgesLab's balanced proposal for the device.",
               )}
-            </p>
-            <Groupe titre={t("Tests de base")}>{BASE.map(ligneTest)}</Groupe>
-            <Groupe titre={`${t("Tests ciblés")} · ${fr("une question précise chacun", "one precise question each")}`}>{CIBLES.map(ligneTest)}</Groupe>
+            </p>}
+            {optimiser ? (
+              <Groupe titre={fr("Chercher de meilleurs réglages", "Look for better settings")}>{OPTIMISER.map(ligneTest)}</Groupe>
+            ) : (
+              <>
+                <Groupe titre={t("Tests de base")}>{BASE.map(ligneTest)}</Groupe>
+                {!groupe && <Groupe titre={`${t("Tests ciblés")} · ${fr("une question précise chacun", "one precise question each")}`}>{CIBLES.map(ligneTest)}</Groupe>}
+              </>
+            )}
           </div>
           <aside>
             <Groupe titre={t("Historique")}>
@@ -211,8 +212,77 @@ function Lanceur() {
             </Groupe>
           </aside>
         </div>
+  );
+}
+
+// un réglage essayé, dit en français courant (« micro_lot = 512 » ne parle à personne)
+function nomReglage(cle: string, v: any, base: any, fr: boolean): string {
+  if (cle === "threads") return fr ? `Calculer sur ${v} cœurs au lieu de ${base?.threads}` : `Compute on ${v} cores instead of ${base?.threads}`;
+  if (cle === "micro_lot") return fr ? `Lire la question par paquets de ${v} tokens au lieu de ${base?.micro_lot}` : `Read the prompt in batches of ${v} tokens instead of ${base?.micro_lot}`;
+  if (cle === "type_kv" || cle === "type_k")
+    return v === "q8_0" ? (fr ? "Compresser la mémoire de la conversation (deux fois moins de place)" : "Compress the conversation memory (half the space)") : fr ? "Ne pas compresser la mémoire de la conversation" : "Do not compress the conversation memory";
+  const actif = v === true || v === "True";
+  if (cle === "flash") return actif ? (fr ? "Activer le calcul d'attention accéléré" : "Turn on faster attention") : fr ? "Couper le calcul d'attention accéléré" : "Turn off faster attention";
+  return `${cle} = ${v}`;
+}
+function nomEssai(changement: string, base: any, fr: boolean): string {
+  const m = /^(\w+) = (.+)$/.exec(changement);
+  return m ? nomReglage(m[1], m[2], base, fr) : fr ? "Réglages de départ" : "Starting settings";
+}
+
+// La réponse d'abord : ce que l'auto-optimisation a trouvé, ce qui change, et le détail des essais.
+function ResumeOptimisation({ r, appareil, modele }: { r: any; appareil?: string | null; modele?: string | null }) {
+  const fr = langueActuelle() === "fr";
+  const base = r.base, meilleur = r.meilleur;
+  const change = r.ameliore ? ["threads", "micro_lot", "type_k", "flash"].filter((k) => base.reglages[k] !== meilleur.reglages[k]) : [];
+  const s1 = (e: any) => `${nombre(e.duree_s, 1)} s`;
+  return (
+    <div className="section">
+      <div className="opt-resume">
+        <span className="opt-titre">
+          {!base ? (fr ? "Aucun réglage n'a pu être mesuré." : "No setting could be measured.")
+            : r.ameliore ? (fr ? `Une réponse prend ${s1(meilleur)} au lieu de ${s1(base)} : ${nombre(r.gain_pct, 0)} % plus vite.` : `An answer takes ${s1(meilleur)} instead of ${s1(base)}: ${nombre(r.gain_pct, 0)} % faster.`)
+            : fr ? `Vos réglages sont déjà les meilleurs : une réponse prend ${s1(base)}.` : `Your settings are already the best: an answer takes ${s1(base)}.`}
+        </span>
+        {change.length > 0 && (
+          <ul className="opt-change">
+            {change.map((k) => (
+              <li key={k}>{nomReglage(k, meilleur.reglages[k], base.reglages, fr)}</li>
+            ))}
+          </ul>
+        )}
+        {r.ameliore && appareil && modele && <AppliquerReglages appareil={appareil} modele={modele} reglages={r.recommandation ?? {}} gain={r.gain_pct} />}
+        <span className="petit faible">
+          {fr ? "Comment c'est trouvé : pas d'IA qui devine. EdgesLab relance le modèle sur la carte en changeant un seul réglage à la fois, et chronomètre une réponse type (lire 300 tokens, en écrire 64). Un réglage n'est gardé que s'il gagne au moins 3 %."
+              : "How: no AI guessing. EdgesLab restarts the model on the board changing one setting at a time and times a typical answer (read 300 tokens, write 64). A setting is kept only if it gains at least 3%."}
+        </span>
       </div>
-    </>
+      <div className="cadre">
+        <table className="donnees">
+          <thead>
+            <tr>
+              <th>{fr ? "Ce qui a été essayé" : "What was tried"}</th>
+              <th className="d">{fr ? "Temps d'une réponse" : "Time per answer"}</th>
+              <th>{fr ? "Résultat" : "Result"}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {r.essais.map((e: any, i: number) => (
+              <tr key={i}>
+                <td>{nomEssai(e.changement, base?.reglages, fr)}</td>
+                <td className="num d">{e.duree_s ? s1(e) : "–"}</td>
+                <td>
+                  {e.ecarte ? <span className="faible">{fr ? `abandonné : ${e.ecarte}` : `dropped: ${e.ecarte}`}</span>
+                    : JSON.stringify(e.reglages) === JSON.stringify(meilleur?.reglages) ? <span className="etiquette ok">{fr ? "le plus rapide" : "fastest"}</span>
+                    : i === 0 ? <span className="faible">{fr ? "point de comparaison" : "reference"}</span>
+                    : <span className="faible">{fr ? "pas assez de gain" : "not enough gain"}</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 
@@ -251,10 +321,10 @@ function RaisonnementOptimisation({ x, r, etape, onInterrompre }: { x: Tache; r:
     lignes.push({ etape: "depart", niveau: "ok", texte: fr ? "Réglages actuels mesurés" : "Current settings measured", valeur: vit(base) });
     for (const e of autres) {
       lignes.push(e.ecarte
-        ? { etape: "essais", niveau: "mal", texte: `${e.changement} : ${fr ? "écarté" : "skipped"}`, valeur: e.ecarte }
-        : { etape: "essais", niveau: "ok", texte: e.changement, valeur: `${vit(e)}${e.duree_s ? ` · ${nombre(e.duree_s, 1)} s` : ""}` });
+        ? { etape: "essais", niveau: "info", texte: `${nomEssai(e.changement, base.reglages, fr)} : ${fr ? "abandonné" : "dropped"}`, valeur: e.ecarte }
+        : { etape: "essais", niveau: "ok", texte: nomEssai(e.changement, base.reglages, fr), valeur: `${vit(e)}${e.duree_s ? ` · ${nombre(e.duree_s, 1)} s` : ""}` });
     }
-    if (r.meilleur) lignes.push({ etape: "choix", niveau: "ok", texte: fr ? "Réglage le plus rapide sur une réponse type" : "Fastest setting on a typical answer", valeur: r.meilleur.changement ?? undefined });
+    if (r.meilleur) lignes.push({ etape: "choix", niveau: "ok", texte: fr ? "Réglage le plus rapide sur une réponse type" : "Fastest setting on a typical answer", valeur: r.meilleur.changement ? nomEssai(r.meilleur.changement, base.reglages, fr) : undefined });
     lignes.push(r.ameliore
       ? { etape: "proposition", niveau: "ok", texte: fr ? "Gain mesuré par rapport aux réglages actuels" : "Measured gain over current settings", valeur: `${nombre(r.gain_pct, 0)} %` }
       : { etape: "proposition", niveau: "info", texte: fr ? "Les réglages actuels sont déjà les meilleurs mesurés : rien à changer" : "Current settings are already the best measured: nothing to change" });
@@ -269,7 +339,7 @@ function RaisonnementOptimisation({ x, r, etape, onInterrompre }: { x: Tache; r:
       etapes={etapes}
       lignes={lignes}
       actif={x.etat === "erreur" || x.etat === "annule" ? 0 : actif}
-      pied={!enCours && r.ameliore ? (fr ? `Réglages prêts : +${nombre(r.gain_pct, 0)} % sur une réponse type. Rien n'est appliqué tout seul.` : `Settings ready: +${nombre(r.gain_pct, 0)} % on a typical answer. Nothing is applied automatically.`) : undefined}
+      pied={!enCours && r.ameliore && !applique ? (fr ? `Réglages prêts : +${nombre(r.gain_pct, 0)} % sur une réponse type. Rien n'est appliqué tout seul.` : `Settings ready: +${nombre(r.gain_pct, 0)} % on a typical answer. Nothing is applied automatically.`) : undefined}
       actions={enCours ? <button className="btn petit" onClick={onInterrompre}>{fr ? "Interrompre" : "Stop"}</button> : undefined}
     />
   );
@@ -306,7 +376,7 @@ function DetailTest({ id }: { id: string }) {
       <Barre
         fil={
           <>
-            <a href="/tests" onClick={(e) => lien(e, "/tests")}>
+            <a href="/benchmark" onClick={(e) => lien(e, "/benchmark")}>
               {t("Tests")}
             </a>
             <ChevronRight size={22} strokeWidth={2} className="tres-faible" />
@@ -337,9 +407,15 @@ function DetailTest({ id }: { id: string }) {
               <EtatTache x={x} />
             </span>
           </div>
-          {type === "optimisation" && x.etat !== "erreur" && <RaisonnementOptimisation x={x} r={r} etape={etape} onInterrompre={() => api(`/api/taches/${id}/annuler`, { corps: {} })} />}
+          {type === "optimisation" && r.essais && <ResumeOptimisation r={r} appareil={x.appareil} modele={x.modele} />}
+          {type === "optimisation" && x.etat === "en_cours" && <RaisonnementOptimisation x={x} r={r} etape={etape} onInterrompre={() => api(`/api/taches/${id}/annuler`, { corps: {} })} />}
           {x.etat === "en_cours" && etape && type !== "optimisation" && <p className="faible petit" style={{ marginTop: 12 }}>{etape}</p>}
-          {x.etat === "erreur" && <div className="erreur-bloc" style={{ marginTop: 16 }}>{x.message}</div>}
+          {x.etat === "erreur" && (
+            <div className="erreur-bloc" style={{ marginTop: 16, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
+              {x.message}
+              {x.resultat?.code === "trop_gros" && x.appareil && <ModeleQuiTient cible={x.appareil} />}
+            </div>
+          )}
 
           {r.diagnostic && <DiagnosticTest liste={r.diagnostic} />}
 
@@ -365,7 +441,7 @@ function DetailTest({ id }: { id: string }) {
             </div>
           )}
 
-          <ResultatSpecifique type={type} r={r} pts={pts} couleur={a ? identite(a.id) : "var(--accent)"} appareil={x.appareil} modele={x.modele} />
+          <ResultatSpecifique type={type} r={r} pts={pts} couleur={a ? identite(a.id) : "var(--accent)"} />
 
           {pts.length > 0 && (
             <div className="section">
@@ -476,6 +552,33 @@ function EstimeMesure({ r, couleur }: { r: any; couleur: string }) {
 }
 
 // Garde les réglages recommandés pour les prochains lancements de ce modèle sur cet appareil (réversible).
+// perplexité mesurée sur le PC (plus bas = meilleur) : le serveur savait la mesurer, aucun écran ne le proposait
+function Qualite({ modele, connue }: { modele: string; connue?: number }) {
+  const fr = langueActuelle() === "fr";
+  const [valeur, setValeur] = useState<number | undefined>(connue);
+  const [occupe, setOccupe] = useState(false);
+  if (valeur) return <>{nombre(valeur, 3)}</>;
+  async function mesurer() {
+    setOccupe(true);
+    try {
+      const { tache } = await api<{ tache: string }>("/api/stock/qualite", { corps: { modele } });
+      suivreTache(tache, (ev) => {
+        if (ev.type === "termine") setValeur(ev.resultat?.perplexite);
+        if (ev.type === "erreur") toast(ev.message, "erreur");
+        if (ev.type === "termine" || ev.type === "erreur") setOccupe(false);
+      });
+    } catch (e: any) {
+      toast(e.message, "erreur");
+      setOccupe(false);
+    }
+  }
+  return (
+    <button className="btn petit" disabled={occupe} onClick={mesurer} title={fr ? "Calculée sur le PC, quelques minutes. Plus le chiffre est bas, meilleure est la qualité." : "Computed on the PC, a few minutes. Lower is better."}>
+      {occupe ? (fr ? "Mesure…" : "Measuring…") : fr ? "Mesurer" : "Measure"}
+    </button>
+  );
+}
+
 function AppliquerReglages({ appareil, modele, reglages, gain }: { appareil: string; modele: string; reglages: any; gain?: number }) {
   const fr = langueActuelle() === "fr";
   const [appliques, setAppliques] = useState<any | null | undefined>(undefined);
@@ -528,7 +631,7 @@ function AppliquerReglages({ appareil, modele, reglages, gain }: { appareil: str
   );
 }
 
-function ResultatSpecifique({ type, r, pts, couleur, appareil, modele }: { type: string; r: any; pts: any[]; couleur: string; appareil?: string | null; modele?: string | null }) {
+function ResultatSpecifique({ type, r, pts, couleur }: { type: string; r: any; pts: any[]; couleur: string }) {
   const fr = langueActuelle() === "fr";
   if (type === "contexte_long" && pts.length > 1)
     return (
@@ -591,7 +694,7 @@ function ResultatSpecifique({ type, r, pts, couleur, appareil, modele }: { type:
                   <td className="num d">{octets(x.taille_octets)}</td>
                   <td className="num d">{x.erreur ? x.erreur : `${nombre(x.ecriture_tokens_s, 1)} tok/s`}</td>
                   <td className="num d">{octets(x.memoire_octets)}</td>
-                  <td className="num d faible">{x.perplexite ? nombre(x.perplexite, 3) : fr ? "non mesurée" : "not measured"}</td>
+                  <td className="num d faible"><Qualite modele={x.modele} connue={x.perplexite} /></td>
                 </tr>
               ))}
             </tbody>
@@ -640,55 +743,6 @@ function ResultatSpecifique({ type, r, pts, couleur, appareil, modele }: { type:
         </div>
       </div>
     );
-  if (type === "optimisation" && r.essais) {
-    const noms: Record<string, string> = { threads: "threads", micro_lot: fr ? "micro-lot" : "micro-batch", type_kv: fr ? "cache KV" : "KV cache", flash: "flash" };
-    const reg = r.recommandation ?? {};
-    return (
-      <div className="section">
-        <div className="section-tete">
-          <h2>{fr ? "Réglages essayés" : "Settings tried"}</h2>
-          <span className="aide">
-            {r.ameliore
-              ? `${fr ? "gain" : "gain"} ${nombre(r.gain_pct, 0)} % ${fr ? "sur une réponse type (lire 300 tokens, en écrire 64)" : "on a typical answer (read 300 tokens, write 64)"}`
-              : fr ? "les réglages actuels sont déjà les meilleurs mesurés" : "the current settings are already the best measured"}
-          </span>
-        </div>
-        {r.ameliore && (
-          <div className="info-bloc" style={{ marginBottom: 12 }}>
-            {fr ? "Réglages recommandés" : "Recommended settings"} : <span className="num">threads {reg.threads} · {noms.micro_lot} {reg.micro_lot} · {noms.type_kv} {reg.type_k} · flash {reg.flash ? "on" : "off"}</span>
-            {fr ? ". Rien n'est appliqué tout seul." : ". Nothing is applied automatically."}
-            {appareil && modele && <AppliquerReglages appareil={appareil} modele={modele} reglages={reg} gain={r.gain_pct} />}
-          </div>
-        )}
-        <div className="cadre">
-          <table className="donnees">
-            <thead>
-              <tr>
-                <th>{fr ? "Essai" : "Trial"}</th>
-                <th className="d">{t("Écriture")}</th>
-                <th className="d">{t("Lecture")}</th>
-                <th className="d">{fr ? "Réponse type" : "Typical answer"}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {r.essais.map((e: any, i: number) => (
-                <tr key={i}>
-                  <td>{e.changement}</td>
-                  <td className="num d">{e.ecriture_tokens_s ? `${nombre(e.ecriture_tokens_s, 1)} tok/s` : "–"}</td>
-                  <td className="num d">{e.prefill_tokens_s ? `${nombre(e.prefill_tokens_s, 0)} tok/s` : "–"}</td>
-                  <td className="num d">{e.duree_s ? `${nombre(e.duree_s, 1)} s` : "–"}</td>
-                  <td className="d">
-                    {e.ecarte ? <span className="etiquette juste" title={e.ecarte}>{fr ? "écarté" : "skipped"}</span> : JSON.stringify(e.reglages) === JSON.stringify(r.meilleur?.reglages) ? <span className="etiquette ok">{fr ? "meilleur" : "best"}</span> : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    );
-  }
   if (type === "demarrage" && r.essais)
     return (
       <div className="section">

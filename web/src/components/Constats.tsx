@@ -2,7 +2,7 @@
 // mesure qui le prouve et un conseil. Les textes viennent du serveur (serveur/edgeslab/diagnostic.py).
 import { Sparkles } from "lucide-react";
 import { useState } from "react";
-import { api, toast } from "../api";
+import { api, toast, useEtat } from "../api";
 import { Copier } from "./commun";
 import { langueActuelle } from "../i18n";
 
@@ -55,6 +55,7 @@ function Explication({ appareil, liste, causes }: { appareil: string; liste: Con
   const [diagnostic, setDiagnostic] = useState("");
   const [ecarts, setEcarts] = useState<string[]>([]);
   const [occupe, setOccupe] = useState(false);
+  const charge = useEtat((e) => e.appareils[appareil]?.moteur?.etat === "pret");
   async function demander() {
     setOccupe(true);
     try {
@@ -87,9 +88,11 @@ function Explication({ appareil, liste, causes }: { appareil: string; liste: Con
             <pre className="code-bloc" style={{ whiteSpace: "pre-wrap", marginTop: 6 }}>{diagnostic}</pre>
           </details>
         </>
+      ) : !charge ? (
+        <span className="tres-faible petit">{fr("Avec un modèle chargé sur cet edge, une IA peut reformuler ce diagnostic.", "With a model loaded on this edge, an AI can reword this diagnosis.")}</span>
       ) : (
-        <button className="btn fantome petit" disabled={occupe} onClick={demander}>
-          <Sparkles size={14} /> {occupe ? fr("Rédaction…", "Writing…") : fr("Expliquer avec le modèle de l'edge", "Explain with the edge's model")}
+        <button className="btn fantome petit" disabled={occupe} onClick={demander} title={fr("Le modèle chargé sur l'edge reformule le diagnostic. Un très petit modèle écrit moins bien.", "The model loaded on the edge rewords the diagnosis. A very small model writes less well.")}>
+          <Sparkles size={14} /> {occupe ? fr("Rédaction…", "Writing…") : fr("Reformuler avec l'IA de l'edge", "Reword with the edge's AI")}
         </button>
       )}
     </div>

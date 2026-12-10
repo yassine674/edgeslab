@@ -711,6 +711,7 @@ action_desinstaller() {
   if tailscale_present && confirmer "Retirer aussi Tailscale de cet appareil ?" n; then
     action_tailscale_retirer
   fi
+  rm -f "$BIN_DIR/edgeslab"
   info "SSH est laissé tel quel"
 }
 

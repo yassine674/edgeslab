@@ -87,8 +87,8 @@ export function etatEdge(a: Appareil, taches: Record<string, Tache>): EtatEdge {
 export function libelleEtat(e: EtatEdge): string {
   return {
     travail: t("En train de travailler"),
-    termine: t("Travail terminé"),
-    repos: t("Au repos"),
+    termine: t("Disponible"),
+    repos: t("Disponible"),
     hors: t("Hors connexion"),
     attente: t("En attente d'approbation"),
     erreur: t("Erreur"),

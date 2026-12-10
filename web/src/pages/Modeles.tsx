@@ -337,7 +337,7 @@ function PropositionAppareil({ p, a, depot }: { p: any; a: Appareil | undefined;
           </p>
         )}
         <a className={`btn ${pr ? "principal" : ""}`} href={url} onClick={(e) => lien(e, url)}>
-          {t("Optimiser")} {t("pour")} {a.nom}
+          {t("Régler")} {t("pour")} {a.nom}
         </a>
       </div>
     </div>

@@ -146,7 +146,7 @@ func (a *Agent) servirPC(conn net.Conn) {
 	}
 	a.envoyer(map[string]any{
 		"type": "bonjour", "id": a.c.ID, "nom": nom, "version": Version,
-		"materiel": DetecterMateriel(a.c), "modeles": a.modelesLocaux(), "moteur": a.moteur.etatMessage(),
+		"materiel": DetecterMateriel(a.c), "modeles": a.modelesLocaux(), "moteur": a.moteur.etatMessage(), "aide": a.etatRPC(),
 		"reseau": reseau(), "iroh": TicketIroh(), "tailscale": DetecterTailscale().IP,
 	})
 	go a.envoyerMesures(ctx)

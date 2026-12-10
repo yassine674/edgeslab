@@ -419,6 +419,16 @@ function FicheAppareil({ a }: { a: Appareil }) {
             {libelleEtat(e)} · {liaison}
             {a.liaison?.type === "direct" && a.liaison.adresse ? ` (${a.liaison.adresse})` : ""}
           </div>
+          {a.en_ligne && a.statut === "approuve" && (
+            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
+              <a className="btn principal" href={`/discuter?appareil=${a.id}`} onClick={(ev) => lien(ev, `/discuter?appareil=${a.id}`)}>
+                {t("Discuter")}
+              </a>
+              <a className="btn" href={`/benchmark/tester?appareil=${a.id}`} onClick={(ev) => lien(ev, `/benchmark/tester?appareil=${a.id}`)}>
+                {t("Tester")}
+              </a>
+            </div>
+          )}
         </div>
         <div className="heros-chiffres">
           <div className="chiffre">
@@ -471,8 +481,9 @@ function FicheAppareil({ a }: { a: Appareil }) {
             style={{ flex: "none", marginTop: 2, color: "var(--warn)" }}
           />
           <span>
-            <span className="gras">{t("Hors connexion")}</span> ·{" "}
-            {a.probleme.message}
+            <span className="gras">{t("Hors connexion")}</span>
+            {a.vu ? ` · ${fr("vu pour la dernière fois", "last seen")} ${depuis(a.vu)}` : ""}
+            <span className="petit tres-faible" style={{ display: "block" }}>{a.probleme.message}</span>
             <span className="petit faible" style={{ display: "block", marginTop: 4 }}>
               {fr(
                 "EdgesLab réessaie toutes les routes connues (réseau local, Tailscale, via un autre appareil, Internet) et reprend dès que l'une répond.",
@@ -516,8 +527,6 @@ function FicheAppareil({ a }: { a: Appareil }) {
           <EtatTache x={enCours} />
         </a>
       )}
-
-      <RoutesAppareil a={a} />
 
       <Groupe titre={fr("En direct", "Live")}>
         {a.en_ligne && <Sante a={a} />}
@@ -720,6 +729,8 @@ function FicheAppareil({ a }: { a: Appareil }) {
         />
         <InterfaceEdge a={a} />
       </Groupe>
+
+      <RoutesAppareil a={a} />
 
       <Groupe titre={fr("Inférence", "Inference")}>
         <Depliable
@@ -1022,33 +1033,50 @@ function langueEn() {
 }
 
 // moteur d'inférence choisi pour l'appareil, et changement (essayé sur l'appareil avant d'être gardé)
-// dépannage : teste chaque maillon (liaison, pont, adresse publique ou réseau local) et dit lequel casse
-function DiagnosticConnexion({ id }: { id: string }) {
-  const [res, setRes] = useState<any>(null);
+// dépannage de la liaison : ce qui s'est passé, ce qui a été essayé, quoi faire (serveur/edgeslab/connexion.py)
+export function DiagnosticConnexion({ id }: { id: string }) {
+  const [res, setRes] = useState<{ resume: string; essais: { titre: string; ok: boolean; detail: string }[]; conseils: string[] } | null>(null);
   const [occupe, setOccupe] = useState(false);
   const lancer = async () => {
     setOccupe(true);
     try {
       setRes(await api(`/api/appareils/${id}/connexion/diagnostic`, { methode: "POST" }));
     } catch (e: any) {
-      setRes({ essais: [], conseil: e.message });
+      setRes({ resume: e.message, essais: [], conseils: [] });
     } finally {
       setOccupe(false);
     }
   };
   return (
-    <span style={{ display: "grid", gap: 6, marginTop: 8 }}>
+    <span className="diag-cx">
       <button className="btn petit" style={{ justifySelf: "start" }} disabled={occupe} onClick={lancer}>
-        {occupe ? fr("Test en cours…", "Testing…") : fr("Diagnostiquer la connexion", "Diagnose the connection")}
+        {occupe ? fr("J'essaie chaque chemin…", "Trying every path…") : res ? fr("Recommencer le test", "Test again") : fr("Pourquoi est-il coupé ?", "Why is it offline?")}
       </button>
       {res && (
         <>
-          {res.essais.map((e: any) => (
-            <span key={e.cle} className="petit" style={{ color: e.ok ? "var(--ok)" : "var(--danger)" }}>
-              {e.ok ? "✓" : "✗"} <span className="faible">{e.detail}</span>
+          <span className="gras">{res.resume}</span>
+          {res.essais.length > 0 && (
+            <span className="diag-cx-bloc">
+              <span className="petit faible">{fr("Chemins essayés", "Paths tried")}</span>
+              {res.essais.map((e) => (
+                <span key={e.titre} className="diag-cx-ligne petit">
+                  <span className={`point ${e.ok ? "ok" : "erreur"}`} aria-hidden />
+                  <span>{e.titre}</span>
+                  <span className="tres-faible">{e.detail}</span>
+                </span>
+              ))}
             </span>
-          ))}
-          {res.conseil && <span className="petit">{res.conseil}</span>}
+          )}
+          {res.conseils.length > 0 && (
+            <span className="diag-cx-bloc">
+              <span className="petit faible">{fr("À faire, dans l'ordre", "What to do, in order")}</span>
+              <ol className="diag-cx-faire petit">
+                {res.conseils.map((c) => (
+                  <li key={c}>{c}</li>
+                ))}
+              </ol>
+            </span>
+          )}
         </>
       )}
     </span>

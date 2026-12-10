@@ -5,6 +5,7 @@
 # l'appareil retrouve le flux de tokens en cours.
 import asyncio
 import logging
+import re
 import time
 from pathlib import Path
 
@@ -102,13 +103,35 @@ def detail_observation(estimation, rapporte, mesuree, acceleration):
 CONTEXTE_API = ContexteSilencieux()
 
 
+CLES_CHARGEMENT = ("contexte", "type_k", "type_v", "couches_gpu", "threads", "micro_lot", "flash")
+
+
+def adresses_rpc(moteur):
+    """Adresses des serveurs d'aide qu'un moteur chargé utilise (argument --rpc)."""
+    if (moteur or {}).get("etat") not in ("pret", "demarrage"):
+        return set()
+    args = moteur.get("args") or []
+    return {a for i, x in enumerate(args[:-1]) if x == "--rpc" for a in str(args[i + 1]).split(",")}
+
+
+def sans_dotprod_au_calcul(etats, variantes):
+    """Noms des edges d'un découpage qui calculeront sur un processeur sans DotProd."""
+    return [e["nom"] for e in etats if O.sans_dotprod(e.get("materiel"))
+            and (e.get("acceleration", "cpu") == "cpu" or variantes.get(e["id"]) == MO.GROUPE)]
+
+
+def phrase_aide_perdu(nom):
+    return (f"{nom} s'est déconnecté pendant la réponse : renvoyez le message, "
+            "le découpage sera refait avec les edges encore là")
+
+
 class Execution:
     def __init__(self, stockage, concentrateur, stock, taches):
         self.stockage = stockage
         self.c = concentrateur
         self.stock = stock
         self.taches = taches
-        self.repartitions = {}   # principal -> {aides, base (arguments sans RPC), plan}
+        self.repartitions = {}   # principal -> {aides, demandes, modele, reglages, estimation, plan}
         self._chargements = {}   # id appareil -> verrou : un seul chargement de modèle à la fois
         self.file = {}           # id appareil -> réponses de discussion en cours (attente, chargement ou écriture)
 
@@ -179,11 +202,12 @@ class Execution:
         mat = etat["materiel"]
         # modèle réparti : la mémoire des aides s'ajoute à celle du principal pour choisir la version
         aides = [e for a in (reglages.get("aides") or []) if a != appareil_id and (e := self.c.etat(a))]
-        en_plus = lambda e, cle: ((e.get("mesure") or {}).get(cle) or (e["materiel"] or {}).get(cle) or 0)  # noqa: E731
-        appareil = {"ram_totale": (mat.get("ram_totale") or mesure.get("ram_totale") or 0) + sum(en_plus(e, "ram_totale") for e in aides),
+        totale = lambda e: (e.get("mesure") or {}).get("ram_totale") or (e["materiel"] or {}).get("ram_totale") or 0  # noqa: E731
+        libre = lambda e: E.ram_hors_moteur(e) + ((e.get("aide") or {}).get("memoire_octets") or 0)  # noqa: E731
+        appareil = {"ram_totale": (mat.get("ram_totale") or mesure.get("ram_totale") or 0) + sum(totale(e) for e in aides),
                     "ram_disponible": E.ram_hors_moteur(etat)
-                    + sum(en_plus(e, "ram_disponible") for e in aides),
-                    "acceleration": etat["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
+                    + sum(libre(e) for e in aides),
+                    "acceleration": etat["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"), "sans_dotprod": O.sans_dotprod(mat),
                     "bande_passante_go_s": etat["fiche"].get("bande_passante_go_s"), "rendement": etat.get("rendement"),
                     "surcout_moteur": etat.get("surcout_moteur"), "compat": etat.get("compat")}
         version = {"format": modele["format"], "taille_octets": modele["taille_octets"], "exacte": True,
@@ -199,12 +223,44 @@ class Execution:
         return {**base, **appliques, **{k: v for k, v in reglages.items() if v is not None}}
 
     async def demarrer(self, ctx, appareil_id, modele_id, reglages):
+        # deux demandes en même temps (deux discussions, API) : la seconde attend et trouve le modèle chargé
+        async with self._chargements.setdefault(appareil_id, asyncio.Lock()):
+            return await self._demarrer(ctx, appareil_id, modele_id, reglages)
+
+    def _decoupage_vivant(self, principal):
+        """Le découpage de ce principal tant qu'il sert encore : moteur chargé et tous ses serveurs d'aide actifs."""
+        rep, lien = self.repartitions.get(principal), self.c.liens.get(principal)
+        moteur = (lien.moteur if lien else None) or {}
+        if not rep or moteur.get("etat") != "pret" or moteur.get("modele") != rep.get("modele"):
+            return None
+        return rep if all((getattr(self.c.liens.get(a), "rpc", None) or {}).get("actif") for a in rep["aides"]) else None
+
+    def aide_perdu(self, principal):
+        """Nom du premier aide d'un découpage dont le serveur ne répond plus (débranché, planté), sinon None."""
+        for a in (self.repartitions.get(principal) or {}).get("aides", []):
+            if not (getattr(self.c.liens.get(a), "rpc", None) or {}).get("actif"):
+                return (self.c.etat(a) or {}).get("nom") or a
+        return None
+
+    async def _demarrer(self, ctx, appareil_id, modele_id, reglages):
         modele = self.stockage.modele(modele_id)
         if not modele:
             raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
         if not self.present(appareil_id, modele):
             await ctx.evenement({"type": "etape", "etape": "envoi"})
             await self.envoyer(ctx, appareil_id, modele_id)
+        # un découpage déjà chargé n'est pas recalculé : la mémoire libre bouge d'un message à l'autre, le plan avec
+        # elle, et chaque écart d'une couche rechargeait tout le modèle
+        demandes = sorted(a for a in (reglages.get("aides") or []) if a != appareil_id)
+        rep = self._decoupage_vivant(appareil_id)
+        if rep and rep["modele"] == modele_id and rep["demandes"] == demandes and reglages.get("couches") == rep["reglages"].get("couches") \
+                and all(reglages.get(k) in (None, rep["reglages"].get(k)) for k in CLES_CHARGEMENT):
+            moteur = self.c.liens[appareil_id].moteur
+            return {"deja": True, "reglages": {**{k: v for k, v in reglages.items() if v is not None}, **rep["reglages"]},
+                    "chargement_s": moteur.get("chargement_s"), "memoire_octets": moteur.get("memoire_octets"),
+                    "tampons": moteur.get("tampons"), "estimation": rep["estimation"], "vitesse_estimee": None, "repartition": rep["plan"]}
+        if not demandes and appareil_id in self.repartitions:
+            await self.arreter(appareil_id)      # relancé seul : les aides rendent leur mémoire
         r = self.reglages_complets(appareil_id, modele, reglages)
         choisi = (self.c.etat(appareil_id) or {}).get("moteur_choisi") or {}
         # en groupe, un appareil dont le moteur ne convient pas (version, pas de RPC) lance le moteur de groupe
@@ -228,6 +284,7 @@ class Execution:
                                     etat.get("rendement") or O.RENDEMENT_DEFAUT.get(etat["acceleration"], 0.45),
                                     modele["format"], compat)
         aides = [a for a in (r.get("aides") or []) if a != appareil_id]
+        await self.liberer(appareil_id)
         if aides:
             return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes)
         await self.arreter_aides(appareil_id)
@@ -246,6 +303,11 @@ class Execution:
         try:
             rep = await self.c.appeler(appareil_id, "moteur.demarrer", {
                 "modele": modele_id, "args": args, "variante": choix["variante"]}, delai=1000)
+        except ErreurAppareil as e:
+            if inconnue := re.search(r"unknown model architecture: '([^']+)'", str(e)):
+                raise ErreurAppareil(f"le moteur de {etat.get('nom', 'cet appareil')} est trop ancien pour ce type de modèle "
+                                     f"({inconnue[1]}) : choisissez un autre modèle ou un autre appareil", "moteur") from e
+            raise
         finally:
             self.c.definir_activite(appareil_id)
         # mémoire estimée contre mesurée : la base de la calibration
@@ -292,24 +354,51 @@ class Execution:
             if not libres:
                 raise ErreurAppareil("ce modèle ne tient sur aucun edge en ligne" + (f" nommé « {indice} »" if indice else ""), "memoire")
             principal = min(libres, key=occupe)
-        verrou = self._chargements.setdefault(principal, asyncio.Lock())
-        async with verrou:                 # deux requêtes pour le même modèle : la seconde attend que le chargement finisse
-            await self.demarrer(CONTEXTE_API, principal, modele_id, {"aides": aides} if aides else {})
+        await self.demarrer(CONTEXTE_API, principal, modele_id, {"aides": aides} if aides else {})
         return {"appareil": principal, "nom": (self.c.etat(principal) or {}).get("nom"), "modele": modele_id}
 
     async def arreter(self, appareil_id):
+        for principal, rep in list(self.repartitions.items()):
+            if principal != appareil_id and appareil_id in rep["aides"]:
+                try:
+                    await self.arreter(principal)  # sans cet aide, le modèle découpé ne répond plus
+                except ErreurAppareil:
+                    pass          # principal débranché : l'aide doit rester utilisable
+        lien = self.c.liens.get(appareil_id)
+        servis = adresses_rpc(lien.moteur if lien else None)
         try:
             return await self.c.appeler(appareil_id, "moteur.arreter", {}, delai=30)
         finally:
             await self.arreter_aides(appareil_id)
+            for id_, l in list(self.c.liens.items()):
+                if (l.rpc or {}).get("actif") and f"{l.rpc.get('hote')}:{l.rpc.get('port')}" in servis:
+                    await self._arreter_rpc(id_)
 
     # --- modèle réparti sur plusieurs appareils (voir repartition.py) -----------------------------
+    async def _arreter_rpc(self, aide):
+        try:
+            await self.c.appeler(aide, "rpc.arreter", {}, delai=20)
+        except ErreurAppareil:
+            pass          # hors ligne : repris au prochain lancement sur cet appareil
+
     async def arreter_aides(self, principal):
         for aide in (self.repartitions.pop(principal, None) or {}).get("aides", []):
-            try:
-                await self.c.appeler(aide, "rpc.arreter", {}, delai=20)
-            except ErreurAppareil:
-                pass
+            await self._arreter_rpc(aide)
+
+    async def liberer(self, appareil_id):
+        """Avant de lancer quoi que ce soit sur cet appareil : s'il aide un modèle découpé, ce découpage s'arrête ; un
+        serveur d'aide que plus aucun moteur n'utilise (PC redémarré, principal planté) est arrêté, il garde de la mémoire."""
+        for principal, rep in list(self.repartitions.items()):
+            if principal != appareil_id and appareil_id in rep["aides"]:
+                try:
+                    await self.arreter(principal)
+                except ErreurAppareil:
+                    pass          # principal débranché : l'aide doit rester utilisable
+        utilises = {a for l in self.c.liens.values() for a in adresses_rpc(l.moteur)}
+        lien = self.c.liens.get(appareil_id)
+        rpc = (lien.rpc if lien else None) or {}
+        if rpc.get("actif") and f"{rpc.get('hote')}:{rpc.get('port')}" not in utilises:
+            await self._arreter_rpc(appareil_id)
 
     async def _demarrer_reparti(self, ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes):
         etats = [self.c.etat(a) for a in [appareil_id] + aides]
@@ -318,7 +407,14 @@ class Execution:
         problemes = RP.verifier(etats[0], etats[1:])
         if problemes:
             raise ErreurAppareil("répartition impossible : " + " ; ".join(problemes), "repartition")
-        profils = [RP.profil(e) for e in etats]
+        en_cours = (self.repartitions.get(appareil_id) or {}).get("aides", [])
+        for a in aides:
+            if a not in en_cours:
+                await self.liberer(a)
+                lien_aide = self.c.liens.get(a)
+                if lien_aide and (lien_aide.moteur or {}).get("etat") == "pret":
+                    await self.c.appeler(a, "moteur.arreter", {}, delai=30)   # un groupe est un seul appareil
+        profils = [RP.profil(e, variantes.get(e["id"]) == MO.GROUPE) for e in etats]
         # le principal mesure lui-même le trajet vers chaque aide : adresse à utiliser, et temps aller-retour du plan
         joints = {}
         for e in etats[1:]:
@@ -333,18 +429,12 @@ class Execution:
             raise ErreurAppareil(str(e), "repartition")
         if not p["possible"]:
             raise ErreurAppareil("même réparti sur ces appareils, le modèle ne tient pas en mémoire", "trop_gros")
-        lien = self.c.liens.get(appareil_id)
-        deja = self.repartitions.get(appareil_id)
-        if deja and deja["aides"] == aides and deja["base"] == args and deja["plan"]["ts"] == p["ts"] and lien and lien.moteur.get("etat") == "pret" \
-                and lien.moteur.get("modele") == modele_id:
-            return {"deja": True, "reglages": r, "chargement_s": lien.moteur.get("chargement_s"),
-                    "memoire_octets": lien.moteur.get("memoire_octets"), "tampons": lien.moteur.get("tampons"),
-                    "estimation": est, "vitesse_estimee": None, "repartition": deja["plan"]}
         await self.arreter_aides(appareil_id)
         await ctx.evenement({"type": "etape", "etape": "repartition"})
         # un serveur RPC par aide qui reçoit des couches, sur son adresse du réseau local seulement
         adresses, utilises, ts = [], [], []
-        self.repartitions[appareil_id] = {"aides": utilises, "base": args, "plan": p}
+        self.repartitions[appareil_id] = {"aides": utilises, "demandes": sorted(aides), "modele": modele_id, "reglages": r,
+                                          "estimation": est, "plan": p}
         self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
         try:
             for id_, v in variantes.items():
@@ -362,9 +452,12 @@ class Execution:
                 utilises.append(e["id"])
                 ts.append(ligne["couches"])
             await ctx.evenement({"type": "etape", "etape": "chargement"})
+            try:
+                complets = RP.arguments(args, adresses, {"ngl": p["ngl"], "ts": ts})
+            except RP.ErreurRepartition as e:
+                raise ErreurAppareil(str(e), "repartition")
             rep = await self.c.appeler(appareil_id, "moteur.demarrer", {
-                "modele": modele_id, "args": RP.arguments(args, adresses, {"ngl": p["ngl"], "ts": ts}),
-                "variante": variantes[appareil_id]}, delai=1000)
+                "modele": modele_id, "args": complets, "variante": variantes[appareil_id]}, delai=1000)
         except Exception:
             await self.arreter_aides(appareil_id)
             raise
@@ -392,6 +485,28 @@ class Execution:
                 "tampons": rep.get("tampons"), "estimation": est, "vitesse_estimee": None, "repartition": p}
 
     # --- génération ---------------------------------------------------------------------------
+    async def _surveiller_aides(self, principal, flux):
+        """Le flux de la réponse, interrompu dès qu'un aide du découpage disparaît : sans lui llama-server attend sans fin."""
+        suite = flux.__aiter__()
+        try:
+            while True:
+                attente = asyncio.ensure_future(suite.__anext__())
+                try:
+                    while not (await asyncio.wait({attente}, timeout=1))[0]:
+                        if perdu := self.aide_perdu(principal):
+                            raise ErreurAppareil(phrase_aide_perdu(perdu), "repartition")
+                finally:
+                    if not attente.done():
+                        attente.cancel()
+                        await asyncio.gather(attente, return_exceptions=True)
+                try:
+                    yield attente.result()
+                except StopAsyncIteration:
+                    return
+        finally:
+            if fermer := getattr(suite, "aclose", None):
+                await fermer()
+
     def contexte_diagnostic(self, appareil_id):
         """Ce que le diagnostic doit savoir du moteur chargé : accélération, couches sur le GPU,
         vitesse d'écriture attendue (bande passante de la carte, rendement recalé)."""
@@ -410,7 +525,8 @@ class Execution:
             vitesse = v.get("tokens_s")
             if v.get("reseau_domine"):
                 reseau = {"reseau_domine": True, "part_reseau": v["part_reseau"], "reseau_ms": v["reseau_ms"], "calcul_ms": v["calcul_ms"]}
-        return {"acceleration": accel, "couches_gpu": moteur.get("couches_gpu"), "vitesse_estimee": vitesse,
+        # découpé : les « couches GPU » du journal sont celles des aides
+        return {"acceleration": accel, "couches_gpu": None if "--rpc" in (moteur.get("args") or []) else moteur.get("couches_gpu"), "vitesse_estimee": vitesse,
                 "reparti": reparti, **reseau}
 
     async def generer(self, appareil_id, corps, sur_morceau=None, discussion=None):
@@ -421,7 +537,7 @@ class Execution:
         texte, raisonnement, timings, fin = [], [], {}, {}
         premier = None
         try:
-            async for msg in self._flux(appareil_id, corps, discussion):
+            async for msg in self._surveiller_aides(appareil_id, self._flux(appareil_id, corps, discussion)):
                 if msg.get("type") == "flux":
                     d = msg.get("donnees") or {}
                     if d.get("timings"):
@@ -515,7 +631,10 @@ class Execution:
         modele = self.stockage.modele(modele_id)
         if not g or not modele:
             raise ErreurAppareil("groupe ou modèle introuvable", "introuvable")
-        aides = {a for r in self.repartitions.values() for a in r["aides"]}
+        # un découpage dont le moteur est tombé ne retient plus ses aides
+        aides = {a for principal, rep in self.repartitions.items() if self.c.activites.get(principal)
+                 or ((getattr(self.c.liens.get(principal), "moteur", None) or {}).get("etat") in ("pret", "demarrage"))
+                 for a in rep["aides"]}
         liste = []
         for id_ in g["membres"]:
             e = self.c.etat(id_)
@@ -540,19 +659,42 @@ class Execution:
                                                        modele["format"], (e.get("moteur_choisi") or {}).get("compat"))})
         return RT.classer(liste, forcer)
 
-    def decoupage_groupe(self, groupe_id, modele_id):
-        """Le groupe compte comme un appareil. Si un edge en ligne peut porter le modèle seul, on répartit les requêtes
-        (None). Sinon, s'il tient dans leur mémoire réunie : [principal, aides...] pour le découper entre eux."""
+    def bilan_decoupage(self, groupe_id, modele_id):
+        """Un groupe compte comme un seul appareil : le modèle est découpé entre ses edges en ligne.
+        -> {ids: [principal, aides...] ou None si impossible, plan, annonces: [ce qu'il faut savoir]}."""
         liste = self.candidats_groupe(groupe_id, modele_id)
-        if any(c["tient"] and c["en_ligne"] for c in liste):
-            return None
         modele = self.stockage.modele(modele_id)
+        rien = lambda *textes, plan=None: {"ids": None, "plan": plan, "annonces": list(textes)}  # noqa: E731
         if not (modele.get("architecture") or {}).get("num_layers"):
-            return None
-        profils = sorted((RP.profil(self.c.etat(c["id"])) for c in liste if c["en_ligne"]), key=lambda p: -p["utilisable"])
-        if len(profils) < 2 or not RP.plan(modele["architecture"], modele["taille_octets"], 4096, "q8_0", profils)["possible"]:
-            return None
-        return [p["id"] for p in profils]
+            return rien("Ce modèle ne se découpe pas : son nombre de couches est inconnu.")
+        etats = [self.c.etat(c["id"]) for c in liste if c["en_ligne"]]
+        if len(etats) < 2:
+            return rien("Il faut au moins deux edges du groupe en ligne pour découper le modèle.")
+        etats.sort(key=lambda e: -RP.profil(e)["utilisable"])
+        problemes = RP.verifier(etats[0], etats[1:])
+        if problemes:
+            return rien(*problemes)
+        try:
+            r = self.reglages_complets(etats[0]["id"], modele, {"aides": [e["id"] for e in etats[1:]]})
+        except (ErreurAppareil, AttributeError, KeyError):
+            r = {}
+        variantes = RP.moteurs_du_groupe(etats)[0]
+        p = RP.plan(modele["architecture"], modele["taille_octets"], r.get("contexte", 4096), r.get("type_k", "f16"),
+                    [RP.profil(e, variantes.get(e["id"]) == MO.GROUPE) for e in etats], r.get("micro_lot", 512), r.get("flash", False))
+        textes = RP.annonces(p, variantes, {e["id"]: e.get("acceleration") for e in etats},
+                             lents=sans_dotprod_au_calcul(etats, variantes), format_=modele.get("format"))
+        if not p["possible"]:
+            return rien("Même découpé entre ces edges, le modèle ne tient pas en mémoire.", plan=p)
+        ids = [etats[0]["id"]] + [e["id"] for e, ligne in zip(etats[1:], p["appareils"][1:]) if ligne["couches"]]
+        return {"ids": ids if len(ids) > 1 else None, "plan": p, "annonces": textes}
+
+    def decoupage_groupe(self, groupe_id, modele_id):
+        """[principal, aides...] si le groupe peut découper le modèle, sinon None (les requêtes sont alors réparties)."""
+        for principal in list(self.repartitions):
+            rep = self._decoupage_vivant(principal)
+            if rep and rep["modele"] == modele_id and {principal, *rep["demandes"]} <= set(self.stockage.groupe(groupe_id)["membres"]):
+                return [principal, *rep["demandes"]]
+        return self.bilan_decoupage(groupe_id, modele_id)["ids"]
 
     def _ordre(self, d, groupe_id, exclus):
         """Edges à essayer pour cette discussion, dans l'ordre : ceux du groupe classés par le répartiteur (sauf ceux déjà
@@ -567,7 +709,8 @@ class Execution:
         if not d:
             raise ErreurAppareil("discussion introuvable", "introuvable")
         groupe_id = (d["reglages"] or {}).get("groupe")
-        decoupe = self.decoupage_groupe(groupe_id, d["modele"]) if groupe_id else None
+        decouper = groupe_id and (d["reglages"] or {}).get("mode_groupe") != "repartir"
+        decoupe = self.decoupage_groupe(groupe_id, d["modele"]) if decouper else None
         premier = decoupe[:1] if decoupe else self._ordre(d, groupe_id, [])      # refuse tout de suite si personne ne peut répondre
         if not premier:
             raise ErreurAppareil("aucun edge du groupe ne peut répondre (hors ligne, trop petit ou occupé à découper un modèle)", "hors_ligne")
@@ -581,6 +724,8 @@ class Execution:
                 reglages = {k: v for k, v in reglages.items() if k not in ("aides", "couches")}
                 if decoupe:
                     reglages["aides"] = decoupe[1:]
+                # écrit avant le chargement (qui peut être long) : le panneau montre tout de suite les edges concernés
+                self.stockage.modifier_discussion(discussion_id, reglages=reglages)
             essayes = []
             while True:
                 # le choix et la réservation dans la file se font sans attente entre les deux : des requêtes
@@ -621,7 +766,16 @@ class Execution:
                     finally:
                         self.c.definir_activite(appareil)
                     break
-                except ErreurAppareil:
+                except ErreurAppareil as erreur:
+                    perdu = self.aide_perdu(appareil)
+                    for _ in range(15):      # l'erreur du principal peut arriver avant le signalement de l'aide
+                        if perdu or appareil not in self.repartitions:
+                            break
+                        await asyncio.sleep(0.2)
+                        perdu = self.aide_perdu(appareil)
+                    if perdu:
+                        await self.arreter(appareil)
+                        raise ErreurAppareil(phrase_aide_perdu(perdu), "repartition") from erreur
                     # un autre edge du groupe peut reprendre, tant que rien n'a été écrit à l'écran
                     if recu or decoupe or not groupe_id or not self._ordre(d, groupe_id, essayes):
                         raise

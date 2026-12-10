@@ -11,7 +11,7 @@ import { Appareils } from "./pages/Appareils";
 import { Parametres } from "./pages/Parametres";
 import { Discussion } from "./pages/Discussion";
 import { Modeles } from "./pages/Modeles";
-import { Tableau } from "./pages/Tableau";
+import { Benchmark } from "./pages/Benchmark";
 import { Tests } from "./pages/Tests";
 
 // anciennes adresses (avant la réorganisation) -> nouvelles
@@ -35,8 +35,10 @@ function Page() {
       return <Rediriger vers="/discuter" />;
     case "tests":
       return <Tests />;
+    case "benchmark":
+      return <Benchmark />;
     case "resultats":
-      return <Tableau />;
+      return <Rediriger vers="/benchmark/resultats" />;
     case "parametres":
       return <Parametres />;
     case "comptes":
@@ -46,7 +48,7 @@ function Page() {
     case "discussions":
       return <Rediriger vers={`/discuter${parties[1] ? `/${parties[1]}` : ""}`} />;
     case "tableau":
-      return <Rediriger vers="/resultats" />;
+      return <Rediriger vers="/benchmark/resultats" />;
     default:
       return <Accueil />;
   }

@@ -21,14 +21,18 @@ from .accueil import PORT_ACCUEIL, Accueil, application as accueil_application
 from . import assistant as AS
 from . import anomalies as AN
 from . import comptes as CO
+from . import connexion as CX
 from . import api_openai as OA
 from . import diagnostic as D
+from . import effacement as EF
+from .erreurs import clair
 from . import explication as EX
 from . import repartiteur as RT
 from . import roofline as RL
 from . import routes as R_ROUTES
 from .tailscale import ClientTailscale, ErreurTailscale
 from . import repartition as RP
+from .execution import sans_dotprod_au_calcul
 from . import estimation as E
 from . import optimisation as O
 from . import moteurs as MO
@@ -83,7 +87,11 @@ async def cycle(app):
     etat.media = Media(etat.stockage, etat.concentrateur, etat.stock, etat.execution, etat.taches, DONNEES / "images",
                        MEDIA_OUTILS)
     etat.installations = Installations(etat.concentrateur, etat.stockage, etat.stock, AGENTS, etat.cle_publique)
-    etat.concentrateur.apres_connexion = lambda i: etat.installations.assurer_moteur(i, etat.taches)
+    async def apres_connexion(i):
+        await EF.appliquer(etat.stockage, etat.concentrateur, i)      # discussions effacées pendant son absence
+        await etat.installations.assurer_moteur(i, etat.taches)
+
+    etat.concentrateur.apres_connexion = apres_connexion
     etat.accueil = Accueil(DONNEES, AGENTS, etat.cle_publique, etat.evenements, etat.stockage, etat.concentrateur)
     etat.concentrateur.pont = etat.accueil
     serveur_accueil = uvicorn.Server(uvicorn.Config(accueil_application(etat.accueil, AGENTS), host="127.0.0.1",
@@ -113,7 +121,8 @@ async def erreur_metier(request, e):
 # --- général --------------------------------------------------------------------------------
 @app.get("/api/etat")
 async def api_etat():
-    taches = etat.stockage.taches(limite=30)
+    # les anciens échecs sont enregistrés avec le journal brut du moteur : on les dit en clair à l'affichage
+    taches = [{**t, "message": clair(t["message"])} if t["etat"] == "erreur" else t for t in etat.stockage.taches_recentes()]
     return {"version": __version__, "version_llama": VERSION_LLAMA,             "appareils": etat.concentrateur.etats(),
             "taches": taches, "categories": list(CATEGORIES), "objectifs": list(O.OBJECTIFS),
             "tests": TESTS, "stock": etat.stockage.modeles()}
@@ -518,6 +527,7 @@ def _groupe_vue(g, modele=None, forcer=None):
     if modele and etat.stockage.modele(modele):
         detail = {c["id"]: c for c in etat.execution.candidats_groupe(g["id"], modele, forcer)}
         vue["classement"] = [c["id"] for c in sorted(detail.values(), key=lambda c: (c["rang"] is None, c["rang"] or 0))]
+        vue["decoupage"] = etat.execution.bilan_decoupage(g["id"], modele)
     for id_ in g["membres"]:
         e = etat.concentrateur.etat(id_)
         if not e:
@@ -743,49 +753,20 @@ async def api_interface_regler(id_: str, corps: dict):
 
 @app.post("/api/appareils/{id_}/connexion/diagnostic")
 async def api_diagnostic_connexion(id_: str):
-    """Dépannage d'un appareil hors ligne : teste chaque maillon et dit lequel casse. Ouvre aussi la porte
+    """Dépannage de la liaison d'un edge : essaie chaque chemin et explique (connexion.py). Ouvre aussi la porte
     d'inscription 10 minutes (l'appareil peut se réinscrire pendant qu'on cherche)."""
     a = etat.stockage.appareil(id_)
     if not a:
         raise HTTPException(404, "appareil inconnu")
-    cx = a.get("connexion") or {}
+    c = etat.concentrateur
     etat.accueil.ouvrir_inscription(600)
-    essais: list[dict] = []
-
-    def noter(cle, ok, detail, conseil=None):
-        essais.append({"cle": cle, "ok": ok, "detail": detail, "conseil": None if ok else conseil})
-
-    noter("agent", id_ in etat.concentrateur.liens, "connecté" if id_ in etat.concentrateur.liens else "pas de liaison en ce moment",
-          "Attendez quelques secondes : EdgesLab réessaie tout seul.")
-    if cx.get("pont"):
-        libres = len([x for x in etat.accueil.libres.get(id_, []) if not x.prise])
-        noter("pont", libres > 0, f"{libres} connexion(s) ouverte(s) par l'appareil",
-              "L'appareil n'appelle pas le PC : est-il allumé, a-t-il Internet, et l'agent tourne-t-il ? (sur l'appareil : edgeslab-agent etat)")
-        url = etat.accueil.reglages.get("url")
-        if url:
-            try:
-                async with httpx.AsyncClient(timeout=6) as c:
-                    r = await c.get(f"{url}/c/sondage")
-                noter("accueil", r.status_code in (200, 404), "l'adresse publique répond",
-                      "L'adresse publique ne répond pas : relancez « sudo tailscale funnel --bg 8485 » sur le PC.")
-            except Exception:  # noqa: BLE001
-                noter("accueil", False, "l'adresse publique ne répond pas",
-                      "Relancez « sudo tailscale funnel --bg 8485 » sur le PC, puis vérifiez que Tailscale est connecté.")
-        else:
-            noter("accueil", False, "aucune adresse publique enregistrée",
-                  "Ajouter un appareil > Commande : collez l'adresse Funnel.")
-    else:
-        hote, port = cx.get("hote"), int(cx.get("port") or 22)
-        try:
-            _, w = await asyncio.wait_for(asyncio.open_connection(hote, port), 4)
-            w.close()
-            noter("reseau", True, f"{hote}:{port} répond")
-        except Exception:  # noqa: BLE001
-            noter("reseau", False, f"{hote}:{port} ne répond pas",
-                  "L'appareil est éteint, a changé d'adresse ou n'est plus sur le même réseau que le PC. "
-                  "S'il est ailleurs : réinstallez-le avec la commande GitHub (Ajouter un appareil > Commande).")
-    conseil = next((e["conseil"] for e in essais if not e["ok"]), None)
-    return {"route": "pont" if cx.get("pont") else "local", "essais": essais, "conseil": conseil}
+    await c.sonder_routes(id_)
+    mesures = c.mesures_routes.get(id_, {})
+    routes = [{**r, "mesure": mesures.get(r["id"]), "active": c.route_active.get(id_) == r["id"]}
+              for r in c.routes_de(id_) if mesures.get(r["id"])]
+    noms = {x["id"]: x["nom"] for x in etat.stockage.appareils()}
+    return CX.bilan(a["nom"], id_ in c.liens, c.problemes.get(id_), a["vu"], routes,
+                    c.avant_coupure.get(id_, []), noms, time.time())
 
 
 @app.post("/api/appareils/{id_}/bureau")
@@ -849,12 +830,6 @@ async def api_ecran(ws: WebSocket, id_: str):
 @app.get("/api/catalogue/selection")
 async def api_selection(categorie: str | None = None):
     return etat.catalogue.selection(categorie)
-
-
-@app.get("/api/catalogue/recherche")
-async def api_recherche(q: str = "", categorie: str | None = None, tri: str = "downloads"):
-    tri = tri if tri in ("downloads", "likes", "lastModified", "trendingScore") else "downloads"
-    return await etat.catalogue.rechercher(q.strip()[:80], categorie, tri)
 
 
 @app.get("/api/explorer")
@@ -1060,7 +1035,7 @@ def _profil_appareil(e):
     mat = e["materiel"] or {}
     return {"ram_totale": mat.get("ram_totale") or 0,
             "ram_disponible": E.ram_hors_moteur(e),
-            "acceleration": e["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
+            "acceleration": e["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"), "sans_dotprod": O.sans_dotprod(mat),
             "bande_passante_go_s": e["fiche"].get("bande_passante_go_s"), "rendement": e.get("rendement"),
             "surcout_moteur": e.get("surcout_moteur"), "compat": e.get("compat"),
             "debit_disque_go_s": (mat.get("disque") or {}).get("debit_lecture_go_s"),
@@ -1179,29 +1154,24 @@ async def api_repartition(corps: dict):
                 problemes.append(f"{principal['nom']} ne joint {e['nom']} sur aucune adresse du réseau local")
     variantes = RP.moteurs_du_groupe([principal] + aides)[0] if aides else {}
     moteur_groupe = [i for i, v in variantes.items() if v == MO.GROUPE]
+    # modèle déjà sur le PC : exactement les réglages que le lancement prendra, sinon l'aperçu annonce autre chose
+    r = {"contexte": int(corps.get("contexte") or 4096), "type_k": corps.get("type_kv") or "f16", "micro_lot": 512, "flash": True}
+    if m and aides:
+        try:
+            r = etat.execution.reglages_complets(principal["id"], m, {"contexte": r["contexte"], "aides": [e["id"] for e in aides],
+                                                                     **({"objectif": corps["objectif"]} if corps.get("objectif") else {})})
+        except ErreurAppareil:
+            pass          # ne tient pas : le plan ci-dessous le montre appareil par appareil
     try:
-        p = RP.plan(arch, taille, int(corps.get("contexte") or 4096), corps.get("type_kv") or "q8_0",
-                    [RP.profil(e) for e in [principal] + aides], compat=None if principal["id"] in moteur_groupe else principal.get("compat"),
+        p = RP.plan(arch, taille, r["contexte"], r["type_k"], [RP.profil(e, e["id"] in moteur_groupe) for e in [principal] + aides], r["micro_lot"], r["flash"],
+                    compat=None if principal["id"] in moteur_groupe else principal.get("compat"),
                     manuel=corps.get("couches"), rtt_ms=rtt if joignables and aides else None)
     except RP.ErreurRepartition as e:
         raise HTTPException(422, str(e))
-    return {"problemes": problemes, "plan": p, "moteur_groupe": moteur_groupe}
-
-
-@app.post("/api/assistant")
-async def api_assistant(corps: dict):
-    """Assistant de choix : {usage, francais, priorite, textes_longs, appareil?} -> modèles classés
-    par appareil, avec les raisons. Vitesses mesurées lues dans les tests déjà faits."""
-    if corps.get("usage") not in AS.USAGES:
-        raise HTTPException(422, "usage inconnu")
-    voulus = set(corps.get("appareils") or ([corps["appareil"]] if corps.get("appareil") else []))
-    etats = [e for e in etat.concentrateur.etats() if e["statut"] == "approuve" and (e["materiel"] or {}).get("ram_totale")
-             and (not voulus or e["id"] in voulus)]
-    appareils = [{"id": e["id"], "nom": e["nom"], "profil": _profil_appareil(e)} for e in etats]
-    if corps.get("groupe"):
-        appareils = GD.groupe(appareils)
-    mesurees = AS.vitesses_mesurees(etat.stockage.taches(None, "test", 500))
-    return AS.recommander(corps, etat.catalogue.selection(), appareils, mesurees)
+    accelerations = {e["id"]: e.get("acceleration") for e in [principal] + aides}
+    return {"problemes": problemes, "plan": p, "moteur_groupe": moteur_groupe,
+            "annonces": RP.annonces(p, variantes, accelerations, sans_dotprod_au_calcul([principal] + aides, variantes),
+                                    corps.get("format")) if aides else []}
 
 
 def _appareils_de_recherche(choisi=None):
@@ -1247,30 +1217,6 @@ async def api_guide(corps: dict):
     en_stock = {m["id"] for m in etat.stockage.modeles()}
     media = [{**m, "en_stock": m["id"] in en_stock} for m in MEDIA]
     return await GD.guider(etat.catalogue, corps, appareils, mesurees, media, rapide=bool(corps.get("rapide")))
-
-
-@app.get("/api/catalogue/compatibilite")
-async def api_compat_selection(objectif: str = "equilibre", contexte: int = 4096):
-    """Pour chaque modèle de la sélection et chaque appareil : la meilleure version qui tient.
-    Sans réseau : architecture et tailles sont déjà dans selection.json."""
-    appareils = [e for e in etat.concentrateur.etats() if e["statut"] == "approuve" and (e["materiel"] or {}).get("ram_totale")]
-    r = {}
-    for s in etat.catalogue.selection():
-        if not s.get("architecture", {}).get("num_layers"):
-            continue
-        versions = [{**v, "exacte": True, "source": "huggingface"} for v in s["versions"]]
-        par_appareil = {}
-        for e in appareils:
-            o = O.proposer(s["architecture"], versions, _profil_appareil(e), objectif, contexte, _qualite(s["depot"]))
-            p, st = o["proposition"], o["streaming"]
-            par_appareil[e["id"]] = {"verdict": p["verdict"] if p else ("streaming" if st else "trop_gros"),
-                                     "format": p["format"] if p else (st and st["format"]),
-                                     "streaming": st and {"tokens_s": st["tokens_s"], "moe": st["moe"], "format": st["format"],
-                                                          "debit_disque_go_s": st["debit_disque_go_s"], "debit_mesure": st["debit_mesure"]},
-                                     "total": p and p["estimation"]["total"], "vitesse": p and p["vitesse_estimee"],
-                                     "contexte": p and p["contexte"]}
-        r[s["depot"]] = par_appareil
-    return r
 
 
 # --- stock du PC ----------------------------------------------------------------------------
@@ -1387,7 +1333,7 @@ async def api_creer_discussion(corps: dict):
         if not g:
             raise HTTPException(404, "groupe introuvable")
         reglages = {**reglages, "groupe": g["id"]}
-        decoupe = etat.execution.decoupage_groupe(g["id"], corps["modele"])
+        decoupe = etat.execution.decoupage_groupe(g["id"], corps["modele"]) if reglages.get("mode_groupe") != "repartir" else None
         appareil = decoupe[0] if decoupe else next(
             (c["id"] for c in etat.execution.candidats_groupe(g["id"], corps["modele"]) if not c["exclu"]), g["membres"][0])
     id_ = etat.stockage.creer_discussion(appareil, corps["modele"], reglages)
@@ -1412,9 +1358,23 @@ async def api_modifier_discussion(id_: str, corps: dict):
     return etat.stockage.discussion(id_)
 
 
+_EN_FOND = set()
+
+
+def _lancer_en_fond(coroutine):
+    tache = asyncio.ensure_future(coroutine)
+    _EN_FOND.add(tache)
+    tache.add_done_callback(_EN_FOND.discard)
+
+
 @app.delete("/api/discussions/{id_}")
 async def api_supprimer_discussion(id_: str):
     etat.stockage.supprimer_discussion(id_)
+    # les edges en gardent une copie : à effacer aussi, sans faire attendre la réponse
+    edges = [e["id"] for e in etat.concentrateur.etats() if e["statut"] == "approuve"]
+    EF.demander(etat.stockage, edges, id_)
+    for edge in edges:
+        _lancer_en_fond(EF.appliquer(etat.stockage, etat.concentrateur, edge))
     return {"ok": True}
 
 
@@ -1457,9 +1417,13 @@ async def api_annuler(id_: str):
 
 @app.post("/api/tests")
 async def api_test(corps: dict):
-    a = corps["appareil"]
-    id_ = etat.essais.lancer(corps["type"], a, corps["modele"], corps.get("reglages") or {},
-                             corps.get("options"))
+    a, reglages = corps["appareil"], corps.get("reglages") or {}
+    if a.startswith("groupe:"):          # un groupe est testé découpé : le premier edge mène, les autres l'aident
+        decoupe = etat.execution.decoupage_groupe(a.removeprefix("groupe:"), corps["modele"])
+        if not decoupe or len(decoupe) < 2:
+            raise HTTPException(422, "ce groupe ne peut pas découper ce modèle : vérifiez que ses edges sont en ligne")
+        a, reglages = decoupe[0], {**reglages, "aides": decoupe[1:]}
+    id_ = etat.essais.lancer(corps["type"], a, corps["modele"], reglages, corps.get("options"))
     return {"tache": id_}
 
 

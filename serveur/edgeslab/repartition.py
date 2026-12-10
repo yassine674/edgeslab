@@ -12,12 +12,22 @@ import socket
 
 from . import estimation as E
 from . import moteurs as MO
+from . import optimisation as O
 from .stock import VERSION_LLAMA
 
 MIO = 1024 ** 2
 SURCOUT_AIDE = 30 * MIO     # processus ggml-rpc-server (mesuré : 25 à 30 Mio sur le PC)
 PART_RESEAU_ALERTE = 0.5    # au-delà, le réseau pèse plus que le calcul : ajouter un appareil ralentit
 REMPLISSAGE = 0.85          # même marge que le verdict « tient » d'un seul appareil
+
+
+# la couche de sortie (sa matrice est aussi grosse que les embeddings) : toujours sur le principal
+SORTIE_SUR_LE_PRINCIPAL = r"token_embd\.weight=CPU,output\.weight=CPU,output_norm\.weight=CPU"
+
+
+# part de la bande passante mémoire atteinte par un Cortex-A53/A57 qui calcule sur son processeur : mesuré sur la Nano
+# en découpage avec la Pi 3 (3,7 Go/s lus sur 25,6) ; le calcul y limite bien avant la mémoire
+RENDEMENT_CPU_SANS_DOTPROD = 0.15
 
 
 class ErreurRepartition(Exception):
@@ -39,12 +49,18 @@ def adresse_ip(hote):
         return None
 
 
-def profil(e):
-    """Mémoire utilisable d'un appareil (même budget que pour un seul appareil)."""
-    mat, mesure = e.get("materiel") or {}, e.get("mesure") or {}
-    utilisable = E.budget(mat.get("ram_totale") or 0, mesure.get("ram_disponible") or mat.get("ram_disponible") or 0)["utilisable"]
+def profil(e, groupe=False):
+    """Mémoire utilisable d'un appareil (même budget que pour un seul appareil). groupe : il lancera le moteur de
+    groupe, sur le processeur ; le rendement mesuré avec son GPU ne vaut plus."""
+    # ce que l'appareil aura une fois arrêtés le modèle qu'il porte et son serveur d'aide : un nouveau lancement les remplace
+    libre = E.ram_hors_moteur(e) + ((e.get("aide") or {}).get("memoire_octets") or 0)
+    utilisable = E.budget((e.get("materiel") or {}).get("ram_totale") or 0, libre)["utilisable"]
+    acceleration = e.get("acceleration", "cpu")
+    rendement = None if groupe and acceleration != "cpu" else e.get("rendement")
+    if rendement is None and (groupe or acceleration == "cpu") and O.sans_dotprod(e.get("materiel")):
+        rendement = RENDEMENT_CPU_SANS_DOTPROD
     return {"id": e["id"], "nom": e["nom"], "utilisable": utilisable,
-            "bande_passante_go_s": (e.get("fiche") or {}).get("bande_passante_go_s"), "rendement": e.get("rendement")}
+            "bande_passante_go_s": (e.get("fiche") or {}).get("bande_passante_go_s"), "rendement": rendement}
 
 
 def _variante(e):
@@ -114,6 +130,15 @@ def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=
             i = max((j for j in range(len(recommande)) if recommande[j] < maxi[j]), key=lambda j: voulu[j] - recommande[j])
             recommande[i] += 1
 
+    # les couches se calculent l'une après l'autre : pour la vitesse seule, on remplit d'abord le plus rapide
+    debits = [(a.get("bande_passante_go_s") or 0) * (a.get("rendement") or 0.45) for a in appareils]
+    rapide = None
+    if all(debits) and sum(maxi) >= L:
+        rapide, reste = [0] * len(appareils), L
+        for i in sorted(range(len(appareils)), key=lambda j: -debits[j]):
+            rapide[i] = min(maxi[i], reste)
+            reste -= rapide[i]
+
     if manuel is not None:
         if len(manuel) != len(appareils) or any(not isinstance(x, int) or isinstance(x, bool) or x < 0 for x in manuel):
             raise ErreurRepartition("répartition manuelle invalide : un nombre de couches par appareil")
@@ -129,13 +154,13 @@ def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=
         b = {"utilisable": a["utilisable"]}
         lignes.append({"id": a["id"], "nom": a["nom"], "role": "principal" if i == 0 else "aide", "couches": couches[i],
                        "recommande": recommande[i], "memoire": memoire, "utilisable": a["utilisable"],
-                       "maxi": maxi[i], "verdict": E.verdict(memoire, b)})
+                       "fixe": int(fixes[i]), "maxi": maxi[i], "verdict": E.verdict(memoire, b)})
     possible = all(x["verdict"] != "trop_gros" for x in lignes) if manuel is not None else sum(maxi) >= L
     if not possible and manuel is None:
         for x in lignes:
             x["verdict"] = "trop_gros"
     aides = couches[1:]
-    return {"possible": possible, "couches": L, "ngl": sum(aides), "ts": aides, "manuel": manuel is not None,
+    return {"possible": possible, "couches": L, "par_couche": int(par_couche), "ngl": sum(aides), "ts": aides, "manuel": manuel is not None, "rapide": rapide,
             "total": sum(x["memoire"] for x in lignes), "seul": est["total"], "appareils": lignes,
             "vitesse": vitesse(appareils, couches, par_couche, rtt_ms)}
 
@@ -162,8 +187,31 @@ def vitesse(appareils, couches, octets_par_couche, rtt_ms=None):
             "reseau_domine": connu and part > PART_RESEAU_ALERTE, "etapes": etapes}
 
 
+def annonces(p, variantes=None, accelerations=None, lents=(), format_=None):
+    """Ce qu'il faut dire avant de lancer un découpage : qui ne prendra rien ou presque, et pourquoi ce sera plus lent."""
+    textes, L = [], p["couches"]
+    mo = lambda o: f"{round(o / MIO)} Mo"  # noqa: E731
+    for i, a in enumerate(p["appareils"]):
+        if i and not a["couches"]:
+            textes.append(f"{a['nom']} ne peut prendre aucune couche : {mo(a['utilisable'])} utilisables, il en faut au moins "
+                          f"{mo((a['fixe'] + p['par_couche']) / REMPLISSAGE)} (calcul {mo(a['fixe'])} et une couche {mo(p['par_couche'])}).")
+        elif i and a["couches"] < 0.15 * L:
+            textes.append(f"{a['nom']} ne prendra que {a['couches']} couche(s) sur {L} : peu de mémoire gagnée, et le réseau ralentit chaque token.")
+        if (variantes or {}).get(a["id"]) == MO.GROUPE and (accelerations or {}).get(a["id"]) == "cuda":
+            textes.append(f"{a['nom']} : le découpage utilise le moteur de groupe, sur le processeur et sans CUDA. "
+                          f"Les réponses seront nettement plus lentes que sur {a['nom']} seul.")
+    if lents and format_ and format_ not in O.FORMATS_ACCELERES_SANS_DOTPROD:
+        textes.append(f"{', '.join(lents)} : processeur sans DotProd, llama.cpp n'y accélère pas le {format_}. "
+                      "La version Q4_0 du même modèle devrait y calculer plus vite.")
+    return textes
+
+
 def arguments(args, adresses, p):
-    """Arguments de llama-server pour le principal : -ngl remplacé, --rpc et -ts ajoutés."""
+    """Arguments de llama-server pour le principal : -ngl remplacé, --rpc et -ts ajoutés. p : ngl et ts en couches
+    réelles voulues sur les aides. llama.cpp compte en plus la couche de sortie et la donne au dernier aide : on la lui
+    compte (ngl + 1) tout en gardant ses poids sur le principal (-ot), sinon l'aide reçoit des centaines de Mio en trop."""
+    if not adresses:
+        raise ErreurRepartition("aucun aide ne peut prendre de couche : libérez de la mémoire ou lancez le modèle sur un seul edge")
     sortie, i = [], 0
     while i < len(args):
         if args[i] in ("-ngl", "--n-gpu-layers", "--gpu-layers") and i + 1 < len(args):
@@ -171,4 +219,6 @@ def arguments(args, adresses, p):
             continue
         sortie.append(args[i])
         i += 1
-    return sortie + ["-ngl", str(p["ngl"]), "--rpc", ",".join(adresses), "-ts", ",".join(str(x) for x in p["ts"])]
+    ts = [*p["ts"][:-1], p["ts"][-1] + 1]
+    return sortie + ["-ngl", str(p["ngl"] + 1), "--rpc", ",".join(adresses), "-ts", ",".join(str(x) for x in ts),
+                     "-ot", SORTIE_SUR_LE_PRINCIPAL]

@@ -6,6 +6,11 @@ import asyncio
 import json
 import time
 import traceback
+import logging
+
+from .erreurs import clair
+
+journal_serveur = logging.getLogger("edgeslab")
 
 
 class Journal:
@@ -56,9 +61,12 @@ class Taches:
             await ctx.journal.ajouter({"type": "annule"})
         except Exception as e:  # noqa: BLE001 : toute erreur doit finir dans la tâche, pas en silence
             code = getattr(e, "code", "erreur")
-            self.stockage.modifier_tache(id_, etat="erreur", message=str(e) or type(e).__name__,
-                                         resultat={"code": code})
-            await ctx.journal.ajouter({"type": "erreur", "message": str(e), "code": code})
+            brut = str(e) or type(e).__name__
+            message = clair(brut)
+            if message != brut:
+                journal_serveur.warning("tâche %s : %s", id_, brut)      # le détail reste ici
+            self.stockage.modifier_tache(id_, etat="erreur", message=message, resultat={"code": code})
+            await ctx.journal.ajouter({"type": "erreur", "message": message, "code": code})
             if code == "erreur":
                 traceback.print_exc()
         finally:

@@ -2,6 +2,8 @@ package main
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
@@ -42,5 +44,16 @@ func TestRaplPuissance(t *testing.T) {
 	}
 	if _, ok := r.depuis("pas un nombre", t0.Add(3*time.Second)); ok {
 		t.Fatal("valeur illisible")
+	}
+}
+
+func TestPuissanceINA(t *testing.T) {
+	d := filepath.Join(t.TempDir(), "6-0040", "iio:device0")
+	os.MkdirAll(d, 0o755)
+	os.WriteFile(filepath.Join(d, "rail_name_0"), []byte("POM_5V_IN\n"), 0o644)
+	os.WriteFile(filepath.Join(d, "in_power0_input"), []byte("2189\n"), 0o644)
+	w, ok := puissanceINA(filepath.Dir(filepath.Dir(d)))
+	if !ok || math.Abs(w-2.189) > 1e-9 {
+		t.Fatalf("ina: %v %v", w, ok)
 	}
 }

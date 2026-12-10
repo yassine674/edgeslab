@@ -62,6 +62,23 @@ func puissanceHwmon() (float64, bool) {
 	return 0, false
 }
 
+// puissanceINA : capteur INA3221 d'une Jetson (noyau L4T 32), le rail d'entrée de la carte (POM_5V_IN), en milliwatts.
+// tegrastats ne le donne pas toujours à un utilisateur ordinaire, le fichier du noyau si.
+func puissanceINA(racine string) (float64, bool) {
+	noms, _ := filepath.Glob(filepath.Join(racine, "*", "iio*device*", "rail_name_*"))
+	for _, n := range noms {
+		rail := strings.TrimSpace(lireFichier(n))
+		if rail != "POM_5V_IN" && rail != "VDD_IN" {
+			continue
+		}
+		f := filepath.Join(filepath.Dir(n), "in_power"+strings.TrimPrefix(filepath.Base(n), "rail_name_")+"_input")
+		if mw, err := strconv.ParseFloat(strings.TrimSpace(lireFichier(f)), 64); err == nil && mw > 0 {
+			return mw / 1000, true
+		}
+	}
+	return 0, false
+}
+
 // rapl : compteur d'énergie cumulée du processeur ; la puissance est la variation entre deux lectures.
 type rapl struct {
 	chemin  string

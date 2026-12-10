@@ -1,13 +1,14 @@
 import { ChartSpline, FileDown, FlaskConical } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useEtat } from "../api";
-import { Barre, Squelette } from "../components/commun";
+import { Squelette } from "../components/commun";
+import { cibleDe, Comparaison, comparaisonPossible } from "../components/Comparaison";
 import { MiniEcran } from "../components/Fluent";
 import { Barres, Courbe, Nuage, type Serie } from "../components/graphiques";
 import { langueActuelle, nomTest, t, useLangue } from "../i18n";
 import { duree, entier, identite, lien, nombre, nomModele, octets, compact, sourcePuissance } from "../outils";
 
-export function Tableau() {
+export function Resultats() {
   useLangue();
   const [d, setD] = useState<any>(null);
   const [onglet, setOnglet] = useState<"simple" | "avance">("simple");
@@ -21,29 +22,22 @@ export function Tableau() {
   const nomA = (id: string) => appareils[id]?.nom ?? id;
   return (
     <>
-      <Barre
-        titre={t("Résultats")}
-        actions={
-          <a className="btn" href="/api/rapport.pdf" download>
-            <FileDown size={15} /> {langueActuelle() === "fr" ? "Rapport PDF" : "PDF report"}
-          </a>
-        }
-      />
-      <div className="page">
-        <div className="contenu large">
-          <div className="onglets" role="tablist">
-            <button role="tab" aria-selected={onglet === "simple"} onClick={() => setOnglet("simple")}>
-              {t("Simple")}
-            </button>
-            <button role="tab" aria-selected={onglet === "avance"} onClick={() => setOnglet("avance")}>
-              {t("Avancé")}
-            </button>
-          </div>
-          {!d && <Squelette h={260} />}
-          {d && onglet === "simple" && <Simple d={d} nomA={nomA} />}
-          {d && onglet === "avance" && <Avance d={d} nomA={nomA} />}
+      <div style={{ display: "flex", gap: 12, alignItems: "center", justifyContent: "space-between", marginBottom: 16 }}>
+        <div className="segmente">
+          <button aria-pressed={onglet === "simple"} onClick={() => setOnglet("simple")}>
+            {t("Simple")}
+          </button>
+          <button aria-pressed={onglet === "avance"} onClick={() => setOnglet("avance")}>
+            {t("Avancé")}
+          </button>
         </div>
+        <a className="btn" href="/api/rapport.pdf" download>
+          <FileDown size={15} /> {langueActuelle() === "fr" ? "Rapport PDF" : "PDF report"}
+        </a>
       </div>
+      {!d && <Squelette h={260} />}
+      {d && onglet === "simple" && <Simple d={d} nomA={nomA} />}
+      {d && onglet === "avance" && <Avance d={d} nomA={nomA} />}
     </>
   );
 }
@@ -54,7 +48,7 @@ function Vide() {
       <ChartSpline size={28} strokeWidth={1.6} style={{ color: "var(--accent)" }} />
       <h3 style={{ fontSize: 18 }}>{t("Aucun résultat pour l'instant")}</h3>
       <p className="faible">{t("Lancez un test sur un appareil : les résultats s'affichent ici et se comparent entre appareils.")}</p>
-      <a className="btn principal" href="/tests" onClick={(e) => lien(e, "/tests")}>
+      <a className="btn principal" href="/benchmark" onClick={(e) => lien(e, "/benchmark")}>
         <FlaskConical size={15} /> {t("Tests")}
       </a>
     </div>
@@ -65,15 +59,20 @@ function Simple({ d, nomA }: { d: any; nomA: (id: string) => string }) {
   const appareils = useEtat((e) => e.appareils);
   const base = d.tests.filter((x: any) => (x.sous_type === "rapide" || x.sous_type === "general") && x.resultat?.ecriture_tokens_s);
   if (!base.length) return <Vide />;
-  // dernier résultat par (appareil, modèle)
+  const nomC = (x: any) => cibleDe(x).split("+").map(nomA).join(" + ");
+  // dernier résultat par (cible, modèle) : un découpage ne remplace pas le résultat de son appareil principal seul
   const derniers = new Map<string, any>();
-  for (const x of [...base].sort((a: any, b: any) => a.cree - b.cree)) derniers.set(`${x.appareil}|${x.modele}`, x);
+  for (const x of [...base].sort((a: any, b: any) => a.cree - b.cree)) derniers.set(`${cibleDe(x)}|${x.modele}`, x);
   const lignes = [...derniers.values()].sort((a, b) => b.resultat.ecriture_tokens_s - a.resultat.ecriture_tokens_s);
   const meilleurs = new Map<string, any>();
-  for (const x of lignes) if (!meilleurs.has(x.appareil) || (x.resultat.score ?? 0) > (meilleurs.get(x.appareil).resultat.score ?? 0)) meilleurs.set(x.appareil, x);
+  for (const x of lignes) if (!meilleurs.has(cibleDe(x)) || (x.resultat.score ?? 0) > (meilleurs.get(cibleDe(x)).resultat.score ?? 0)) meilleurs.set(cibleDe(x), x);
 
   return (
     <>
+      <Comparaison tests={d.tests} nomA={nomA} />
+      <details className="detail-resultats" open={!comparaisonPossible(d.tests)}>
+        <summary>{langueActuelle() === "fr" ? "Voir le détail : scores et graphiques par appareil" : "See details: scores and charts per device"}</summary>
+      <div className="section">
       <div className="section-tete">
         <h2>{t("Meilleur résultat par appareil")}</h2>
         <span className="aide">{langueActuelle() === "fr" ? "Le score combine la vitesse d'écriture et la réactivité (premier mot)." : "The score combines writing speed and responsiveness (first token)."}</span>
@@ -87,7 +86,7 @@ function Simple({ d, nomA }: { d: any; nomA: (id: string) => string }) {
               <span className="carte-score-tete">
                 {a ? <MiniEcran a={a} /> : <span />}
                 <span style={{ minWidth: 0 }}>
-                  <span className="carte-modele-nom" style={{ display: "block" }}>{nomA(x.appareil)}</span>
+                  <span className="carte-modele-nom" style={{ display: "block" }}>{nomC(x)}</span>
                   <span className="tres-faible petit">{nomModele(x.modele)}</span>
                 </span>
                 <span className="carte-score-note num">
@@ -107,7 +106,7 @@ function Simple({ d, nomA }: { d: any; nomA: (id: string) => string }) {
                   <i>{t("Premier mot")}</i>
                 </span>
                 <span>
-                  <b>{octets(r.memoire_octets ?? r.ram_max_octets)}</b>
+                  <b>{octets(r.memoire_octets ? r.memoire_octets + (r.memoire_aides_octets ?? 0) : r.ram_max_octets)}</b>
                   <i>{t("Mémoire mesurée")}</i>
                 </span>
                 <span>
@@ -119,6 +118,7 @@ function Simple({ d, nomA }: { d: any; nomA: (id: string) => string }) {
           );
         })}
       </div>
+      </div>
 
       <div className="section">
         <div className="section-tete">
@@ -126,7 +126,7 @@ function Simple({ d, nomA }: { d: any; nomA: (id: string) => string }) {
           <span className="aide">{langueActuelle() === "fr" ? "dernier test rapide ou général" : "latest quick or general test"}</span>
         </div>
         <div className="cadre cadre-corps">
-          <Barres unite="tok/s" lignes={lignes.map((x) => ({ nom: nomModele(x.modele), sous: nomA(x.appareil), valeur: x.resultat.ecriture_tokens_s, couleur: identite(x.appareil) }))} />
+          <Barres unite="tok/s" lignes={lignes.map((x) => ({ nom: nomModele(x.modele), sous: nomC(x), valeur: x.resultat.ecriture_tokens_s, couleur: identite(x.appareil) }))} />
         </div>
       </div>
 
@@ -136,9 +136,10 @@ function Simple({ d, nomA }: { d: any; nomA: (id: string) => string }) {
           <span className="aide">{langueActuelle() === "fr" ? "plus court = mieux" : "shorter is better"}</span>
         </div>
         <div className="cadre cadre-corps">
-          <Barres unite="s" format={(v) => nombre(v, 2)} lignes={lignes.filter((x) => x.resultat.ttft_s).map((x) => ({ nom: nomModele(x.modele), sous: nomA(x.appareil), valeur: x.resultat.ttft_s, couleur: identite(x.appareil) }))} />
+          <Barres unite="s" format={(v) => nombre(v, 2)} lignes={lignes.filter((x) => x.resultat.ttft_s).map((x) => ({ nom: nomModele(x.modele), sous: nomC(x), valeur: x.resultat.ttft_s, couleur: identite(x.appareil) }))} />
         </div>
       </div>
+      </details>
     </>
   );
 }

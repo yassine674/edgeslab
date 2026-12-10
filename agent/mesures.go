@@ -345,6 +345,9 @@ func (c *Capteurs) Lire(dossier string, pidMoteur int) Mesure {
 func (c *Capteurs) autrePuissance() (float64, string, bool) {
 	c.pw.Lock()
 	defer c.pw.Unlock()
+	if v, ok := puissanceINA("/sys/bus/i2c/drivers/ina3221x"); ok {
+		return v, "carte", true
+	}
 	if v, ok := puissanceHwmon(); ok {
 		return v, "capteur", true
 	}

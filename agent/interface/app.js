@@ -63,6 +63,8 @@ async function etat() {
   try {
     const e = await api("api/etat");
     $("nom").textContent = e.nom;
+    script = (e.script || "").replace(/^\/home\/[^/]+/, "~");
+    $("maintenance").hidden = !script;
     const m = e.moteur, me = e.mesure || {};
     const lib = { pret: "Modèle prêt", demarrage: "Chargement du modèle…", arret: "Aucun modèle chargé", erreur: "Erreur du moteur" }[m.etat] || m.etat;
     const zone = $("etat");
@@ -152,6 +154,43 @@ $("formulaire").onsubmit = (ev) => {
 $("texte").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !ev.shiftKey) { ev.preventDefault(); $("formulaire").requestSubmit(); } });
 $("texte").addEventListener("input", () => { const t = $("texte"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 180) + "px"; });
 $("nouveau").onclick = nouvelle;
+
+// --- maintenance : les commandes du script posé sur la carte, à copier dans un terminal -----------------------------
+let script = "";
+const COMMANDES = [
+  ["", "Menu complet (tout se choisit dedans)"],
+  ["--etat", "Voir l'état"],
+  ["--mettre-a-jour", "Mettre à jour l'agent depuis Internet (inutile avec le PC : il le fait tout seul)"],
+  ["--redemarrer", "Redémarrer l'agent"],
+  ["--appairer", "Appairer avec un PC (code)"],
+  ["--tailscale-menu", "Accès à distance (Tailscale)"],
+  ["--desinstaller", "Désinstaller"],
+];
+function maintenance() {
+  courante = null;
+  const f = $("fil");
+  f.replaceChildren();
+  const z = el("div", "maintenance");
+  z.append(el("h1", null, "Maintenance de la carte"),
+    el("p", null, "Ces commandes se tapent dans un terminal de la carte. Le plus léger : fermez ce navigateur, puis tapez la première."));
+  for (const [option, texte] of COMMANDES) {
+    const commande = (script + " " + option).trim();
+    const l = el("div", "commande");
+    const b = el("button", "petit", "Copier");
+    b.type = "button";
+    const code = el("code", null, commande);
+    b.onclick = () => {
+      // hors de 127.0.0.1 (accès par le réseau), le navigateur refuse le presse-papiers : on sélectionne le texte
+      const selection = () => { getSelection().selectAllChildren(code); b.textContent = "Ctrl+C"; };
+      if (navigator.clipboard) navigator.clipboard.writeText(commande).then(() => { b.textContent = "Copié"; }, selection);
+      else selection();
+    };
+    l.append(el("span", "quoi", texte), code, b);
+    z.append(l);
+  }
+  f.append(z);
+}
+$("maintenance").onclick = maintenance;
 
 const p = new URLSearchParams(location.search).get("theme");
 if (p === "light" || p === "dark") document.documentElement.dataset.theme = p;

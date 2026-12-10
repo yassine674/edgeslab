@@ -328,6 +328,11 @@ class Stockage:
             args.append(type_)
         return self._tous(sql + " ORDER BY cree DESC LIMIT ?", (*args, limite))
 
+    def taches_recentes(self, n=30):
+        """Les dernières tâches, plus les derniers tests et ajouts : les discussions, nombreuses, les chassaient."""
+        liste = self.taches(limite=n) + self.taches(type_="test", limite=n) + self.taches(type_="ajout", limite=5)
+        return sorted({t["id"]: t for t in liste}.values(), key=lambda t: -t["cree"])
+
     def tache(self, id_):
         return self._un("SELECT * FROM taches WHERE id=?", (id_,))
 

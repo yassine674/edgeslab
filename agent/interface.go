@@ -65,6 +65,7 @@ func ecrireConfigInterface(c *Config, ci configInterface) error {
 
 type Interface struct {
 	a       *Agent
+	script  string // « edgeslab », le script de maintenance posé à côté de l'agent
 	mu      sync.Mutex
 	cfg     configInterface
 	srv     *http.Server
@@ -74,6 +75,9 @@ type Interface struct {
 func (a *Agent) LancerInterface() {
 	i := &Interface{a: a, cfg: lireConfigInterface(a.c)}
 	i.gestion = i.routes()
+	if soi, err := os.Executable(); err == nil {
+		i.script = ecrireScript(filepath.Dir(soi))
+	}
 	a.iface = i
 	i.demarrer()
 }
@@ -192,7 +196,7 @@ func (i *Interface) etat(w http.ResponseWriter, r *http.Request) {
 	ecrireJSON(w, 200, map[string]any{
 		"version": Version, "nom": nom,
 		"moteur": map[string]any{"etat": m["etat"], "modele": filepath.Base(modele), "detail": m["detail"]},
-		"mesure": mes, "interface": i.Etat(),
+		"mesure": mes, "interface": i.Etat(), "script": i.script,
 	})
 }
 

@@ -29,7 +29,7 @@ import (
 	"time"
 )
 
-const Version = "1.8.0"
+const Version = "1.9.3"
 
 type Config struct {
 	ID      string `json:"id"`

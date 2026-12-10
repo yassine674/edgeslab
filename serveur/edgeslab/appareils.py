@@ -22,6 +22,7 @@ from urllib.parse import quote
 
 import asyncssh
 
+from .erreurs import clair
 from . import diagnostic as D
 from . import iroh as I
 from . import materiel as M
@@ -55,7 +56,7 @@ class Lien:
         self.mesures = deque(maxlen=HISTORIQUE_S)
         self.sante = ()     # codes des constats de santé déjà publiés
         self.recues = 0     # mesures reçues (la santé est relue toutes les 5)
-        self.rpc = {}       # serveur RPC actif : l'appareil aide un modèle réparti
+        self.rpc = {k: v for k, v in (bonjour.get("aide") or {}).items() if k != "type"}   # serveur RPC : il aide un modèle réparti
         self.moteur = bonjour.get("moteur") or {"etat": "arret"}
         self.modeles = bonjour.get("modeles") or []
         self.attentes = {}   # req -> Future (réponse unique)
@@ -157,6 +158,7 @@ class Concentrateur:
         self.cle = cle                 # clé privée SSH du PC
         self.liens = {}                # id -> Lien
         self.surveillances = {}        # id -> tâche qui garde la liaison ouverte
+        self.avant_coupure = {}   # id -> constats de santé au moment de la coupure
         self.problemes = {}            # id -> {code, message, t} : pourquoi il n'est pas connecté
         self.activites = {}            # id appareil -> {type, libelle, tache, depuis}
         self.derives = {}              # id appareil -> constats de dérive (anomalies.py), recalculés à chaque réponse
@@ -273,6 +275,8 @@ class Concentrateur:
     def _noter_route(self, id_, route_id, **mesure):
         m = self.mesures_routes.setdefault(id_, {})
         ancienne = m.get(route_id) or {}
+        if mesure.get("erreur"):
+            mesure["erreur"] = clair(mesure["erreur"])
         # un échec garde la dernière latence connue (utile à l'affichage) mais la route n'est plus valide
         m[route_id] = {**{k: v for k, v in ancienne.items() if k in ("latence_ms", "debit_mbps")}, **mesure, "t": time.time()}
 
@@ -822,6 +826,7 @@ class Concentrateur:
             self._probleme(id_, "coupure", f"liaison coupée ({e or type(e).__name__})")
         finally:
             if lien and self.liens.get(id_) is lien:
+                self.avant_coupure[id_] = list(lien.sante)
                 del self.liens[id_]
                 self.route_active.pop(id_, None)
                 self.stockage.enregistrer_appareil(id_, vu=time.time())

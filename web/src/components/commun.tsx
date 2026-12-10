@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import { useState } from "react";
 import type { Appareil } from "../api";
 import { useToasts } from "../api";
-import { t } from "../i18n";
-import { identite } from "../outils";
+import { langueActuelle, t } from "../i18n";
+import { identite, lien } from "../outils";
 
 export function MarqueAppareil({ a, petite = false }: { a: Pick<Appareil, "id" | "fiche"> & Partial<Appareil>; petite?: boolean }) {
   const f = a.fiche?.famille;
@@ -24,6 +24,16 @@ export function Barre({ titre, fil, actions }: { titre: ReactNode; fil?: ReactNo
       <h1>{titre}</h1>
       {actions && <div className="actions">{actions}</div>}
     </header>
+  );
+}
+
+// à côté d'une erreur de mémoire : la recherche, limitée à ce qui tient sur cette cible
+export function ModeleQuiTient({ cible }: { cible: string }) {
+  const adresse = `/modeles/choisir?appareil=${encodeURIComponent(cible)}&etape=2`;
+  return (
+    <a className="btn petit" href={adresse} onClick={(e) => lien(e, adresse)}>
+      {langueActuelle() === "fr" ? "Choisir un autre modèle" : "Pick another model"}
+    </a>
   );
 }
 

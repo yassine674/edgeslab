@@ -81,6 +81,7 @@ class Essais:
         self.c = concentrateur
         self.x = execution
         self.constats = {}   # tâche -> diagnostics de chaque réponse du test en cours
+        self._tours = {}     # appareil -> verrou : un seul test à la fois sur chaque edge, aides comprises
 
     def lancer(self, type_, appareil_id, modele_id, reglages, options=None):
         if type_ not in TESTS:
@@ -89,6 +90,19 @@ class Essais:
         fonction = getattr(self, f"_t_{type_}")
 
         async def travail(ctx):
+            # deux tests sur la même carte se coupaient le moteur et faussaient leurs mesures : ils passent l'un après l'autre
+            tours = [self._tours.setdefault(a, asyncio.Lock()) for a in sorted({appareil_id, *(reglages.get("aides") or [])})]
+            if any(v.locked() for v in tours):
+                await ctx.progression(0.0, {"etape": "en attente"}, force=True)
+            for v in tours:
+                await v.acquire()   # toujours dans le même ordre : pas d'interblocage
+            try:
+                return await mesurer(ctx)
+            finally:
+                for v in tours:
+                    v.release()
+
+        async def mesurer(ctx):
             self.c.definir_activite(appareil_id, "test", type_, ctx.id)
             self.constats[ctx.id] = []
             try:
@@ -113,6 +127,17 @@ class Essais:
         await ctx.evenement({"type": "point", "point": point})
         return point
 
+    async def _relancer(self, ctx, a, m, r, essais=15):
+        """Redémarrage juste après un arrêt : la dernière mesure compte encore l'ancien moteur, et la mémoire d'un petit
+        edge met quelques secondes à revenir. On attend avant de conclure que le modèle ne tient pas."""
+        for reste in range(essais, 0, -1):
+            try:
+                return await self._pret(ctx, a, m, r)
+            except ErreurAppareil as e:
+                if e.code != "trop_gros" or reste == 1:
+                    raise
+                await asyncio.sleep(2)
+
     # --- tests de base ------------------------------------------------------------------------
     async def _t_rapide(self, ctx, a, m, r, o):
         dem = await self._pret(ctx, a, m, r)
@@ -136,7 +161,7 @@ class Essais:
                 await ctx.progression(0.1 + 0.12 * (i * 2 + j + 1), {"etape": f"{nom} {j + 1}/2"})
         await ctx.progression(0.85, {"etape": "démarrage à froid"})
         await self.x.arreter(a)
-        froid = await self._pret(ctx, a, m, r)
+        froid = await self._relancer(ctx, a, m, r)
         res = self._resumer([p for p in points if p["etiquette"] == "moyen"], froid)
         res["par_taille"] = {nom: self._resumer([p for p in points if p["etiquette"] == nom], None)
                              for nom, _ in tailles}
@@ -333,6 +358,8 @@ class Essais:
             r["chargement_s"] = demarrage.get("chargement_s")
             r["memoire_octets"] = demarrage.get("memoire_octets")
             r["reglages"] = demarrage.get("reglages")
+            if demarrage.get("repartition"):          # découpé : la mémoire prise sur chaque aide compte aussi
+                r["memoire_aides_octets"] = sum(x.get("mesure") or 0 for x in demarrage["repartition"]["appareils"][1:])
             if demarrage.get("estimation"):
                 r["estime_octets"] = demarrage["estimation"]["total"]
             if demarrage.get("vitesse_estimee"):

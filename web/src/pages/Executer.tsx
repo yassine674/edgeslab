@@ -143,7 +143,7 @@ export function Executer() {
             <ChevronRight size={22} strokeWidth={2} className="tres-faible" />
           </>
         }
-        titre={t("Optimiser")}
+        titre={t("Régler")}
       />
       <div className="page">
         <div className="contenu">

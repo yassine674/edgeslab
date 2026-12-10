@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, estLLM, suivreTache, toast, useEtat, useSeries } from "../api";
-import { Barre, Verdict } from "../components/commun";
+import { Barre, Verdict, ModeleQuiTient } from "../components/commun";
 import { ConstatsReponse } from "../components/Constats";
 import { DepannageDialogue } from "../components/Depannage";
 import { Dictee } from "../components/Dictee";
@@ -72,11 +72,20 @@ function NouvelleDiscussion() {
   const [envoi, setEnvoi] = useState(false);
   const [texte, setTexte] = useState("");
   const [groupes, setGroupes] = useState<any[]>([]);
-  // « groupe:ID » = un groupe d'edges ; l'aperçu se fait alors sur son premier membre (le répartiteur choisit à chaque réponse)
+  // « groupe:ID » = un groupe d'edges : un seul appareil, le modèle découpé entre eux (ou, au choix, les requêtes réparties)
   const groupe = appareil.startsWith("groupe:") ? groupes.find((g) => g.id === appareil.slice(7)) : null;
   const cible = groupe ? groupe.membres[0] ?? "" : appareil;
   const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
   const choisi = stock.find((m) => m.id === modele);
+  const [modeGroupe, setModeGroupe] = useState<"decouper" | "repartir">("decouper");
+  const [bilan, setBilan] = useState<any>(null);
+  useEffect(() => {
+    setBilan(null);
+    if (!groupe || !choisi || choisi.categorie === "generation") return;
+    let actuel = true;
+    api<any>(`/api/groupes/${groupe.id}?modele=${encodeURIComponent(choisi.id)}`).then((g) => actuel && setBilan(g.decoupage ?? null), () => {});
+    return () => { actuel = false; };
+  }, [groupe?.id, modele]);
 
   useEffect(() => {
     api<any[]>("/api/discussions").then(setListe).catch(() => {});
@@ -106,7 +115,7 @@ function NouvelleDiscussion() {
     if (!pret || !choisi) return;
     setEnvoi(true);
     try {
-      const d = await api<any>("/api/discussions", { corps: groupe ? { groupe: groupe.id, modele: choisi.id, reglages: {} } : { appareil, modele: choisi.id, reglages: {} } });
+      const d = await api<any>("/api/discussions", { corps: groupe ? { groupe: groupe.id, modele: choisi.id, reglages: modeGroupe === "repartir" ? { mode_groupe: "repartir" } : {} } : { appareil, modele: choisi.id, reglages: {} } });
       // la discussion ouverte reprend la tâche en cours : on n'a qu'à envoyer le premier message puis y aller
       await api(`/api/discussions/${d.id}/messages`, { corps: { contenu: texte.trim() } });
       naviguer(`/discuter/${d.id}`);
@@ -175,16 +184,41 @@ function NouvelleDiscussion() {
               </form>
               <p className="nd-note petit tres-faible">
                 {!enLigne ? (groupe ? fr("Aucun edge du groupe n'est en ligne.", "No edge in the group is online.") : fr("L'appareil est hors ligne.", "The device is offline."))
-                  : apercu && !p && choisi?.categorie !== "generation" ? <span className="erreur-texte">{fr("Ce modèle ne tient pas dans la mémoire de cet appareil : choisissez-en un plus léger.", "This model does not fit in this device's memory: pick a lighter one.")}</span>
-                  : groupe ? fr("Si le modèle tient sur un edge, chaque réponse part vers celui qui a la file la plus courte. Sinon il est découpé entre eux (plus lent).", "If the model fits on one edge, each answer goes to the one with the shortest queue. Otherwise it is split across them (slower).")
+                  : apercu && !p && choisi?.categorie !== "generation" ? <span className="erreur-texte">{fr("Ce modèle ne tient pas dans la mémoire de cet appareil.", "This model does not fit in this device's memory.")} <ModeleQuiTient cible={appareil} /></span>
+                  : groupe ? null
                   : p ? (
                     <>
-                      {fr("Réglages automatiques", "Automatic settings")} · {fr("contexte", "context")} {p.contexte} · ≈ {octets(p.estimation.total)}
+                      {fr("Réglages automatiques", "Automatic settings")} · {fr("contexte", "context")} {p.contexte} · {fr("environ", "about")} {octets(p.estimation.total)} {fr("de mémoire", "of memory")}
                       {p.vitesse_estimee ? ` · ≈ ${nombre(p.vitesse_estimee, 1)} tokens/s` : ""} <Verdict v={p.verdict} />
-                      {lien_optimiser && <> · <a href={lien_optimiser} onClick={(e) => lien(e, lien_optimiser)}>{t("Régler l'optimisation")}</a></>}
+                      {lien_optimiser && <> · <a href={lien_optimiser} onClick={(e) => lien(e, lien_optimiser)}>{t("Changer les réglages")}</a></>}
                     </>
                   ) : null}
               </p>
+              {groupe && enLigne && choisi?.categorie !== "generation" && (
+                <div className="gd">
+                  <div className="segments" role="group" aria-label={fr("Utilisation du groupe", "Group usage")}>
+                    <button type="button" aria-pressed={modeGroupe === "decouper"} onClick={() => setModeGroupe("decouper")}>{fr("Un seul modèle découpé", "One model, split")}</button>
+                    <button type="button" aria-pressed={modeGroupe === "repartir"} onClick={() => setModeGroupe("repartir")}>{fr("Un modèle par edge", "One model per edge")}</button>
+                  </div>
+                  {modeGroupe === "repartir" ? (
+                    <p>{fr("Chaque réponse part sur un seul edge, celui qui a la file la plus courte.", "Each answer runs on a single edge, the one with the shortest queue.")}</p>
+                  ) : !bilan ? (
+                    <p>{fr("Calcul de la répartition des couches…", "Computing the layer split…")}</p>
+                  ) : (
+                    <>
+                      {bilan.plan && (
+                        <ul>
+                          {bilan.plan.appareils.map((x: any) => (
+                            <li key={x.id}><b>{x.nom}</b><span className="num">{x.couches} / {bilan.plan.couches} {fr("couches", "layers")}</span><span className="num">≈ {octets(x.memoire)} / {octets(x.utilisable)}</span></li>
+                          ))}
+                        </ul>
+                      )}
+                      {bilan.annonces.map((x: string) => <p key={x} className="gd-alerte">{x}</p>)}
+                      {!bilan.ids && <p className="gd-alerte">{fr("Le découpage n'est pas possible : le modèle tournera sur un seul edge.", "Splitting is not possible: the model will run on a single edge.")}</p>}
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -209,6 +243,7 @@ function DiscussionOuverte({ id }: { id: string }) {
   const [texte, setTexte] = useState("");
   const [flux, setFlux] = useState<{ texte: string; pense: string; etape: string | null; debut: number; n: number; progression?: number; edge?: { nom: string; reprise: boolean } } | null>(null);
   const [tache, setTache] = useState<string | null>(null);
+  const [tropGros, setTropGros] = useState<string | null>(null);
   const bas = useRef<HTMLDivElement>(null);
 
   const charger = async () => {
@@ -221,6 +256,7 @@ function DiscussionOuverte({ id }: { id: string }) {
     setD(null);
     setFlux(null);
     setTache(null);
+    setTropGros(null);
     charger().then((x) => x.tache_en_cours && suivre(x.tache_en_cours)).catch((e) => toast(e.message, "erreur"));
     api<any[]>("/api/discussions").then(setListe).catch(() => {});
   }, [id]);
@@ -231,6 +267,7 @@ function DiscussionOuverte({ id }: { id: string }) {
 
   function suivre(tacheId: string) {
     setTache(tacheId);
+    setTropGros(null);
     setFlux({ texte: "", pense: "", etape: null, debut: performance.now(), n: 0 });
     return suivreTache(tacheId, (ev) => {
       if (ev.type === "token") {
@@ -243,6 +280,7 @@ function DiscussionOuverte({ id }: { id: string }) {
         setFlux((f) => f && { ...f, progression: ev.valeur });
       } else if (ev.type === "termine" || ev.type === "erreur" || ev.type === "annule" || ev.type === "etat") {
         if (ev.type === "erreur") toast(ev.message, "erreur");
+        if (ev.type === "erreur" && ev.code === "trop_gros") setTropGros(ev.message);
         setTache(null);
         setFlux(null);
         charger();
@@ -337,6 +375,12 @@ function DiscussionOuverte({ id }: { id: string }) {
                   )}
                 </div>
               )}
+              {tropGros && (
+                <div className="erreur-bloc" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
+                  {tropGros}
+                  <ModeleQuiTient cible={d.groupe ? `groupe:${d.groupe}` : d.appareil} />
+                </div>
+              )}
               <div ref={bas} />
             </div>
           </div>
@@ -428,17 +472,20 @@ function SelecteurEdge({ d, apres, actif }: { d: any; apres: () => void; actif: 
     api<any>(`/api/groupes/${d.reglages.groupe}?modele=${encodeURIComponent(d.modele)}`).then(setG).catch(() => setG(null));
   }, [d.reglages.groupe, d.modele, n]);
   if (!g) return null;
-  const forcer = d.reglages.forcer ?? "";
+  // "" = découpé ; "auto" = un edge par réponse ; sinon l'edge imposé
+  const valeur = d.reglages.mode_groupe === "repartir" ? d.reglages.forcer || "auto" : "";
   const regler = (v: string) => {
-    const { forcer: _x, ...reste } = d.reglages;
-    api(`/api/discussions/${d.id}`, { methode: "PATCH", corps: { reglages: v ? { ...reste, forcer: v } : reste } }).then(apres, (e) => toast(e.message, "erreur"));
+    const { forcer: _x, mode_groupe: _m, aides: _a, couches: _c, ...reste } = d.reglages;
+    const reglages = v ? { ...reste, mode_groupe: "repartir", ...(v !== "auto" ? { forcer: v } : {}) } : reste;
+    api(`/api/discussions/${d.id}`, { methode: "PATCH", corps: { reglages } }).then(apres, (e) => toast(e.message, "erreur"));
   };
   const etiquette = (m: any) => `${m.nom}${m.en_ligne ? "" : ` (${t("Hors connexion")})`}${m.file ? ` · ${m.file} ${langueActuelle() === "fr" ? "en cours" : "running"}` : ""}`;
   return (
     <label className="petit faible" style={{ display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }} title={langueActuelle() === "fr" ? "Edge qui répond : le répartiteur du groupe, ou un edge forcé" : "Edge that answers: the group's balancer, or a forced edge"}>
       {g.nom}
-      <select className="champ" value={forcer} disabled={!actif} onChange={(e) => regler(e.target.value)} style={{ height: 28, fontSize: 12.5, paddingTop: 0, paddingBottom: 0 }}>
-        <option value="">{langueActuelle() === "fr" ? "Auto" : "Auto"}</option>
+      <select className="champ" value={valeur} disabled={!actif} onChange={(e) => regler(e.target.value)} style={{ height: 28, fontSize: 12.5, paddingTop: 0, paddingBottom: 0 }}>
+        <option value="">{langueActuelle() === "fr" ? "Découpé entre les edges" : "Split across edges"}</option>
+        <option value="auto">{langueActuelle() === "fr" ? "Un edge par réponse (auto)" : "One edge per answer (auto)"}</option>
         {g.membres_detail.map((m: any) => (
           <option key={m.id} value={m.id}>{etiquette(m)}</option>
         ))}
@@ -524,6 +571,29 @@ function PanneauDirect({ a, d, vitesseLive, derniere }: { a: any; d: any; vitess
           <div className="tres-faible petit">{a.fiche.nom_carte}</div>
         </div>
       </a>
+
+      {(r.aides ?? []).map((id: string) => appareils[id]).filter(Boolean).map((h: any) => (
+        <a key={h.id} href={`/appareils/${h.id}`} onClick={(e) => lien(e, `/appareils/${h.id}`)} style={{ display: "grid", gap: 8, justifyItems: "start", color: "var(--ink)", borderTop: "1px solid var(--hairline)", paddingTop: 14 }}>
+          <MiniEcran a={h} />
+          <div>
+            <div className="gras">{h.nom}</div>
+            <div className="tres-faible petit">{langueActuelle() === "fr" ? "porte une partie des couches" : "holds part of the layers"}</div>
+          </div>
+          {h.mesure && h.en_ligne && (
+            <div style={{ display: "grid", gap: 6, width: "100%" }}>
+              <div style={{ display: "flex", justifyContent: "space-between" }} className="petit">
+                <span className="tres-faible">{t("Mémoire")}</span>
+                <span className="num">{octets(h.mesure.ram_utilisee)} / {octets(h.mesure.ram_totale)}</span>
+              </div>
+              <BarreRam utilisee={h.mesure.ram_utilisee} totale={h.mesure.ram_totale} />
+              <div style={{ display: "flex", justifyContent: "space-between" }} className="petit">
+                <span className="tres-faible">{t("Processeur")}</span>
+                <span className="num">{entier(h.mesure.cpu_pct)} %</span>
+              </div>
+            </div>
+          )}
+        </a>
+      ))}
 
       <div>
         <div className="tres-faible petit">{t("Écriture")}</div>

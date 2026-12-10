@@ -78,3 +78,9 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :root[data-kiosque="1"] .cadre { grid-template-columns: 320px minmax(0, 1fr); }
 :root[data-kiosque="1"] .petit, :root[data-kiosque="1"] .nouveau, :root[data-kiosque="1"] .saisie button { min-height: 48px; }
 :root[data-kiosque="1"] .saisie textarea { font-size: 17px; }
+.maintenance { max-width: 640px; display: grid; gap: 10px; }
+.maintenance h1 { margin: 0; font-size: 18px; }
+.maintenance p { margin: 0 0 6px; color: var(--encre-3); }
+.commande { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: center; border-top: 1px solid var(--trait); padding-top: 10px; }
+.commande .quoi { grid-column: 1 / -1; color: var(--encre-2); }
+.commande code { background: var(--carte); border-radius: 8px; padding: 7px 10px; overflow-wrap: anywhere; }
