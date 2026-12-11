@@ -224,3 +224,36 @@ def test_requetes_simultanees_reparties_entre_les_edges(banc, monkeypatch):
     asyncio.run(tout())
     assert sorted(servis) == ["a", "a", "b", "b"]          # 2 chacun, pas 4 sur le même
     assert ex.file == {"a": 0, "b": 0}
+
+
+# --- coulisses : ce que le panneau de droite montre -------------------------------------------------------------
+
+def test_coulisses_seul_gpu_et_processeur(banc, monkeypatch):
+    ex, st, _ = banc
+    monkeypatch.setattr(st, "modele", lambda _i: {"id": "m", "architecture": {"num_layers": 32}})
+    ex.c.liens["a"].moteur = {"etat": "pret", "modele": "m", "couches_gpu": 20}
+    monkeypatch.setattr(ex.c, "etat", lambda i: {"id": i, "nom": i.upper(), "acceleration": "cuda"})
+    v = ex.coulisses({"appareil": "a", "modele": "m", "reglages": {}})
+    assert v["mode"] == "seul" and v["total"] == 32 and v["charge"]
+    assert [(s["lieu"], s["couches"]) for s in v["segments"]] == [("gpu", 20), ("cpu", 12)]
+
+
+def test_coulisses_decoupe_aide_tombee(banc, monkeypatch):
+    ex, st, _ = banc
+    monkeypatch.setattr(st, "modele", lambda _i: {"id": "m", "architecture": {"num_layers": 24}})
+    ex.c.liens["b"].rpc = {"actif": False}
+    ex.repartitions["a"] = {"aides": ["b"], "modele": "m", "plan": {"couches": 24, "vitesse": {"tokens_s": 3.5, "etapes": [{"id": "a", "ms": 120}]},
+                            "appareils": [{"id": "a", "nom": "A", "role": "principal", "couches": 16},
+                                          {"id": "b", "nom": "B", "role": "aide", "couches": 8}]}}
+    v = ex.coulisses({"appareil": "a", "modele": "m", "reglages": {"groupe": "g", "aides": ["b"]}})
+    assert v["mode"] == "decoupe" and v["prevu"]["tokens_s"] == 3.5
+    assert [(s["id"], s["couches"], s["lieu"], s["actif"]) for s in v["segments"]] == [("a", 16, "memoire", True), ("b", 8, "aide", False)]
+
+
+def test_coulisses_equilibre(banc):
+    ex, _, _ = banc
+    ex.file["a"] = 2
+    v = ex.coulisses({"appareil": "b", "modele": "m", "reglages": {"groupe": "g", "mode_groupe": "repartir"}})
+    assert v["mode"] == "equilibre" and not v["segments"]
+    par = {x["id"]: x for x in v["equilibre"]}
+    assert par["a"]["file"] == 2 and par["b"]["sert"] and par["b"]["rang"] == 0

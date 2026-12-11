@@ -2,9 +2,10 @@ import { Boxes, Cpu, FlaskConical, House, MessageSquare, Plus, Settings, Layers 
 import { type ReactNode, useEffect, useState } from "react";
 import { api, useEtat } from "../api";
 import { t } from "../i18n";
-import { etatEdge, libelleEtat, lien, nomModele, useRoute, octets } from "../outils";
+import { lien, nomModele, useRoute, octets } from "../outils";
 import { BarreRam } from "./graphiques";
 import { MarqueAppareil } from "./commun";
+import { Orbe, etatOrbe, libelleOrbe } from "./Orbe";
 
 // la navigation suit ce que l'on fait : utiliser un modèle (discuter), préparer (modèles,
 // appareils), mesurer (tests, résultats)
@@ -98,7 +99,7 @@ export function Coquille({ children }: { children: ReactNode }) {
         <div className="side-scroll">
           {liste.length === 0 && <p className="tres-faible petit" style={{ padding: "4px 10px" }}>{t("Aucun appareil pour l'instant.")}</p>}
           {liste.map((a) => {
-            const e = etatEdge(a, taches);
+            const e = etatOrbe(a, taches);
             const m = a.mesure;
             return (
               <a
@@ -110,9 +111,9 @@ export function Coquille({ children }: { children: ReactNode }) {
               >
                 <MarqueAppareil a={a} petite />
                 <span className="nom">{a.nom}</span>
-                <span className={`point ${e}`} title={libelleEtat(e)} />
+                <Orbe etat={e} />
                 <span className="sous">
-                  {a.activite ? a.activite.type === "test" ? `${t("Tests")} · ${a.activite.libelle}` : libelleEtat(e) : a.moteur?.etat === "pret" ? nomModele(a.moteur.modele) : a.aide ? t("Aide d'un modèle réparti") : libelleEtat(e)}
+                  {a.activite ? a.activite.type === "test" ? `${t("Tests")} · ${a.activite.libelle}` : libelleOrbe(e) : a.moteur?.etat === "pret" ? nomModele(a.moteur.modele) : a.aide?.actif ? t("Aide d'un modèle réparti") : libelleOrbe(e)}
                 </span>
                 {m && a.en_ligne && (
                   <span style={{ gridColumn: "2 / 4" }}>
@@ -127,7 +128,7 @@ export function Coquille({ children }: { children: ReactNode }) {
             <a key={g.id} href={`/discuter?appareil=groupe:${g.id}`} className="side-device" onClick={(ev) => lien(ev, `/discuter?appareil=groupe:${g.id}`)}>
               <span className="side-groupe"><Layers size={15} strokeWidth={1.7} /></span>
               <span className="nom">{g.nom}</span>
-              <span className={`point ${g.membres.some((m) => appareils[m]?.en_ligne) ? "repos" : "hors"}`} />
+              <Orbe etat={g.membres.some((m) => appareils[m]?.activite) ? "pense" : g.membres.some((m) => appareils[m]?.en_ligne) ? "repos" : "hors"} />
               <span className="sous">{`Groupe · ${g.membres.length} edges${g.memoire ? ` · ${octets(g.memoire)}` : ""}`}</span>
             </a>
           ))}

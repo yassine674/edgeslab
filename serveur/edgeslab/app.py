@@ -1380,6 +1380,22 @@ async def api_envoyer(corps: dict):
     return {"tache": id_}
 
 
+@app.post("/api/stock/installer")
+async def api_installer(corps: dict):
+    """Télécharge un modèle de Hugging Face et le met sur un appareil, le PC et l'appareil en même temps."""
+    depot, format_, a = corps["depot"], corps["format"], corps["appareil"]
+    if not etat.concentrateur.etat(a):
+        raise HTTPException(404, "appareil inconnu")
+    fiche = await etat.catalogue.fiche(depot)
+    version = next((v for v in fiche["versions"] if v["format"] == format_), None)
+    if not version:
+        raise HTTPException(404, "version introuvable dans ce dépôt")
+    m = identifiant(depot, format_)
+    id_ = etat.taches.lancer("envoi", lambda ctx: etat.execution.installer(ctx, a, depot, version, fiche), appareil=a, modele=m,
+                             parametres={"depot": depot, "format": format_})
+    return {"tache": id_}
+
+
 @app.post("/api/appareils/{id_}/supprimer_modele")
 async def api_supprimer_sur_appareil(id_: str, corps: dict):
     from .stock import dossier_modele
@@ -1431,6 +1447,15 @@ async def api_discussion(id_: str):
                 if t["etat"] == "en_cours" and (t["parametres"] or {}).get("discussion") == id_]
     d["tache_en_cours"] = en_cours[0]["id"] if en_cours else None
     return d
+
+
+@app.get("/api/discussions/{id_}/coulisses")
+async def api_discussion_coulisses(id_: str):
+    """Couches du modèle et où elles tournent, état du répartiteur d'un groupe : le panneau de droite."""
+    d = etat.stockage.discussion(id_)
+    if not d:
+        raise HTTPException(404, "discussion introuvable")
+    return etat.execution.coulisses(d)
 
 
 @app.patch("/api/discussions/{id_}")

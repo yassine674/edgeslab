@@ -22,7 +22,7 @@ from . import gguf
 from . import support as SU
 from .api_openai import ContexteSilencieux
 from .appareils import ErreurAppareil
-from .stock import VERSION_LLAMA, dossier_modele
+from .stock import VERSION_LLAMA, dossier_modele, identifiant
 
 journal = logging.getLogger("edgeslab.execution")
 
@@ -202,13 +202,13 @@ class Execution:
                     deja += taille
                     continue
 
-                async def prog(fait, _taille, deja=deja):
-                    await ctx.progression((deja + fait) / total, {"octets": deja + fait, "total": total})
+                async def prog(fait, _taille, debit=None, deja=deja):
+                    await ctx.progression((deja + fait) / total, {"octets": deja + fait, "total": total, "debit": debit})
                 direct = False
                 if mode != "ssh" and modele.get("depot") and modele.get("origine") == "huggingface" and isinstance(_index, int):
                     url = f"https://huggingface.co/{modele['depot']}/resolve/main/{modele['fichiers'][_index]}"
                     try:
-                        await self.c.telecharger_direct(appareil_id, relatif, taille, url, prog)
+                        await self.c.telecharger_direct(appareil_id, relatif, taille, url, prog, getattr(self.stock, "jeton_hf", None))
                         direct = True
                     except ErreurAppareil as e:
                         if mode == "direct":
@@ -221,6 +221,48 @@ class Execution:
             self.c.definir_activite(appareil_id)
         self.stockage.installer(appareil_id, modele_id)
         return {"modele": modele_id, "octets": total}
+
+    async def installer(self, ctx, appareil_id, depot, version, fiche):
+        """Met un modèle de Hugging Face sur l'appareil en une seule tâche. Le PC le télécharge dans son stock pendant
+        que l'appareil, s'il a Internet, le télécharge lui-même : la durée est celle du plus lent, pas leur somme.
+        Sans Internet sur l'appareil, le PC l'envoie par SSH dès que son propre téléchargement est fini."""
+        id_ = identifiant(depot, version["format"])
+        if self.stockage.modele(id_):
+            return await self.envoyer(ctx, appareil_id, id_)
+        noms = list(version["fichiers"])
+        tailles = version.get("tailles") or ([version["taille_octets"]] if len(noms) == 1 else None)
+        etat = self.c.etat(appareil_id)
+        libre = ((etat or {}).get("mesure") or {}).get("disque_libre")
+        if libre is not None and libre < version["taille_octets"] * 1.05:
+            raise ErreurAppareil("pas assez de place sur la carte SD / le disque de l'appareil", "disque")
+        pc = asyncio.ensure_future(self.stock.telecharger(ContexteSilencieux(), depot, version, fiche))
+        try:
+            if tailles and len(tailles) == len(noms):
+                lien = self.c.liens.get(appareil_id)
+                locaux = {m.get("chemin"): m.get("taille") for m in (lien.modeles if lien else [])}
+                total, deja = sum(tailles), 0
+                self.c.definir_activite(appareil_id, "envoi", id_, ctx.id)
+                try:
+                    for nom, taille in zip(noms, tailles):
+                        relatif = f"{dossier_modele(id_)}/{Path(nom).name}"
+                        if locaux.get(relatif) != taille:
+                            async def prog(fait, _t, debit=None, deja=deja):
+                                await ctx.progression((deja + fait) / total, {"octets": deja + fait, "total": total, "debit": debit})
+                            try:
+                                await self.c.telecharger_direct(appareil_id, relatif, taille, f"https://huggingface.co/{depot}/resolve/main/{nom}",
+                                                                prog, getattr(self.stock, "jeton_hf", None))
+                            except ErreurAppareil as e:
+                                journal.info("téléchargement direct impossible (%s) : le PC enverra le modèle", e)
+                                break
+                        deja += taille
+                finally:
+                    self.c.definir_activite(appareil_id)
+            await pc
+        except BaseException:
+            pc.cancel()
+            raise
+        # projecteur, brouillon et fichiers que l'appareil n'a pas pu télécharger : complétés depuis le stock du PC
+        return await self.envoyer(ctx, appareil_id, id_)
 
     # --- moteur -------------------------------------------------------------------------------
     def reglages_complets(self, appareil_id, modele, reglages, appliques=True):
@@ -825,6 +867,79 @@ class Execution:
             params["corps"].setdefault("chat_template_kwargs", {}).setdefault("enable_thinking", False)
             return self.c.appeler_flux(appareil_id, "generer", params, delai_silence=1800)
         return self.c.appeler_flux(appareil_id, "generer", params, delai_silence=300)
+
+    def coulisses(self, d):
+        """Ce qui se passe derrière une discussion, pour le panneau de droite :
+        couches du modèle et où elles tournent (GPU, processeur, disque, edge aide), et, pour un groupe en mode
+        « un edge par réponse », l'état du répartiteur (file de chaque edge, celui qui répond)."""
+        reglages = d.get("reglages") or {}
+        modele = self.stockage.modele(d["modele"]) or {}
+        L = (modele.get("architecture") or {}).get("num_layers")
+        groupe = reglages.get("groupe")
+        mode = "equilibre" if groupe and reglages.get("mode_groupe") == "repartir" else "decoupe" if groupe or reglages.get("aides") else "seul"
+        principal = d.get("appareil")
+        lien = self.c.liens.get(principal)
+        moteur = (lien.moteur if lien else None) or {}
+        charge = moteur.get("etat") == "pret" and moteur.get("modele") == d["modele"]
+        travail = bool(self.c.activites.get(principal))
+        nom = lambda i: (self.c.etat(i) or {}).get("nom") or i  # noqa: E731
+        segments, vitesse = [], None
+        rep = self.repartitions.get(principal)
+        plan = None
+        if mode == "decoupe":
+            if rep and rep.get("modele") == d["modele"] and (rep.get("plan") or {}).get("appareils"):
+                plan = rep["plan"]
+            elif groupe:          # pas encore chargé : le découpage que la prochaine réponse appliquera
+                try:
+                    b = self.bilan_decoupage(groupe, d["modele"], bool(reglages.get("streaming")), reglages.get("couches_choisies"))
+                    plan = b.get("plan") if b.get("ids") else None
+                except Exception:  # noqa: BLE001 - modèle ou edges introuvables : rien à montrer
+                    plan = None
+        if plan and plan.get("appareils"):
+            vitesse = plan.get("vitesse") or {}
+            etapes = {e["id"]: e["ms"] for e in vitesse.get("etapes") or []}
+            vivant = plan is (rep or {}).get("plan")
+            for x in plan["appareils"]:
+                if not x["couches"]:
+                    continue
+                aide = x["role"] == "aide"
+                actif = ((getattr(self.c.liens.get(x["id"]), "rpc", None) or {}).get("actif") if aide else charge) if vivant else False
+                segments.append({"id": x["id"], "nom": x["nom"], "couches": x["couches"], "actif": bool(actif), "prevu": not vivant,
+                                 "lieu": "disque" if x.get("streaming") else "aide" if aide else "memoire", "ms": etapes.get(x["id"])})
+            L = plan.get("couches") or L
+        elif L and mode != "equilibre":
+            e = self.c.etat(principal) or {}
+            accel = e.get("acceleration") or "cpu"
+            ngl = moteur.get("couches_gpu") if charge else None
+            disque = self.streaming.get(principal, {}).get("modele") == d["modele"]
+            if not charge:        # pas encore chargé : les réglages que le prochain chargement appliquera
+                try:
+                    prevus = self.reglages_complets(principal, modele, {k: v for k, v in reglages.items() if k != "aides"})
+                    ngl, disque = prevus.get("couches_gpu"), bool(prevus.get("streaming"))
+                except Exception:  # noqa: BLE001 - le modèle ne tient pas, appareil inconnu : réglage inconnu
+                    ngl = reglages.get("couches_gpu")
+            if isinstance(ngl, (list, tuple)):   # [chargées, total] lu dans le journal de llama.cpp
+                ngl = ngl[0]
+            gpu = 0 if accel == "cpu" or ngl is None else max(0, min(int(ngl), L))
+            if disque:
+                segments.append({"id": principal, "nom": nom(principal), "couches": L, "actif": charge, "lieu": "disque"})
+            else:
+                if gpu:
+                    segments.append({"id": principal, "nom": nom(principal), "couches": gpu, "actif": charge, "lieu": "gpu"})
+                if L - gpu:
+                    segments.append({"id": principal, "nom": nom(principal), "couches": L - gpu, "actif": charge, "lieu": "cpu"})
+        equilibre = []
+        if mode == "equilibre":
+            try:
+                for c in self.candidats_groupe(groupe, d["modele"], reglages.get("forcer")):
+                    equilibre.append({k: c.get(k) for k in ("id", "nom", "en_ligne", "file", "rang", "exclu", "charge", "vitesse")}
+                                     | {"sert": c["id"] == principal})
+            except ErreurAppareil:
+                pass
+        return {"mode": mode, "total": L, "charge": charge, "travail": travail, "segments": segments, "equilibre": equilibre,
+                "forcer": reglages.get("forcer"),
+                "prevu": {"tokens_s": vitesse.get("tokens_s"), "calcul_ms": vitesse.get("calcul_ms"), "reseau_ms": vitesse.get("reseau_ms"),
+                          "disque_ms": vitesse.get("disque_ms")} if vitesse else None}
 
     def candidats_groupe(self, groupe_id, modele_id, forcer=None):
         """Edges du groupe classés pour servir une requête avec ce modèle (voir repartiteur.py)."""

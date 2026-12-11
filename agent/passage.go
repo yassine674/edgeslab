@@ -99,7 +99,7 @@ func Passage(c *Config) int {
 		if err1 != nil || err2 != nil || taille <= 0 {
 			return echec(errors.New("usage : telecharger <chemin> <taille> <url>"))
 		}
-		if err := telechargerFichier(c, chemin, taille, arg(3)); err != nil {
+		if err := telechargerFichier(c, chemin, taille, arg(3), "", nil); err != nil {
 			return echec(err)
 		}
 		repondre(map[string]any{"ok": true, "octets": taille})
@@ -264,22 +264,31 @@ func recevoirFichier(c *Config, relatif string, taille, decalage int64) error {
 	return os.Rename(partiel, cible)
 }
 
+// erreurDefinitive : le téléchargement ne réussira pas en recommençant (adresse refusée, accès refusé, fichier
+// introuvable, taille fausse). Les autres erreurs (coupure réseau) se reprennent là où elles se sont arrêtées.
+type erreurDefinitive struct{ error }
+
 // telechargerFichier : l'appareil va chercher le fichier lui-même, seulement chez Hugging Face (https), avec
-// reprise. Même contrôle de chemin et de type de fichier que recevoirFichier.
-func telechargerFichier(c *Config, relatif string, taille int64, adresse string) error {
+// reprise (.partiel + Range). jeton : jeton Hugging Face pour les modèles protégés, envoyé seulement à
+// huggingface.co (le client Go ne le transmet pas aux redirections vers un autre domaine).
+// suivi reçoit le nombre d'octets présents sur le disque au fil de l'écriture.
+func telechargerFichier(c *Config, relatif string, taille int64, adresse, jeton string, suivi func(int64)) error {
 	u, err := url.Parse(adresse)
 	if err != nil || u.Scheme != "https" || u.Host != "huggingface.co" || !strings.Contains(u.Path, "/resolve/") {
-		return errors.New("adresse refusée : seulement https://huggingface.co/…/resolve/…")
+		return erreurDefinitive{errors.New("adresse refusée : seulement https://huggingface.co/…/resolve/…")}
 	}
 	cible, err := cheminSur(filepath.Join(c.Dossier, "modeles"), relatif)
 	if err != nil {
-		return err
+		return erreurDefinitive{err}
 	}
 	if !strings.HasSuffix(cible, ".gguf") && !(strings.HasPrefix(filepath.Base(cible), "ggml-") && strings.HasSuffix(cible, ".bin")) {
-		return errors.New("seuls les fichiers de modèle .gguf ou ggml-*.bin sont acceptés")
+		return erreurDefinitive{errors.New("seuls les fichiers de modèle .gguf ou ggml-*.bin sont acceptés")}
 	}
 	if err := os.MkdirAll(filepath.Dir(cible), 0o755); err != nil {
-		return err
+		return erreurDefinitive{err}
+	}
+	if st, err := os.Stat(cible); err == nil && st.Size() == taille {
+		return nil // déjà complet
 	}
 	partiel := cible + ".partiel"
 	var debut int64
@@ -288,10 +297,13 @@ func telechargerFichier(c *Config, relatif string, taille int64, adresse string)
 	}
 	requete, err := http.NewRequest("GET", adresse, nil)
 	if err != nil {
-		return err
+		return erreurDefinitive{err}
 	}
 	if debut > 0 {
 		requete.Header.Set("Range", fmt.Sprintf("bytes=%d-", debut))
+	}
+	if jeton != "" {
+		requete.Header.Set("Authorization", "Bearer "+jeton)
 	}
 	client := &http.Client{Timeout: 0}
 	r, err := client.Do(requete)
@@ -299,9 +311,15 @@ func telechargerFichier(c *Config, relatif string, taille int64, adresse string)
 		return fmt.Errorf("Hugging Face injoignable depuis l'appareil : %w", err)
 	}
 	defer r.Body.Close()
-	if r.StatusCode == http.StatusOK {
+	switch {
+	case r.StatusCode == http.StatusOK:
 		debut = 0 // pas de reprise possible : on repart de zéro
-	} else if r.StatusCode != http.StatusPartialContent {
+	case r.StatusCode == http.StatusPartialContent:
+	case r.StatusCode == http.StatusUnauthorized || r.StatusCode == http.StatusForbidden:
+		return erreurDefinitive{fmt.Errorf("modèle protégé (%d) : acceptez sa licence sur Hugging Face et ajoutez votre jeton dans Comptes et clés", r.StatusCode)}
+	case r.StatusCode == http.StatusNotFound || r.StatusCode == http.StatusRequestedRangeNotSatisfiable:
+		return erreurDefinitive{fmt.Errorf("téléchargement refusé (%d)", r.StatusCode)}
+	default:
 		return fmt.Errorf("téléchargement refusé (%d)", r.StatusCode)
 	}
 	drapeaux := os.O_CREATE | os.O_WRONLY
@@ -312,17 +330,36 @@ func telechargerFichier(c *Config, relatif string, taille int64, adresse string)
 	}
 	f, err := os.OpenFile(partiel, drapeaux, 0o644)
 	if err != nil {
-		return err
+		return erreurDefinitive{err}
 	}
-	n, err := io.Copy(f, r.Body)
+	var w io.Writer = f
+	if suivi != nil {
+		suivi(debut)
+		w = &compteur{w: f, n: debut, suivi: suivi}
+	}
+	n, err := io.Copy(w, r.Body)
 	f.Close()
 	if err != nil {
 		return fmt.Errorf("téléchargement interrompu (%d octets sur %d) : %w", debut+n, taille, err)
 	}
 	if debut+n != taille {
-		return fmt.Errorf("taille inattendue (%d octets au lieu de %d)", debut+n, taille)
+		os.Remove(partiel)
+		return erreurDefinitive{fmt.Errorf("taille inattendue (%d octets au lieu de %d)", debut+n, taille)}
 	}
 	return os.Rename(partiel, cible)
+}
+
+type compteur struct {
+	w     io.Writer
+	n     int64
+	suivi func(int64)
+}
+
+func (c *compteur) Write(b []byte) (int, error) {
+	k, err := c.w.Write(b)
+	c.n += int64(k)
+	c.suivi(c.n)
+	return k, err
 }
 
 func commandeMoteur(c *Config, action, variante string) int {

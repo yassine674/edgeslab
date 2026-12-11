@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import type { Appareil, Tache } from "../api";
 import { t } from "../i18n";
 import { etatEdge, libelleEtat, lien, nomModele, octets } from "../outils";
+import { Orbe, etatOrbe } from "./Orbe";
 
 export function iconeFamille(famille?: string) {
   return famille === "jetson" ? Cpu : famille === "raspberry" ? CircuitBoard : famille === "mac" ? Laptop : famille === "telephone" ? Smartphone : famille === "pc" ? Monitor : Server;
@@ -58,7 +59,7 @@ export function TuileAppareil({ a, taches }: { a: Appareil; taches: Record<strin
       <span className="tuile-nom">{a.nom}</span>
       <span className="tuile-sous">{a.fiche.nom_carte}</span>
       <span className="tuile-etat">
-        <span className={`point ${e}`} />
+        <Orbe etat={etatOrbe(a, taches)} />
         <span>{sous}</span>
       </span>
       {m && a.en_ligne && (

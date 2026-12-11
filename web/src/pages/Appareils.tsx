@@ -59,6 +59,7 @@ import {
   useRoute,
 } from "../outils";
 import { GroupesEdges } from "../components/Groupes";
+import { Orbe, etatOrbe } from "../components/Orbe";
 import { RooflineAppareil } from "../components/Roofline";
 import { EtatTache, libelleTache, lienTache } from "./Accueil";
 import {
@@ -415,7 +416,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
             {a.fiche.nom_carte} · {mat.systeme ?? "–"}
           </div>
           <div className="heros-etat">
-            <span className={`point ${e}`} />
+            <Orbe etat={etatOrbe(a, taches)} />
             {libelleEtat(e)} · {liaison}
             {a.liaison?.type === "direct" && a.liaison.adresse ? ` (${a.liaison.adresse})` : ""}
           </div>

@@ -36,6 +36,7 @@ DECALAGE_S = 0.35            # course entre routes : un essai de plus toutes les
 AVANCE_S = 2.0               # avance laissée à la route directe qui marchait (mesurée, ou celle de la dernière liaison)
 DELAI_PONT_S = 3.0           # le secours par l'accueil du PC ne part qu'après 3 s
 GUET_S = 2.0                 # hors ligne : les routes légères sont sondées toutes les 2 s
+DELAI_TELECHARGEMENT_HORS_S = 1800   # téléchargement sur l'edge : on attend jusqu'à 30 min le retour de la liaison
 
 
 class ErreurAppareil(Exception):
@@ -1126,9 +1127,43 @@ class Concentrateur:
         await self.appeler(id_, "modeles")
         return taille - decalage
 
-    async def telecharger_direct(self, id_, relatif: str, taille: int, url: str, progression=None):
+    async def telecharger_direct(self, id_, relatif: str, taille: int, url: str, progression=None, jeton=None):
         """L'appareil télécharge lui-même le fichier depuis Hugging Face (s'il a Internet), avec reprise.
-        Lève ErreurAppareil s'il n'y arrive pas : l'appelant envoie alors le fichier par SSH."""
+        Le téléchargement tourne dans le service de l'agent : il continue si la liaison avec le PC tombe ou change de
+        route, et reprend seul après une coupure réseau. Lève ErreurAppareil s'il n'y arrive pas : l'appelant envoie
+        alors le fichier par SSH. progression(fait, total, debit en octets/s ou None)."""
+        demande = {"chemin": relatif, "taille": taille, "url": url, **({"jeton": jeton} if jeton else {})}
+        try:
+            await self.appeler(id_, "telechargement", demande)
+        except ErreurAppareil as e:
+            if "action inconnue" not in str(e):
+                raise
+            return await self._telecharger_par_ssh(id_, relatif, taille, url, progression)    # agent d'avant 1.9.5
+        injoignable = None
+        while True:
+            await asyncio.sleep(2)
+            try:
+                e = await self.appeler(id_, "telechargement.etat", {"chemin": relatif})
+            except Exception:  # noqa: BLE001 - liaison coupée : l'agent continue, on attend qu'elle revienne
+                injoignable = injoignable or time.monotonic()
+                if time.monotonic() - injoignable > DELAI_TELECHARGEMENT_HORS_S:
+                    raise ErreurAppareil("appareil injoignable pendant le téléchargement", "hors_ligne")
+                continue
+            injoignable = None
+            if e.get("etat") == "absent":           # l'agent a redémarré : on relance, il repart du fichier .partiel
+                await self.appeler(id_, "telechargement", demande)
+                continue
+            if progression:
+                await progression(min(int(e.get("fait") or 0), taille), taille, e.get("debit") or None)
+            if e.get("etat") == "fini":
+                break
+            if e.get("etat") == "erreur":
+                raise ErreurAppareil(e.get("erreur") or "téléchargement impossible", "telechargement")
+        await self.appeler(id_, "modeles")
+        return taille
+
+    async def _telecharger_par_ssh(self, id_, relatif, taille, url, progression=None):
+        """Ancien chemin (agent d'avant 1.9.5) : commande SSH qui s'arrête si la liaison tombe."""
         lien = self._lien(id_)
         processus = await reessayer(lambda: lien.conn.create_process(f"telecharger {quote(relatif)} {taille} {url}", encoding=None))
 
@@ -1140,7 +1175,7 @@ class Concentrateur:
                 except Exception:  # noqa: BLE001
                     continue
                 if progression and e.get("partiel") is not None:
-                    await progression(min(e["partiel"], taille), taille)
+                    await progression(min(e["partiel"], taille), taille, None)
 
         suivi = asyncio.create_task(suivre())
         try:

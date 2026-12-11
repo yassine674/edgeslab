@@ -13,6 +13,8 @@ import { BarreRam, Trace } from "../components/graphiques";
 import { langueActuelle, t, useLangue } from "../i18n";
 import { attente, depuis, duree, entier, lien, naviguer, nombre, nomModele, octets, sourcePuissance, useRoute } from "../outils";
 import { DebitEnvoi } from "../components/DebitEnvoi";
+import { Coulisses } from "../components/Coulisses";
+import { Orbe, etatOrbe } from "../components/Orbe";
 
 const ETAPES: Record<string, string> = {
   envoi: "Envoi du modèle",
@@ -668,7 +670,7 @@ function PanneauDirect({ a, d, vitesseLive, derniere }: { a: any; d: any; vitess
   const serie = useSeries(a.id);
   const m = a.mesure;
   const r = d.reglages ?? {};
-  const appareils = useEtat((e) => e.appareils);
+  const taches = useEtat((e) => e.taches);
   const x = derniere?.mesures ?? {};
   const ligne = (titre: string, valeur: React.ReactNode) => (
     <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "7px 0", borderTop: "1px solid var(--hairline)", fontSize: 13 }}>
@@ -681,33 +683,12 @@ function PanneauDirect({ a, d, vitesseLive, derniere }: { a: any; d: any; vitess
       <a href={`/appareils/${a.id}`} onClick={(e) => lien(e, `/appareils/${a.id}`)} style={{ display: "grid", gap: 10, justifyItems: "start", color: "var(--ink)" }}>
         <MiniEcran a={a} />
         <div>
-          <div className="gras">{a.nom}</div>
+          <div className="gras" style={{ display: "flex", alignItems: "center", gap: 8 }}>{a.nom}<Orbe etat={etatOrbe(a, taches)} taille={12} /></div>
           <div className="tres-faible petit">{a.fiche.nom_carte}</div>
         </div>
       </a>
 
-      {(r.aides ?? []).map((id: string) => appareils[id]).filter(Boolean).map((h: any) => (
-        <a key={h.id} href={`/appareils/${h.id}`} onClick={(e) => lien(e, `/appareils/${h.id}`)} style={{ display: "grid", gap: 8, justifyItems: "start", color: "var(--ink)", borderTop: "1px solid var(--hairline)", paddingTop: 14 }}>
-          <MiniEcran a={h} />
-          <div>
-            <div className="gras">{h.nom}</div>
-            <div className="tres-faible petit">{langueActuelle() === "fr" ? "porte une partie des couches" : "holds part of the layers"}</div>
-          </div>
-          {h.mesure && h.en_ligne && (
-            <div style={{ display: "grid", gap: 6, width: "100%" }}>
-              <div style={{ display: "flex", justifyContent: "space-between" }} className="petit">
-                <span className="tres-faible">{t("Mémoire")}</span>
-                <span className="num">{octets(h.mesure.ram_utilisee)} / {octets(h.mesure.ram_totale)}</span>
-              </div>
-              <BarreRam utilisee={h.mesure.ram_utilisee} totale={h.mesure.ram_totale} />
-              <div style={{ display: "flex", justifyContent: "space-between" }} className="petit">
-                <span className="tres-faible">{t("Processeur")}</span>
-                <span className="num">{entier(h.mesure.cpu_pct)} %</span>
-              </div>
-            </div>
-          )}
-        </a>
-      ))}
+      <Coulisses discussion={d.id} vitesse={vitesseLive} cle={`${d.appareil}|${JSON.stringify(r)}|${derniere?.id ?? ""}`} />
 
       <div>
         <div className="tres-faible petit">{t("Écriture")}</div>
@@ -750,7 +731,6 @@ function PanneauDirect({ a, d, vitesseLive, derniere }: { a: any; d: any; vitess
 
       <div>
         <div className="tres-faible petit" style={{ marginBottom: 4 }}>{t("Réglages")}</div>
-        {r.aides?.length > 0 && ligne(langueActuelle() === "fr" ? "Réparti avec" : "Split with", r.aides.map((id: string) => appareils[id]?.nom ?? id).join(", "))}
         {ligne(t("Contexte"), entier(r.contexte))}
         {ligne(t("Cache KV"), r.type_k ?? "–")}
         {ligne(t("Threads"), r.threads ?? "–")}

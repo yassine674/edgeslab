@@ -101,12 +101,15 @@ def versions_depuis_arbre(fichiers):
                                       "source": "huggingface"})
         v["taille_octets"] += taille
         v["fichiers"].append(chemin)
+        v.setdefault("_tailles", {})[chemin] = taille
     projecteur = min(projecteurs, key=lambda p: p["taille_octets"], default=None)
     # le plus léger : il reste en mémoire pendant que le modèle, lui, peut être lu sur le disque
     brouillon = min(brouillons, key=lambda p: p["taille_octets"], default=None)
     for v in versions.values():
         v["brouillon"] = brouillon
         v["fichiers"].sort()
+        tailles = v.pop("_tailles")
+        v["tailles"] = [tailles[f] for f in v["fichiers"]]
         v["projecteur"] = projecteur
         v["projecteur_octets"] = projecteur["taille_octets"] if projecteur else 0
     return sorted(versions.values(), key=lambda v: v["taille_octets"])

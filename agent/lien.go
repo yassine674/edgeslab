@@ -272,6 +272,10 @@ func (a *Agent) executer(parent context.Context, msg map[string]any) {
 		}
 	case "fichier.etat":
 		reponse, err = a.etatFichier(p)
+	case "telechargement":
+		reponse, err = a.lancerTelechargement(p)
+	case "telechargement.etat":
+		reponse, err = a.etatTelechargement(p)
 	case "fichier.supprimer":
 		reponse, err = a.supprimerDossier(p)
 	case "modeles":

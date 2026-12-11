@@ -101,14 +101,22 @@ function Ajustement({ f }: { f: Ligne["fit"] }) {
 function LigneModele({ x, pour, ouvert, ouvrir }: { x: Ligne; pour: string; ouvert: boolean; ouvrir: (e: React.MouseEvent, depot: string) => void }) {
   const stock = useEtat((e) => e.stock);
   const taches = useEtat((e) => e.taches);
+  // un edge en ligne choisi : le modèle va directement dessus (le PC et l'edge téléchargent en même temps)
+  const edge = useEtat((e) => e.appareils[pour]);
+  const installable = !!edge?.en_ligne;
   const f = typeof x.fit === "object" ? x.fit : null;
   const format = f && f.verdict !== "trop_gros" ? f.format : null;
   const present = format ? stock.find((m) => m.depot === x.depot && m.format === format) : undefined;
-  const tache = format ? Object.values(taches).find((t) => t.type === "telechargement" && t.etat === "en_cours" && t.parametres?.depot === x.depot && t.parametres?.format === format) : undefined;
+  const tache = format ? Object.values(taches).find((t) => (t.type === "telechargement" || t.type === "envoi") && t.etat === "en_cours" && t.parametres?.depot === x.depot && t.parametres?.format === format) : undefined;
   const url = `/modeles/fiche?depot=${encodeURIComponent(x.depot)}`;
   const discuter = present ? `/discuter?${new URLSearchParams({ modele: present.id, appareil: pour })}` : "";
   async function telecharger() {
     try {
+      if (installable && edge) {
+        await api("/api/stock/installer", { corps: { depot: x.depot, format, appareil: edge.id } });
+        toast(`${x.nom} ${format} : ${fr(`installation sur ${edge.nom}`, `installing on ${edge.nom}`)}`);
+        return;
+      }
       await api("/api/stock/preparer", { corps: { depot: x.depot, format } });
       toast(`${x.nom} ${format} : ${fr("téléchargement sur le PC", "downloading to the PC")}`);
       rechargerStock();
@@ -143,7 +151,10 @@ function LigneModele({ x, pour, ouvert, ouvrir }: { x: Ligne; pour: string; ouve
         ) : tache ? (
           <span className="num tres-faible">{Math.round((tache.progression ?? 0) * 100)} %</span>
         ) : format ? (
-          <button type="button" className="btn petit" onClick={telecharger}><Download size={13} /> {fr("Télécharger", "Download")}</button>
+          <button type="button" className="btn petit" onClick={telecharger}
+                  title={installable && edge ? fr(`Téléchargé par ${edge.nom} lui-même s'il a Internet, en même temps que par le PC`, `Downloaded by ${edge.nom} itself if it has Internet, alongside the PC`) : undefined}>
+            <Download size={13} /> {installable && edge ? fr(`Installer sur ${edge.nom}`, `Install on ${edge.nom}`) : fr("Télécharger", "Download")}
+          </button>
         ) : null}
       </span>
     </li>
