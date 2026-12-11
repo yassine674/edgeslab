@@ -563,3 +563,5 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - Fait : la mémoire d'un serveur d'aide compte comme libre quand l'appareil est relancé seul (cause du « ne tient pas en mémoire » sur la Pi).
 - Fait : toute erreur de discussion affiche sa cause et des réparations en un clic (arrêter le découpage, décharger, libérer la mémoire, supprimer un fichier abîmé, streaming, reposer la question).
 - Vérifié : l'onglet Optimiser mesure déjà avant/après (gain en %, rien appliqué sans accord) ; en groupe, il renvoie vers chaque carte.
+- Fait : GPU inutilisé détecté (modèle trop récent pour le moteur CUDA) ; GPU partiel -> essai mesuré avec plus de couches GPU (l'auto-optimiseur explore maintenant couches_gpu) puis comparaison des quantifications.
+- Fait : Explorer pour un appareil : verdict immédiat d'après le nombre de paramètres, trop gros écartés côté PC (pages suivantes lues si besoin), tri par téléchargements quand on tape, voix/image/embeddings retirés pour discuter, nombres de paramètres GGUF aberrants ignorés.

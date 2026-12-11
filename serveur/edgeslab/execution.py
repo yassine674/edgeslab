@@ -737,7 +737,9 @@ class Execution:
         if st and st.get("modele") == moteur.get("modele"):
             vitesse = st.get("tokens_s")
         return {"acceleration": accel, "couches_gpu": None if "--rpc" in (moteur.get("args") or []) else moteur.get("couches_gpu"), "vitesse_estimee": vitesse,
-                "reparti": reparti, "streaming": bool(st and st.get("modele") == moteur.get("modele")), **reseau}
+                "reparti": reparti, "streaming": bool(st and st.get("modele") == moteur.get("modele")),
+                # carte graphique présente, mais modèle trop récent pour son moteur : il tourne sur le moteur récent, processeur seul
+                "gpu_inutilise": accel != "cpu" and moteur.get("variante") == MO.GROUPE, **reseau}
 
     async def generer(self, appareil_id, corps, sur_morceau=None, discussion=None, sur_lecture=None):
         """Envoie une requête de chat à llama-server sur l'appareil ; renvoie texte + mesures

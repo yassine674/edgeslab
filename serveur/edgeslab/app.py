@@ -2,6 +2,7 @@
 # et liaison avec les appareils, que le PC appelle lui-même par SSH (voir appareils.py).
 import asyncio
 import json
+import re
 import base64
 import os
 import time
@@ -847,7 +848,7 @@ ORDRE_RELACHE = ("langue", "licence", "moe", "capacites", "parametres")
 
 @app.get("/api/explorer")
 async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: str = "", langue: str = "", moe: bool = False,
-                       tri: str = "", curseur: str = "", cap: str = ""):
+                       tri: str = "", curseur: str = "", cap: str = "", pour: str = "", tient: str = "", usage: str = ""):
     """Explorer : la recherche de Hugging Face (GGUF), avec ses filtres. La phrase tapée est d'abord comprise (recherche.py) :
     taille, langue, licence, MoE, tri, capacités, appareil et mémoire deviennent des filtres, rendus dans `puces` avec les
     mots qui les ont déclenchés. Ce qui reste est cherché dans les noms ; 3 mots ou plus, ou un thème connu, sont cherchés
@@ -869,6 +870,9 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
     }
     relache = []
 
+    cible = next(iter(_appareils_de_recherche(pour)), None) if pour else None
+    utilisable = E.budget(cible["profil"]["ram_totale"], cible["profil"]["ram_disponible"])["utilisable"] if cible else None
+
     def filtres():
         garde = {k: v for k, v in du_texte.items() if k not in relache}
         return {"tache": tache or None, "taille": taille or None, "parametres": garde.get("parametres"),
@@ -877,7 +881,8 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
                 "capacites": list(dict.fromkeys([*demandees, *garde.get("capacites", [])]))}
 
     reste = c["reste"]
-    tri_choisi = tri if tri else lu.get("tri") or "trendingScore"
+    # avec des mots : les plus téléchargés d'abord (la tendance remonte des dépôts d'essai sans rapport)
+    tri_choisi = tri if tri else lu.get("tri") or ("downloads" if reste else "trendingScore")
 
     async def chercher():
         groupes = GD.termes(reste) if reste else []
@@ -885,7 +890,8 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
             resultats, groupes = await GD.explorer_phrase(etat.catalogue, reste, filtres())
             if groupes:
                 return {"resultats": resultats, "suivant": None, "termes": [m for g in groupes for m in g[:1]]}
-        r = await etat.catalogue.explorer(q=reste, tri=tri_choisi, curseur=curseur or None, **filtres())
+        r = await etat.catalogue.explorer(q=reste, tri=tri_choisi, curseur=curseur or None,
+                                          limite=50 if utilisable and tient == "1" else 24, **filtres())
         return {**r, "termes": []}
 
     try:
@@ -899,6 +905,35 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
                 r = await chercher()
     except ErreurCatalogue as e:
         raise HTTPException(502, str(e))
+    ecrit = usage in AS.USAGES_ECRITS and not cap
+
+    def pertinent(x):
+        """Pour discuter, écrire ou coder : pas les modèles de voix, d'image ou d'embeddings."""
+        return not ecrit or (x.get("tache") in (None, "text-generation", "image-text-to-text", "conversational")
+                             and not re.search(r"(?i)(tts|asr|whisper|embed|rerank|image-\d|diffusion|flux)", x["depot"]))
+
+    r["resultats"] = [x for x in r["resultats"] if pertinent(x)]
+
+    def estimer(liste):
+        # verdict immédiat d'après le nombre de paramètres (Q4 ≈ 0,6 octet, Q2 ≈ 0,35) ; la fiche l'affine ensuite
+        for x in liste:
+            n = x.get("nb_param") or None
+            x["estime"] = None if not n else {"verdict": "ok" if n * 0.6 + 3e8 <= utilisable else "juste" if n * 0.35 + 3e8 <= utilisable
+                                               else "trop_gros", "memoire": n * 0.6 + 3e8}
+        # « ne montrer que ce qui tient » : ce qui est sûrement trop gros part tout de suite (le filtre de taille de
+        # Hugging Face ignore les dépôts GGUF)
+        return [x for x in liste if tient != "1" or (x.get("estime") or {}).get("verdict") != "trop_gros"]
+
+    if utilisable:
+        r["resultats"] = estimer(r["resultats"])
+        pages = 0
+        while tient == "1" and len(r["resultats"]) < 12 and r.get("suivant") and pages < 4:
+            pages += 1
+            try:
+                s = await etat.catalogue.explorer(q=reste, tri=tri_choisi, curseur=r["suivant"], limite=50, **filtres())
+            except ErreurCatalogue:
+                break
+            r = {**r, "resultats": r["resultats"] + estimer([x for x in s["resultats"] if pertinent(x)]), "suivant": s["suivant"]}
     puces = [{**p, "relache": p["cle"] in relache or (p["cle"].startswith("cap:") and "capacites" in relache)} for p in c["puces"]]
     return {**r, "compris": lu.get("capacites", []), "puces": puces, "reste": reste, "appareil": c["appareil"],
             "depot": c["depot"], "memoire_max": lu.get("memoire_max"), "tri": tri_choisi, "relache": relache}

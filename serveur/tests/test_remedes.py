@@ -78,3 +78,23 @@ def test_la_memoire_d_un_serveur_d_aide_compte_comme_libre_pour_un_lancement_seu
     monkeypatch.setattr(ex, "present", lambda *a, **k: False)
     ex.reglages_complets("pi", {"id": "m1", "architecture": {}, "format": "Q4_K_M", "taille_octets": 1000}, {})
     assert vu["dispo"] == 800e6
+
+
+def test_gpu_inutilise_detecte_et_corrige():
+    c = D.diagnostiquer([], {}, {"acceleration": "cuda", "gpu_inutilise": True})
+    assert c and c[0]["code"] == "gpu_inutilise"
+    corr = D.corrections(c, "nano", "org/x-GGUF:Q4")
+    assert corr[0]["action"]["url"] == "/modeles/rechercher?pour=nano"
+
+
+def test_gpu_partiel_propose_un_essai_mesure_puis_les_versions():
+    c = D.diagnostiquer([], {}, {"acceleration": "cuda", "couches_gpu": [10, 24]})
+    tests = [x["action"].get("test") for x in D.corrections(c, "nano", "org/x-GGUF:Q4")]
+    assert tests[:2] == ["optimisation", "quantification"]
+
+
+def test_l_optimiseur_essaie_plus_de_couches_gpu():
+    from edgeslab import autoptimiseur as AO
+    base = {"threads": 4, "micro_lot": 512, "type_k": "f16", "flash": False, "couches_gpu": 10}
+    assert AO.dimensions(base, 4, "cuda")[0] == ("couches_gpu", [32, 99])
+    assert all(n != "couches_gpu" for n, _ in AO.dimensions(base, 4, "cpu"))

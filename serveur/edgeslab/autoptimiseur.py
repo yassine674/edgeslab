@@ -23,6 +23,11 @@ def duree_typique(m):
 def dimensions(base, coeurs, acceleration="cpu", compat=None):
     """Réglages à explorer, du plus influent au moins influent, avec leurs valeurs possibles."""
     dims = []
+    # carte graphique : plus de couches dessus est le réglage qui compte le plus (un essai qui manque de mémoire échoue
+    # et est écarté par explorer)
+    ngl = base.get("couches_gpu")
+    if acceleration != "cpu" and isinstance(ngl, int) and ngl < 99:
+        dims.append(("couches_gpu", sorted({99, ngl + max(2, (99 - ngl) // 4) if ngl + 2 < 99 else 99} - {ngl})))
     if coeurs and coeurs > 1:
         # sur CPU, un thread de moins laisse un cœur au système ; la moitié évite de saturer des cœurs qui se partagent la mémoire
         valeurs = sorted({coeurs, max(1, coeurs - 1), max(1, coeurs // 2)})

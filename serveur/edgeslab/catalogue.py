@@ -259,6 +259,7 @@ class Catalogue:
             nom = m["id"].split("/", 1)[-1]
             taille_nom = re.search(r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)\s?([BM])(?![A-Za-z])", nom.replace("-", " ").replace("_", " "), re.I)
             nb_param = float(taille_nom[1]) * (1e9 if taille_nom[2].upper() == "B" else 1e6) if taille_nom else (m.get("gguf") or {}).get("total")
+            nb_param = nb_param if nb_param and nb_param >= 1e8 else None    # métadonnée GGUF parfois fausse (bien trop petite)
             resultats.append({
                 "depot": m["id"], "auteur": m["id"].split("/")[0], "nom": nom, "tache": m.get("pipeline_tag"),
                 "telechargements": m.get("downloads", 0), "likes": m.get("likes", 0), "protege": bool(m.get("gated")),

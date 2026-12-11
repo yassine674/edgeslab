@@ -47,7 +47,7 @@ const RELACHES: Record<string, [string, string]> = { langue: ["langue", "languag
 
 type Streaming = { tokens_s: number; format?: string; lent?: boolean; premier_mot_s?: number | null };
 type Compat = { verdict: string; format: string | null; total: number | null; vitesse: number | null; streaming?: Streaming | null; refus_streaming?: { requis: number; libre: number } | null };
-type Resultat = { depot: string; auteur: string; nom: string; telechargements: number; likes: number; nb_param: number | null; moe: boolean };
+type Resultat = { depot: string; auteur: string; nom: string; telechargements: number; likes: number; nb_param: number | null; moe: boolean; estime?: { verdict: string; memoire: number } | null };
 type Puce = { cle: string; libelle: [string, string]; mots: string; relache: boolean };
 type Reponse = { resultats: Resultat[]; suivant: string | null; termes?: string[]; puces?: Puce[]; reste?: string; appareil?: string | null;
   depot?: string | null; memoire_max?: number | null; tri?: string; relache?: string[] };
@@ -105,7 +105,7 @@ function LigneModele({ x, pour, ouvert, ouvrir }: { x: Ligne; pour: string; ouve
   const edge = useEtat((e) => e.appareils[pour]);
   const installable = !!edge?.en_ligne;
   const f = typeof x.fit === "object" ? x.fit : null;
-  const format = f && f.verdict !== "trop_gros" ? f.format : null;
+  const format = f && f.verdict !== "trop_gros" && !f.format?.startsWith("≈") ? f.format : null;
   const present = format ? stock.find((m) => m.depot === x.depot && m.format === format) : undefined;
   const tache = format ? Object.values(taches).find((t) => (t.type === "telechargement" || t.type === "envoi") && t.etat === "en_cours" && t.parametres?.depot === x.depot && t.parametres?.format === format) : undefined;
   const url = `/modeles/fiche?depot=${encodeURIComponent(x.depot)}`;
@@ -267,7 +267,7 @@ export function Rechercher() {
   const [compris, setCompris] = useState<Compris>({});
   const cap = [USAGES.find((u) => u.cle === usage)?.cap ?? "", spec].filter(Boolean).join(",");
   const adresse = (curseur?: string) => {
-    const p = Object.entries({ q, tri, cap, taille, langue, licence, moe: moe ? "true" : "", curseur: curseur ?? "" }).filter(([, v]) => v);
+    const p = Object.entries({ q, tri, cap, taille, langue, licence, moe: moe ? "true" : "", pour, tient: afficher, usage, curseur: curseur ?? "" }).filter(([, v]) => v);
     return `/api/explorer?${new URLSearchParams(p)}`;
   };
   useEffect(() => {
@@ -287,7 +287,7 @@ export function Rechercher() {
         .catch(() => n === jeton.current && setEtatListe("echec"));
     }, 150);
     return () => clearTimeout(m);
-  }, [q, tri, cap, taille, langue, licence, moe]);
+  }, [q, tri, cap, taille, langue, licence, moe, pour, afficher, usage]);
   // « pour le pi » dans la phrase choisit l'appareil
   useEffect(() => {
     if (compris.appareil && compris.appareil !== pour && cibles.some((c) => c.id === compris.appareil)) regler("pour", compris.appareil);
@@ -336,16 +336,17 @@ export function Rechercher() {
     return () => { annule = true; };
   }, [cleListe, pour, tour]);
 
-  const fitDe = (c: Compat | undefined, depot: string): Ligne["fit"] => {
+  const fitDe = (c: Compat | undefined, depot: string, estime?: Resultat["estime"]): Ligne["fit"] => {
     if (illisibles.has(depot)) return "inconnu";
-    if (!c) return "calcul";
+    // en attendant la fiche : le verdict tiré du nombre de paramètres, tout de suite
+    if (!c) return estime ? { verdict: estime.verdict, format: "≈ Q4", memoire: estime.verdict === "trop_gros" ? null : estime.memoire } : "calcul";
     return { verdict: c.verdict, format: c.format, memoire: c.total, vitesse: c.vitesse, streaming: c.streaming, refus: !!c.refus_streaming };
   };
   // une ligne encore en vérification reste visible ; elle disparaît seulement si elle ne convient pas
   const garde = (f: Ligne["fit"]) =>
     afficher === "0" || f === "calcul" || (typeof f === "object" && (f.verdict === "ok" || f.verdict === "juste" || (afficher === "2" && f.verdict === "streaming")));
   const lignesHF: Ligne[] = liste.map((x) => ({ depot: x.depot, auteur: x.auteur, nom: x.nom, nb_param: x.nb_param, moe: x.moe,
-    telechargements: x.telechargements, likes: x.likes, fit: pour ? fitDe(compat[x.depot], x.depot) : "inconnu" }));
+    telechargements: x.telechargements, likes: x.likes, fit: pour ? fitDe(compat[x.depot], x.depot, x.estime) : "inconnu" }));
   // « dans 4 Go » : la mémoire calculée pour l'appareil doit rester sous la limite
   const sousMemoire = (f: Ligne["fit"]) => !compris.memoire_max || typeof f !== "object" || !f.memoire || f.memoire <= compris.memoire_max;
   const visibles = (pour ? lignesHF.filter((l) => garde(l.fit)) : lignesHF).filter((l) => sousMemoire(l.fit));

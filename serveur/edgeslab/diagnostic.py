@@ -140,6 +140,12 @@ def _reglages_carte(fen):
 
 
 def _gpu(contexte):
+    if (contexte or {}).get("gpu_inutilise"):
+        return [constat("gpu_inutilise", "attention", "La carte graphique ne sert pas",
+                        "Ce modèle est plus récent que le moteur CUDA de cet appareil : il tourne sur le processeur, "
+                        "plusieurs fois plus lent.",
+                        "Prenez un modèle que le moteur CUDA connaît (Llama, Qwen 2.5/3, Gemma 2/3, Phi…) : "
+                        "il ira sur la carte graphique.")]
     couches = (contexte or {}).get("couches_gpu")
     if (contexte or {}).get("acceleration", "cpu") == "cpu" or not couches or len(couches) != 2:
         return []
@@ -234,7 +240,7 @@ def memoire_degradee(constats):
 # Plusieurs constats peuvent venir d'une seule cause (mémoire pleine -> processeur occupé à libérer des pages ->
 # lent). Du plus « en amont » au plus en aval : le premier présent est la cause racine, les autres sont ses suites.
 CAUSES_ORDRE = ["moteur_tue", "swap", "relecture_modele", "pression_memoire", "alimentation", "temperature", "bridage",
-                "coeurs_eteints", "gouverneur", "gpu_partiel", "reseau", "processeur_occupe", "lent"]
+                "coeurs_eteints", "gouverneur", "gpu_inutilise", "gpu_partiel", "reseau", "processeur_occupe", "lent"]
 # causes dont la correction ramène la vitesse vers l'attendu ; gpu_partiel et reseau ne se chiffrent pas d'ici
 CAUSES_CHIFFRABLES = {"swap", "relecture_modele", "pression_memoire", "alimentation", "temperature", "bridage",
                       "coeurs_eteints", "gouverneur", "processeur_occupe"}
@@ -267,7 +273,7 @@ VERIFICATIONS = [
     ("Mémoire", MEMOIRE),
     ("Chaleur et alimentation", ("alimentation", "temperature", "bridage")),
     ("Processeur", ("coeurs_eteints", "gouverneur", "processeur_occupe")),
-    ("Carte graphique", ("gpu_partiel",)),
+    ("Carte graphique", ("gpu_partiel", "gpu_inutilise")),
     ("Réseau entre les appareils", ("reseau",)),
     ("Vitesse", ("lent",)),
 ]
@@ -292,7 +298,15 @@ def corrections(constats, appareil, modele=None):
 
     for code in ordre:
         c = par_code[code]
+        if code == "gpu_partiel" and modele:
+            ajouter(code, "Essayer plus de couches sur la carte graphique",
+                    "EdgesLab relance le modèle avec plusieurs réglages (couches GPU, cache, lot), mesure chacun et garde le "
+                    "plus rapide. Vous voyez le gain mesuré avant d'appliquer.", type="test", test="optimisation", modele=modele)
         if code in MEMOIRE or code == "gpu_partiel":
+            if modele:
+                ajouter(code, "Comparer les versions du modèle sur l'appareil",
+                        "EdgesLab fait tourner plusieurs quantifications et montre vitesse, mémoire et qualité de chacune.",
+                        type="test", test="quantification", modele=modele)
             if depot:
                 ajouter(code, "Choisir une version plus légère, un contexte plus court",
                         "EdgesLab recalcule la meilleure version et les réglages qui tiennent dans la mémoire libre de l'appareil.",
@@ -300,6 +314,10 @@ def corrections(constats, appareil, modele=None):
             ajouter(code, "Voir les modèles qui tiennent sur cet appareil",
                     "L'Explorer n'affiche alors que les modèles qui tiennent (ou « juste ») en mémoire.",
                     type="lien", url=f"/modeles/catalogue?appareil={appareil}&tient=1")
+        elif code == "gpu_inutilise":
+            ajouter(code, "Voir les modèles qui iront sur la carte graphique",
+                    "L'Explorer montre ce qui tient sur cet appareil ; préférez Llama, Qwen 2.5/3, Gemma 2/3 ou Phi, que son "
+                    "moteur CUDA connaît.", type="lien", url=f"/modeles/rechercher?pour={appareil}")
         elif code == "lent":
             if modele:
                 ajouter(code, "Lancer l'auto-optimisation",
@@ -308,7 +326,7 @@ def corrections(constats, appareil, modele=None):
         elif code == "reseau":
             ajouter(code, "Relier les appareils par câble ou les rapprocher du routeur",
                     c["conseil"], type="conseil")
-        if code not in MEMOIRE and code not in ("gpu_partiel", "lent") and code != "reseau":
+        if code not in MEMOIRE and code not in ("gpu_partiel", "gpu_inutilise", "lent") and code != "reseau":
             ajouter(code, c["titre"], c["conseil"], type="commande" if c.get("commande") else "conseil",
                     **({"commande": c["commande"]} if c.get("commande") else {}))
     return sortie
