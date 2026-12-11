@@ -15,6 +15,7 @@ import { attente, depuis, duree, entier, lien, naviguer, nombre, nomModele, octe
 import { DebitEnvoi } from "../components/DebitEnvoi";
 import { Coulisses } from "../components/Coulisses";
 import { Orbe, etatOrbe } from "../components/Orbe";
+const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
 const ETAPES: Record<string, string> = {
   envoi: "Envoi du modèle",
@@ -27,20 +28,78 @@ const ETAPES: Record<string, string> = {
 // liste des discussions (volet de gauche), commune à une discussion ouverte et à la création
 function ListeDiscussions({ actif, liste }: { actif?: string; liste: any[] }) {
   const appareils = useEtat((e) => e.appareils);
+  const [retirees, setRetirees] = useState<Set<string>>(new Set());
+  async function supprimer(e: React.MouseEvent, x: any) {
+    e.preventDefault();
+    e.stopPropagation();
+    try {
+      await api(`/api/discussions/${x.id}`, { methode: "DELETE" });
+      setRetirees((r) => new Set([...r, x.id]));
+      toast(fr("Discussion supprimée", "Chat deleted"));
+      if (x.id === actif) naviguer("/discuter");
+    } catch (err: any) {
+      toast(err.message, "erreur");
+    }
+  }
   return (
     <nav className="volet-liste" style={{ borderRight: "1px solid var(--edge)", overflow: "auto", padding: "12px 8px" }} aria-label={t("Discussions")}>
       <a className="btn petit" aria-current={!actif ? "page" : undefined} style={{ width: "100%", marginBottom: 10 }} href="/discuter" onClick={(e) => lien(e, "/discuter")}>
         <Plus size={14} /> {t("Nouvelle discussion")}
       </a>
-      {liste.map((x) => (
-        <a key={x.id} href={`/discuter/${x.id}`} className="side-device" aria-current={x.id === actif ? "page" : undefined} onClick={(e) => lien(e, `/discuter/${x.id}`)} style={{ gridTemplateColumns: "1fr" }}>
+      {liste.filter((x) => !retirees.has(x.id)).map((x) => (
+        <a key={x.id} href={`/discuter/${x.id}`} className="side-device ligne-discussion" aria-current={x.id === actif ? "page" : undefined} onClick={(e) => lien(e, `/discuter/${x.id}`)} style={{ gridTemplateColumns: "1fr auto" }}>
           <span className="nom">{x.titre || t("Nouvelle discussion")}</span>
-          <span className="sous" style={{ gridColumn: "1" }}>
+          <button type="button" className="btn fantome icone petit supprimer-discussion" title={fr("Supprimer", "Delete")} aria-label={fr("Supprimer la discussion", "Delete chat")} onClick={(e) => supprimer(e, x)}>
+            <Trash2 size={13} />
+          </button>
+          <span className="sous" style={{ gridColumn: "1 / -1" }}>
             {appareils[x.appareil]?.nom ?? "–"} · {nomModele(x.modele)} · {depuis(x.modifie)}
           </span>
         </a>
       ))}
     </nav>
+  );
+}
+
+// Choix du modèle : une liste avec recherche, la taille et l'auteur de chaque modèle, au lieu du menu natif
+function ChoixModele({ modeles, valeur, onChange }: { modeles: any[]; valeur: string; onChange: (v: string) => void }) {
+  const [ouvert, setOuvert] = useState(false);
+  const [filtre, setFiltre] = useState("");
+  const boite = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ouvert) return;
+    const fermer = (e: MouseEvent) => !boite.current?.contains(e.target as Node) && setOuvert(false);
+    const echap = (e: KeyboardEvent) => e.key === "Escape" && setOuvert(false);
+    document.addEventListener("mousedown", fermer);
+    document.addEventListener("keydown", echap);
+    return () => { document.removeEventListener("mousedown", fermer); document.removeEventListener("keydown", echap); };
+  }, [ouvert]);
+  const visibles = modeles.filter((m) => !filtre || m.id.toLowerCase().includes(filtre.toLowerCase()));
+  const choisi = modeles.find((m) => m.id === valeur);
+  return (
+    <div className="choix-modele" ref={boite}>
+      <button type="button" className="pastille-choix" aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
+        <Box size={14} />
+        <span>{choisi ? nomModele(choisi.id) : fr("Choisir un modèle", "Pick a model")}</span>
+        <ChevronDown size={13} />
+      </button>
+      {ouvert && (
+        <div className="choix-modele-menu" role="listbox">
+          <input autoFocus className="champ" placeholder={fr("Chercher un modèle…", "Search a model…")} value={filtre} onChange={(e) => setFiltre(e.target.value)} />
+          <ul>
+            {visibles.map((m) => (
+              <li key={m.id}>
+                <button type="button" role="option" aria-selected={m.id === valeur} onClick={() => { onChange(m.id); setOuvert(false); setFiltre(""); }}>
+                  <span className="cm-nom">{nomModele(m.id)}</span>
+                  <span className="cm-detail">{m.depot?.split("/")[0]} · {m.format} · {octets(m.taille_octets)}</span>
+                </button>
+              </li>
+            ))}
+            {visibles.length === 0 && <li className="cm-vide">{fr("Aucun modèle téléchargé ne correspond.", "No downloaded model matches.")} <a href="/modeles/rechercher" onClick={(e) => lien(e, "/modeles/rechercher")}>{fr("En chercher un", "Find one")}</a></li>}
+          </ul>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -191,9 +250,7 @@ function NouvelleDiscussion() {
                   aria-label={t("Écrivez un message")}
                 />
                 <div className="nd-pied">
-                  <Pastille icone={<Box size={14} />} valeur={modele} etiquette={choisi ? nomModele(choisi.id) : fr("Choisir un modèle", "Pick a model")} onChange={setModele}>
-                    {textes.map((m) => <option key={m.id} value={m.id}>{nomModele(m.id)} · {octets(m.taille_octets)}</option>)}
-                  </Pastille>
+                  <ChoixModele modeles={textes} valeur={modele} onChange={setModele} />
                   <Pastille icone={groupe ? <Layers size={14} /> : <Cpu size={14} />} valeur={appareil} etiquette={nomCible} enligne={enLigne} onChange={setAppareil}>
                     {approuves.map((x) => <option key={x.id} value={x.id}>{x.nom}{x.en_ligne ? "" : ` (${t("Hors connexion")})`}</option>)}
                     {groupes.length > 0 && (

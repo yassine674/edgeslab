@@ -249,7 +249,40 @@ fn main() {
                     }
                     true
                 })
+                // liens vers Hugging Face, interface d'un edge (window.open, target=_blank) : la vue de l'application ne
+                // sait pas ouvrir de fenêtre, ils s'ouvrent dans le navigateur du PC
+                .on_new_window(|url, _| {
+                    let _ = Command::new("xdg-open").arg(url.as_str()).spawn();
+                    tauri::webview::NewWindowResponse::Deny
+                })
+                .on_navigation(|url| {
+                    let interne = matches!(url.host_str(), Some("127.0.0.1") | Some("localhost") | Some("tauri.localhost") | None)
+                        || url.scheme() == "tauri";
+                    if !interne {
+                        let _ = Command::new("xdg-open").arg(url.as_str()).spawn();
+                    }
+                    interne
+                })
                 .build()?;
+            // micro (dictée avec Whisper) : WebKitGTK refuse l'accès sans réponse de l'application ; on l'accorde
+            #[cfg(target_os = "linux")]
+            if let Some(fenetre) = app.get_webview_window("principale") {
+                let _ = fenetre.with_webview(|vue| {
+                    use webkit2gtk::{PermissionRequestExt, SettingsExt, UserMediaPermissionRequest, WebViewExt};
+                    use webkit2gtk::glib::prelude::*;
+                    let v = vue.inner();
+                    if let Some(reglages) = WebViewExt::settings(&v) {
+                        reglages.set_enable_media_stream(true);
+                    }
+                    v.connect_permission_request(|_, demande| {
+                        if demande.is::<UserMediaPermissionRequest>() {
+                            demande.allow();
+                            return true;
+                        }
+                        false
+                    });
+                });
+            }
             let h = app.handle().clone();
             thread::spawn(move || demarrer(h));
             Ok(())

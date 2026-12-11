@@ -4618,3 +4618,20 @@ a.ex-bouton { text-decoration: none; }
     animation: none !important;
   }
 }
+
+/* nouvelle discussion : l'action principale, en tête de la barre latérale */
+.nouvelle-discussion { display: flex; justify-content: center; gap: 8px; margin: 4px 10px 12px; height: 36px; }
+/* suppression d'une discussion : visible au survol */
+.ligne-discussion .supprimer-discussion { opacity: 0; transition: opacity 120ms ease; align-self: center; }
+.ligne-discussion:hover .supprimer-discussion, .ligne-discussion:focus-within .supprimer-discussion { opacity: 1; }
+/* choix du modèle */
+.choix-modele { position: relative; }
+.choix-modele-menu { position: absolute; bottom: calc(100% + 8px); left: 0; width: 340px; max-height: 360px; display: grid; grid-template-rows: auto 1fr; gap: 8px; padding: 8px; border-radius: 12px; background: var(--card); border: 1px solid var(--hairline); box-shadow: 0 12px 32px rgb(0 0 0 / .22); z-index: 30; transform-origin: bottom left; animation: cm-entree 140ms cubic-bezier(0.23, 1, 0.32, 1); }
+@keyframes cm-entree { from { opacity: 0; transform: scale(.97) translateY(4px); } }
+.choix-modele-menu ul { list-style: none; margin: 0; padding: 0; overflow: auto; }
+.choix-modele-menu li button { width: 100%; display: grid; gap: 2px; text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: none; color: var(--ink); cursor: pointer; }
+.choix-modele-menu li button:hover, .choix-modele-menu li button:focus-visible { background: color-mix(in oklab, var(--accent) 10%, transparent); }
+.choix-modele-menu li button[aria-selected="true"] { background: color-mix(in oklab, var(--accent) 16%, transparent); }
+.cm-nom { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cm-detail { font-size: 11.5px; color: var(--ink-3); }
+.cm-vide { padding: 10px; font-size: 12.5px; color: var(--ink-3); }

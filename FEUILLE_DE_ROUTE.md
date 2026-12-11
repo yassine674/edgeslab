@@ -565,3 +565,5 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - Vérifié : l'onglet Optimiser mesure déjà avant/après (gain en %, rien appliqué sans accord) ; en groupe, il renvoie vers chaque carte.
 - Fait : GPU inutilisé détecté (modèle trop récent pour le moteur CUDA) ; GPU partiel -> essai mesuré avec plus de couches GPU (l'auto-optimiseur explore maintenant couches_gpu) puis comparaison des quantifications.
 - Fait : Explorer pour un appareil : verdict immédiat d'après le nombre de paramètres, trop gros écartés côté PC (pages suivantes lues si besoin), tri par téléchargements quand on tape, voix/image/embeddings retirés pour discuter, nombres de paramètres GGUF aberrants ignorés.
+- Fait (1.9.6) : partage d'écran de la Pi sur l'écran HDMI (wayvnc prenait le connecteur DSI vide) ; application de bureau : liens externes et « ouvrir une fenêtre » dans le navigateur du PC, micro autorisé (dictée Whisper) ; discussions : bouton Nouvelle discussion en tête, suppression, sélecteur de modèle avec recherche.
+- À voir : quantification Q4 depuis Exécuter (étapes à reproduire) ; droits du bureau graphique de la Pi (relancer l'installation avec sudo).

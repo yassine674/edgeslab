@@ -77,6 +77,9 @@ export function Coquille({ children }: { children: ReactNode }) {
           </span>
           <span>EdgesLab</span>
         </div>
+        <a href="/discuter" className="btn principal nouvelle-discussion" onClick={(e) => lien(e, "/discuter")}>
+          <MessageSquare size={15} /> <span>{t("Nouvelle discussion")}</span>
+        </a>
         <nav className="nav">
           {NAV.map(({ groupe, liens }, i) => (
             <div key={i} className="nav-groupe">

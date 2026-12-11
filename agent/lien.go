@@ -407,7 +407,14 @@ func (a *Agent) fermerEcran() {
 func lancerServeurVNC() (*exec.Cmd, int, error) {
 	port := 5917
 	if p, err := exec.LookPath("wayvnc"); err == nil {
-		cmd := exec.Command(p, "127.0.0.1", fmt.Sprint(port))
+		// un wayvnc resté d'un ancien agent (redémarré pendant un partage) garderait le port et le mauvais écran
+		_ = exec.Command("pkill", "-f", fmt.Sprintf("wayvnc.* 127.0.0.1 %d", port)).Run()
+		time.Sleep(300 * time.Millisecond)
+		args := []string{"127.0.0.1", fmt.Sprint(port)}
+		if o := sortieEcran(); o != "" {
+			args = append([]string{"-o", o}, args...)
+		}
+		cmd := exec.Command(p, args...)
 		cmd.Env = append(os.Environ(), envSession()...)
 		if cmd.Start() == nil {
 			return cmd, port, nil
@@ -422,6 +429,39 @@ func lancerServeurVNC() (*exec.Cmd, int, error) {
 		}
 	}
 	return nil, 0, errors.New("aucun serveur d'écran (wayvnc ou x11vnc) sur cet appareil")
+}
+
+// sortieEcran : l'écran à partager. wayvnc prend la première sortie, qui peut être un connecteur vide (DSI-1 d'une
+// Raspberry Pi sans écran tactile) : on prend la première sortie active, HDMI d'abord.
+func sortieEcran() string {
+	cmd := exec.Command("wlr-randr")
+	cmd.Env = append(os.Environ(), envSession()...)
+	sortie, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return choisirSortie(string(sortie))
+}
+
+func choisirSortie(texte string) string {
+	var actives []string
+	nom := ""
+	for _, l := range strings.Split(texte, "\n") {
+		if l != "" && !strings.HasPrefix(l, " ") {
+			nom = strings.Fields(l)[0]
+		} else if strings.TrimSpace(l) == "Enabled: yes" && nom != "" {
+			actives = append(actives, nom)
+		}
+	}
+	for _, n := range actives {
+		if strings.HasPrefix(n, "HDMI") {
+			return n
+		}
+	}
+	if len(actives) > 0 {
+		return actives[0]
+	}
+	return ""
 }
 
 // variables de la session graphique (pour wayvnc lancé depuis un service)
