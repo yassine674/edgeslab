@@ -562,4 +562,4 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - Fait : recommandations basées sur les vitesses mesurées en discussion (seul et en groupe), plancher 300 M, MoE (paramètres actifs), architectures hybrides, éditeurs reconnus, modèles spécialisés pénalisés ; débit d'un groupe = moyenne harmonique pondérée.
 - Fait : la mémoire d'un serveur d'aide compte comme libre quand l'appareil est relancé seul (cause du « ne tient pas en mémoire » sur la Pi).
 - Fait : toute erreur de discussion affiche sa cause et des réparations en un clic (arrêter le découpage, décharger, libérer la mémoire, supprimer un fichier abîmé, streaming, reposer la question).
-- Reste : Optimisations de Benchmark avec gain mesuré avant/après visible, ou retirées.
+- Vérifié : l'onglet Optimiser mesure déjà avant/après (gain en %, rien appliqué sans accord) ; en groupe, il renvoie vers chaque carte.
