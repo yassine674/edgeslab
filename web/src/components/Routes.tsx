@@ -131,8 +131,8 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
 
   if (!e) return null;
   const active = e.routes.find((r) => r.active);
-  const forcee = !["auto", "rapide", "sur"].includes(e.politique);
-  const choix: [string, string][] = [["auto", fr("Automatique", "Automatic")], ["rapide", fr("La plus rapide", "Fastest")], ["sur", fr("La plus sûre", "Most secure")]];
+  // automatique = la route la plus rapide qui répond ; cliquer une route la rend préférée (si elle tombe, l'automatique reprend)
+  const preferee = !["auto", "rapide", "sur"].includes(e.politique) ? e.politique : null;
 
   return (
     <Groupe titre={fr("Connexion", "Connection")}>
@@ -141,23 +141,22 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
         titre={active ? libelleRoute(active, nom) : fr("Aucune route active", "No active route")}
         description={
           active
-            ? [active.mesure?.latence_ms != null ? `${active.mesure.latence_ms} ms` : null, active.mesure?.debit_mbps ? `${active.mesure.debit_mbps} Mbit/s` : null, forcee ? fr("route choisie", "route chosen") : choix.find(([k]) => k === e.politique)?.[1]]
+            ? [active.mesure?.latence_ms != null ? `${active.mesure.latence_ms} ms` : null, active.mesure?.debit_mbps ? `${active.mesure.debit_mbps} Mbit/s` : null,
+               preferee ? fr("route préférée", "preferred route") : fr("automatique : la plus rapide", "automatic: the fastest")]
                 .filter(Boolean).join(" · ")
-            : fr(`${e.routes.length} route(s) essayée(s)`, `${e.routes.length} route(s) tried`)
+            : fr("Reconnexion automatique, toutes les routes sont guettées", "Reconnecting automatically, every route is watched")
         }
         ouvert={!active}
       >
         <div className="rt">
-          <div className="rt-tete">
-            <span className="segmente" role="group" aria-label={fr("Choix de la route", "Route choice")}>
-              {choix.map(([k, l]) => (
-                <button key={k} aria-pressed={e.politique === k} disabled={occupe !== null} onClick={() => agir("p" + k, "routes/politique", { politique: k })}>{l}</button>
-              ))}
-            </span>
-            <button className="btn petit fantome" disabled={occupe !== null} onClick={() => agir("sonder", "routes/sonder")}>
-              <RefreshCw size={13} className={occupe === "sonder" ? "tourne" : undefined} /> {fr("Mesurer", "Measure")}
-            </button>
-          </div>
+          {preferee && (
+            <div className="rt-tete">
+              <span className="petit faible">{fr("Une route préférée est choisie : elle passe en premier tant qu'elle répond.", "A preferred route is set: it comes first while it answers.")}</span>
+              <button className="btn petit" disabled={occupe !== null} onClick={() => agir("pauto", "routes/politique", { politique: "auto" })}>
+                {fr("Revenir à l'automatique", "Back to automatic")}
+              </button>
+            </div>
+          )}
           <div className="rt-liste" role="radiogroup" aria-label={fr("Routes vers l'appareil", "Routes to the device")}>
             {FAMILLES.map((f) => {
               const ts = f.types.includes("tailscale") ? e.tailscale : null;
@@ -195,7 +194,7 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
                           aria-checked={r.active}
                           className="rt-radio"
                           disabled={occupe !== null || etat === "panne" || r.active || r.type === "pont"}
-                          title={r.active ? fr("Route utilisée", "Route in use") : r.type === "pont" ? fr("Secours automatique", "Automatic fallback") : fr("Utiliser cette route", "Use this route")}
+                          title={r.active ? fr("Route utilisée", "Route in use") : r.type === "pont" ? fr("Secours automatique", "Automatic fallback") : fr("Préférer cette route (passage sans coupure)", "Prefer this route (switch without a cut)")}
                           aria-label={libelleRoute(r, nom)}
                           onClick={() => agir("u" + r.id, "routes/politique", { politique: r.id })}
                         />

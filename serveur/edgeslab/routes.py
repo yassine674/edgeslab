@@ -22,22 +22,27 @@ PROCHE = 0.2              # en mode auto, deux routes à 20 % près sont à éga
 MO_REFERENCE_MBIT = 8     # coût du débit : temps pour déplacer 1 Mo
 
 
+# réseau que Docker donne à ses conteneurs sur chaque machine : 172.17.0.1 est la machine elle-même, jamais un autre appareil
+DOCKER = ipaddress.ip_network("172.17.0.0/16")
+
+
 def _locale(adresse):
-    """Adresse IPv4 privée utilisable comme route directe (ni boucle locale, ni lien local, ni publique)."""
+    """Adresse IPv4 privée utilisable comme route directe (ni boucle locale, ni lien local, ni publique, ni Docker)."""
     try:
         ip = ipaddress.ip_address(adresse)
     except ValueError:
         return False
-    return ip.version == 4 and ip.is_private and not ip.is_loopback and not ip.is_link_local
+    return ip.version == 4 and ip.is_private and not ip.is_loopback and not ip.is_link_local and ip not in DOCKER
 
 
-def adresses_locales(a):
-    """Adresses locales connues d'un appareil : celles qu'il annonce, plus celle avec laquelle il a été ajouté."""
+def adresses_locales(a, exclues=()):
+    """Adresses locales connues d'un appareil : celles qu'il annonce, plus celle avec laquelle il a été ajouté.
+    exclues : adresses du PC lui-même (un réseau virtuel présent des deux côtés donnerait une fausse route)."""
     toutes = list(((a.get("materiel") or {}).get("reseau") or {}).get("adresses", []))
     hote = (a.get("connexion") or {}).get("hote")
     if hote and hote not in toutes:
         toutes.append(hote)
-    return [x for x in toutes if _locale(x)]
+    return [x for x in toutes if _locale(x) and x not in exclues]
 
 
 TAILSCALE_PLAGE = ipaddress.ip_network("100.64.0.0/10")      # adresses distribuées par Tailscale (CGNAT)
@@ -52,7 +57,7 @@ def est_tailscale(ip):
         return False
 
 
-def possibles(a, appareils, voisins, interfaces_pc=()):
+def possibles(a, appareils, voisins, interfaces_pc=(), adresses_pc=()):
     """Routes possibles pour l'appareil `a`.
 
     appareils : toutes les lignes d'appareils ; voisins : {id d'un appareil joint -> adresses qu'il voit sur ses réseaux}.
@@ -76,9 +81,9 @@ def possibles(a, appareils, voisins, interfaces_pc=()):
         ajouter({"id": "pont", "type": "pont", "pont": cx["pont"]})
     elif cx.get("via"):
         ajouter({"id": f"via:{cx['via']}:{cx['hote']}", "type": "via", "via": cx["via"], "hote": cx["hote"], "port": port})
-    elif cx.get("hote"):
+    elif cx.get("hote") and cx["hote"] not in adresses_pc and not _docker(cx["hote"]):
         ajouter({"id": f"direct:{cx['hote']}", "type": "direct", "hote": cx["hote"], "port": port})
-    mes = adresses_locales(a)
+    mes = adresses_locales(a, adresses_pc)
     for ip in mes:
         if cx.get("via") and ip == cx.get("hote"):
             continue                     # adresse atteinte seulement à travers le relais : pas de route directe
@@ -94,6 +99,13 @@ def possibles(a, appareils, voisins, interfaces_pc=()):
             if ip in voisins.get(autre["id"], ()):
                 ajouter({"id": f"via:{autre['id']}:{ip}", "type": "via", "via": autre["id"], "hote": ip, "port": port})
     return routes
+
+
+def _docker(texte):
+    try:
+        return ipaddress.ip_address(texte) in DOCKER
+    except ValueError:
+        return False
 
 
 def cout(m):
@@ -112,7 +124,11 @@ def _etat(m):
 
 
 def classer(routes, mesures, politique):
-    """Routes dans l'ordre où il faut les essayer. `politique` : auto | rapide | sur | identifiant d'une route (forcée)."""
+    """Routes dans l'ordre où il faut les essayer. `politique` : auto | rapide | sur | identifiant d'une route préférée.
+    Une route préférée qui ne répond pas ne bloque rien : le classement se fait alors comme en automatique."""
+    if politique not in POLITIQUES and _etat(mesures.get(politique)) == 2:
+        return classer(routes, mesures, "auto")
+
     def cle(r):
         m = mesures.get(r["id"])
         expo = EXPOSITION.get(r["type"], 9)
@@ -149,7 +165,9 @@ def meilleure_route(routes, mesures, politique, active):
         return None                      # rien de meilleur que ce qui est déjà là
     ma = mesures.get(active)
     if politique not in POLITIQUES:
-        return tete["id"]                # route forcée
+        if tete["id"] == politique:
+            return tete["id"]            # route préférée, et elle répond
+        politique = "auto"               # préférée en panne : classer() a déjà rangé les autres comme en automatique
     if _etat(ma) != 0:
         return tete["id"] if _etat(mesures.get(tete["id"])) == 0 else None
     if _etat(mesures.get(tete["id"])) != 0:

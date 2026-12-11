@@ -5,7 +5,6 @@ import { Barre } from "../components/commun";
 import { Constats } from "../components/Constats";
 import { langueActuelle, nomTest, t, useLangue } from "../i18n";
 import { depuis, lien, naviguer, nomModele, useRoute } from "../outils";
-import { DiagnosticConnexion } from "./Appareils";
 import { Resultats } from "./Tableau";
 import { Lanceur } from "./Tests";
 
@@ -113,7 +112,9 @@ function Depanner({ ids }: { ids: string[] }) {
               </span>
             </div>
             {!a.en_ligne ? (
-              <DiagnosticConnexion id={id} />
+              <p className="petit faible" style={{ margin: 0 }}>
+                {fr ? "Reconnexion automatique : l'appareil est guetté toutes les 2 secondes et repris dès qu'il répond." : "Automatic reconnection: the device is checked every 2 seconds and resumed as soon as it answers."}
+              </p>
             ) : sante.length ? (
               <Constats liste={sante} appareil={id} />
             ) : (

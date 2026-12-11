@@ -99,6 +99,28 @@ def _interfaces_avec_passerelle(chemin="/proc/net/route"):
 
 
 _cache = {"t": 0.0, "valeur": []}
+_cache_adresses = {"t": -60.0, "valeur": frozenset()}
+
+
+def adresses_pc(chemin="/proc/net/fib_trie"):
+    """Toutes les adresses IPv4 du PC, interfaces virtuelles comprises (Docker, VPN) : une adresse annoncée par un
+    appareil qui est aussi celle du PC ne mène pas à l'appareil (gardé 10 s en mémoire)."""
+    if time.monotonic() - _cache_adresses["t"] < 10 and chemin == "/proc/net/fib_trie":
+        return _cache_adresses["valeur"]
+    adresses, precedente = set(), None
+    try:
+        for ligne in open(chemin):
+            ligne = ligne.strip()
+            if ligne.startswith("|--"):
+                precedente = ligne[3:].strip()
+            elif "/32 host LOCAL" in ligne and precedente:
+                adresses.add(precedente)
+    except OSError:
+        pass
+    valeur = frozenset(adresses)
+    if chemin == "/proc/net/fib_trie":
+        _cache_adresses.update(t=time.monotonic(), valeur=valeur)
+    return valeur
 
 
 def interfaces_pc(racine="/sys/class/net"):

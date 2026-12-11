@@ -534,3 +534,18 @@ Pages relues à l'écran une par une, avec les yeux de quelqu'un qui découvre l
 - Sous le champ, « Compris » montre chaque critère reconnu ; le retirer enlève ses mots de la phrase. Quand un critère tiré du texte ne laisse aucun résultat, il est relâché (langue, puis licence, MoE, capacités, taille) et affiché barré. Les filtres choisis dans la barre (taille, langue, licence, spécialité, MoE, tri) ne sont jamais relâchés.
 - Exemples cliquables quand le champ est vide ; résultats vides : « Chercher sans « mot » » ou « Effacer les filtres ».
 - Corrigé : le champ réécrivait la phrase 350 ms après chaque pause, ce qui supprimait l'espace de fin et collait le mot suivant.
+
+## Revue 44 : connexion aux edges rapide et sans coupure
+
+Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano en 40 s. Après : la Pi en 3,2 s, la Nano en 6 s (dont 2,5 s de démarrage du serveur).
+
+- Course entre routes (comme « happy eyeballs ») : toutes les routes sont essayées, une de plus toutes les 350 ms. La première liaison établie gagne, les autres essais sont abandonnés. Avant, elles étaient essayées l'une après l'autre, et chaque route morte coûtait 16 s.
+- La route de la dernière liaison est retenue et passe devant au redémarrage. Une route directe qui marchait garde 2 s d'avance. Le secours par l'accueil du PC (Funnel) ne part qu'après 3 s.
+- Les relais vus par chaque appareil sont retenus : la route « à travers la Pi » existe dès le démarrage, et le PC laisse 4 s au relais pour se connecter.
+- Changement de route sans coupure : la nouvelle liaison est établie d'abord, et l'ancienne n'est fermée qu'une fois l'agent passé dessus. L'appareil ne passe plus « hors ligne » quand la route change. Aucun changement pendant un envoi, un test ou une réponse en cours.
+- Latence d'une route : médiane des 5 dernières mesures. Une carte occupée un instant ne fait plus changer de route.
+- Appareil hors ligne : ses routes légères (réseau local, câble, relais) sont sondées toutes les 2 s, et la reconnexion part dès qu'il répond. Après une coupure, nouvel essai au bout de 1 s, puis 5 s au plus (avant : jusqu'à 30 s).
+- Fausses routes écartées : les adresses Docker (172.17.0.0/16) et toute adresse qui est aussi celle du PC. L'agent 1.9.4 n'annonce plus les adresses de ses interfaces virtuelles (Docker, VPN). La Nano était bloquée sur une route Docker « forcée ».
+- Une route préférée (cliquée) ne bloque plus rien : si elle ne répond pas, le choix automatique reprend. Aucune boucle de relais : un appareil joint à travers B ne peut pas relayer B.
+- Interface : « Pourquoi est-il coupé ? » (diagnostic), « La plus rapide / La plus sûre » et « Mesurer » sont retirés. Il reste « automatique : la plus rapide », une route préférée si on clique, et « Revenir à l'automatique ».
+- Moins de charge sur les cartes : ticket iroh et Tailscale relus toutes les 5 min, voisins toutes les 2 min, tunnel iroh remesuré toutes les 2 min.

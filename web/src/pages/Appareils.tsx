@@ -486,8 +486,8 @@ function FicheAppareil({ a }: { a: Appareil }) {
             <span className="petit tres-faible" style={{ display: "block" }}>{a.probleme.message}</span>
             <span className="petit faible" style={{ display: "block", marginTop: 4 }}>
               {fr(
-                "EdgesLab réessaie toutes les routes connues (réseau local, Tailscale, via un autre appareil, Internet) et reprend dès que l'une répond.",
-                "EdgesLab keeps retrying every known route (local network, Tailscale, via another device, Internet) and resumes as soon as one answers.",
+                "Reconnexion automatique : EdgesLab guette l'appareil toutes les 2 secondes sur chaque route (réseau local, câble, Internet) et reprend dès qu'il répond. Rien à faire.",
+                "Automatic reconnection: EdgesLab checks the device every 2 seconds on every route (local network, cable, Internet) and resumes as soon as it answers. Nothing to do.",
               )}
             </span>
             {a.probleme.code === "empreinte" && (
@@ -501,7 +501,6 @@ function FicheAppareil({ a }: { a: Appareil }) {
                 )}
               </span>
             )}
-            <DiagnosticConnexion id={a.id} />
           </span>
         </div>
       )}
@@ -1033,56 +1032,6 @@ function langueEn() {
 }
 
 // moteur d'inférence choisi pour l'appareil, et changement (essayé sur l'appareil avant d'être gardé)
-// dépannage de la liaison : ce qui s'est passé, ce qui a été essayé, quoi faire (serveur/edgeslab/connexion.py)
-export function DiagnosticConnexion({ id }: { id: string }) {
-  const [res, setRes] = useState<{ resume: string; essais: { titre: string; ok: boolean; detail: string }[]; conseils: string[] } | null>(null);
-  const [occupe, setOccupe] = useState(false);
-  const lancer = async () => {
-    setOccupe(true);
-    try {
-      setRes(await api(`/api/appareils/${id}/connexion/diagnostic`, { methode: "POST" }));
-    } catch (e: any) {
-      setRes({ resume: e.message, essais: [], conseils: [] });
-    } finally {
-      setOccupe(false);
-    }
-  };
-  return (
-    <span className="diag-cx">
-      <button className="btn petit" style={{ justifySelf: "start" }} disabled={occupe} onClick={lancer}>
-        {occupe ? fr("J'essaie chaque chemin…", "Trying every path…") : res ? fr("Recommencer le test", "Test again") : fr("Pourquoi est-il coupé ?", "Why is it offline?")}
-      </button>
-      {res && (
-        <>
-          <span className="gras">{res.resume}</span>
-          {res.essais.length > 0 && (
-            <span className="diag-cx-bloc">
-              <span className="petit faible">{fr("Chemins essayés", "Paths tried")}</span>
-              {res.essais.map((e) => (
-                <span key={e.titre} className="diag-cx-ligne petit">
-                  <span className={`point ${e.ok ? "ok" : "erreur"}`} aria-hidden />
-                  <span>{e.titre}</span>
-                  <span className="tres-faible">{e.detail}</span>
-                </span>
-              ))}
-            </span>
-          )}
-          {res.conseils.length > 0 && (
-            <span className="diag-cx-bloc">
-              <span className="petit faible">{fr("À faire, dans l'ordre", "What to do, in order")}</span>
-              <ol className="diag-cx-faire petit">
-                {res.conseils.map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ol>
-            </span>
-          )}
-        </>
-      )}
-    </span>
-  );
-}
-
 function MoteurChoisi({ a }: { a: Appareil }) {
   const [ouvert, setOuvert] = useState(false);
   const [options, setOptions] = useState<{

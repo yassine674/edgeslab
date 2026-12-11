@@ -21,7 +21,6 @@ from .accueil import PORT_ACCUEIL, Accueil, application as accueil_application
 from . import assistant as AS
 from . import anomalies as AN
 from . import comptes as CO
-from . import connexion as CX
 from . import api_openai as OA
 from . import diagnostic as D
 from . import effacement as EF
@@ -754,24 +753,6 @@ async def api_interface_regler(id_: str, corps: dict):
         return await etat.concentrateur.appeler(id_, "interface.regler", {"lan": bool(corps.get("lan"))}, delai=15)
     except ErreurAppareil as e:
         raise HTTPException(503, str(e)) from e
-
-
-@app.post("/api/appareils/{id_}/connexion/diagnostic")
-async def api_diagnostic_connexion(id_: str):
-    """Dépannage de la liaison d'un edge : essaie chaque chemin et explique (connexion.py). Ouvre aussi la porte
-    d'inscription 10 minutes (l'appareil peut se réinscrire pendant qu'on cherche)."""
-    a = etat.stockage.appareil(id_)
-    if not a:
-        raise HTTPException(404, "appareil inconnu")
-    c = etat.concentrateur
-    etat.accueil.ouvrir_inscription(600)
-    await c.sonder_routes(id_)
-    mesures = c.mesures_routes.get(id_, {})
-    routes = [{**r, "mesure": mesures.get(r["id"]), "active": c.route_active.get(id_) == r["id"]}
-              for r in c.routes_de(id_) if mesures.get(r["id"])]
-    noms = {x["id"]: x["nom"] for x in etat.stockage.appareils()}
-    return CX.bilan(a["nom"], id_ in c.liens, c.problemes.get(id_), a["vu"], routes,
-                    c.avant_coupure.get(id_, []), noms, time.time())
 
 
 @app.post("/api/appareils/{id_}/bureau")

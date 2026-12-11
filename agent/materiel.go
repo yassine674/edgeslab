@@ -366,12 +366,21 @@ func espaceDisque(p string) Disque {
 	return Disque{Libre: int64(s.Bavail) * int64(s.Bsize), Total: int64(s.Blocks) * int64(s.Bsize)}
 }
 
+func interfaceVirtuelle(nom string) bool {
+	for _, p := range interfacesVirtuelles {
+		if strings.HasPrefix(nom, p) {
+			return true
+		}
+	}
+	return false
+}
+
 func reseau() Reseau {
 	r := Reseau{Adresses: []string{}}
 	ifaces, _ := net.Interfaces()
 	for _, i := range ifaces {
-		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
-			continue
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 || interfaceVirtuelle(i.Name) {
+			continue // Docker, VPN... : leurs adresses existent aussi ailleurs, le PC n'y joindrait pas cet appareil
 		}
 		adresses, _ := i.Addrs()
 		premiere := ""
