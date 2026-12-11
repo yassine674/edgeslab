@@ -24,6 +24,12 @@ BITS_PAR_POIDS = {
     "Q5_1": 6.0, "Q5_0": 5.5, "Q4_K_M": 4.89, "Q4_K_S": 4.58, "Q4_1": 5.0, "Q4_0": 4.5, "IQ4_NL": 4.5,
     "IQ4_XS": 4.25, "Q3_K_L": 4.27, "Q3_K_M": 3.91, "Q3_K_S": 3.5, "IQ3_M": 3.66, "IQ3_XXS": 3.06,
     "Q2_K": 3.35, "IQ2_M": 2.7, "IQ2_XS": 2.31,
+    # très basse précision : valeurs nominales de llama-quantize b13145 (les embeddings restent souvent plus précis,
+    # le fichier réel est alors un peu plus gros)
+    "IQ3_S": 3.44, "IQ3_XS": 3.3, "IQ2_S": 2.5, "IQ2_XXS": 2.06, "IQ1_M": 1.75, "IQ1_S": 1.56,
+    "Q2_0": 2.25, "Q1_0": 1.125,
+    # ternaires (BitNet b1.58) : des modèles entraînés pour ces poids, sans la perte d'une compression après coup
+    "TQ2_0": 2.06, "TQ1_0": 1.69,
 }
 
 # perte de qualité de référence : hausse de perplexité mesurée par llama.cpp sur Llama-3-8B
@@ -191,35 +197,94 @@ def verdict(total, b):
 
 
 # Part des poids lue à chaque token dans un modèle à experts qui n'est pas dans les experts :
-# attention, embeddings, couches denses. Approximation : la répartition réelle se lit dans le fichier.
+# attention, embeddings, couches denses. Approximation, quand le nom ne donne pas les paramètres actifs.
 PART_DENSE_MOE = 0.10
 # Débit de lecture séquentielle typique par support, en Go/s, à défaut de mesure sur l'appareil.
 DEBIT_DISQUE_DEFAUT = {"sd_emmc": 0.09, "emmc": 0.25, "usb": 0.35, "sata": 0.5, "nvme": 2.5}
+# Mesuré le 10/12/2026 sur le PC (llama.cpp b13145, processeur, mmap, mémoire bridée à 3 Go, cache vidé,
+# Qwen4-35B-A3B UD-IQ1_S, 21 Go) : 0,18 Go lus sur le disque par token écrit, là où une répartition uniforme
+# des experts en prévoyait 0,99. Deux tokens qui se suivent réutilisent une bonne part des mêmes experts.
+LOCALITE_MOE = 0.2
+# Même essai : 15,8 Go lus (75 % du fichier) entre le lancement et la fin du premier message, le prompt
+# touchant la plupart des experts. Un modèle dense relit tout son fichier.
+PART_LUE_AU_DEBUT_MOE = 0.75
 
 
-def octets_lus_par_token(poids_octets, experts=None, experts_actifs=None):
-    """Octets de poids relus pour produire un token : tout pour un modèle dense, la partie dense plus
-    les experts actifs pour un mélange d'experts."""
+# Décodage spéculatif, mesuré le 10/12/2026 sur le PC (llama.cpp b13145, processeur, poids lus en mmap, Qwen4-35B-A3B
+# UD-IQ1_S + brouillon dflash Q4_K_M, 96 tokens) : 3,2 mots écrits par passage du modèle (36 % des mots proposés
+# acceptés), mais 1,85 token/s contre 2,66 sans brouillon. Dans un modèle à experts, chaque mot vérifié choisit ses
+# propres experts : vérifier un bloc de mots lit bien plus de poids qu'un seul mot. Le gain ne vaut que pour un modèle
+# dense, qui relit tous ses poids à chaque passage de toute façon.
+MOTS_PAR_PASSE_SPECULATIF = 3.2
+GAIN_SPECULATIF_MOE = 1.85 / 2.66
+
+
+def gain_speculatif(arch):
+    """Vitesse avec brouillon / vitesse sans : mesurée pour un modèle à experts, mots par passage pour un modèle dense
+    (dont la vitesse est celle de la lecture de ses poids, identique pour un mot ou pour un bloc)."""
+    a = arch or {}
+    moe = bool(a.get("experts") and a.get("experts_actifs") and a["experts_actifs"] < a["experts"])
+    return GAIN_SPECULATIF_MOE if moe else MOTS_PAR_PASSE_SPECULATIF
+
+
+def lus_sur_disque(lus, en_cache, sur_disque, moe):
+    """Octets lus sur le disque pour un token. lus : poids relus par token ; en_cache : cache de pages disponible ;
+    sur_disque : poids qui ne sont pas en mémoire. Quand le cache ne tient pas les poids relus à chaque token,
+    chaque passage chasse ce que le suivant relira : tout est relu sur le disque (mesuré le 10/12/2026 sur le
+    Raspberry Pi 3, Qwen3.5-2B-MoE-A1.3B Q4_K_M, 0,4 Go de cache pour 0,74 Go relus par token : environ 70 à 90 s
+    par token, soit la totalité des 0,74 Go au débit du disque, là où la réutilisation des experts en prévoyait 0,09)."""
+    if not sur_disque:
+        return 0.0
+    if moe and en_cache < lus:
+        return float(lus)
+    return max(0.0, 1 - en_cache / sur_disque) * lus * (LOCALITE_MOE if moe else 1)
+
+
+def actifs_depuis_nom(nom):
+    """« Qwen4-35B-A3B » -> 3e9 : les modèles à experts donnent souvent leurs paramètres actifs dans leur nom."""
+    import re
+    m = re.search(r"(?:^|[-_ ])A(\d+(?:\.\d+)?)B(?:$|[-_ .])", nom or "")
+    return float(m.group(1)) * 1e9 if m else None
+
+
+def nom_complet(arch):
+    """Nom du modèle et de son dépôt : les paramètres actifs sont écrits dans l'un ou l'autre
+    (« Qwen4-35B-A3B », « bayliner1980/Qwen3.5-2B-MoE-A1.3B-GGUF »)."""
+    return " ".join(x for x in ((arch or {}).get("nom"), (arch or {}).get("depot")) if x)
+
+
+def octets_lus_par_token(poids_octets, experts=None, experts_actifs=None, nb_param=None, nom=None):
+    """Octets de poids relus pour produire un token : tout pour un modèle dense ; pour un mélange d'experts, la
+    part active (lue dans le nom quand il la donne, sinon partie dense + experts actifs)."""
     if experts and experts_actifs and experts_actifs < experts:
+        actifs = actifs_depuis_nom(nom)
+        if actifs and nb_param and actifs < nb_param:
+            return int(poids_octets * actifs / nb_param)
         return int(poids_octets * (PART_DENSE_MOE + (1 - PART_DENSE_MOE) * experts_actifs / experts))
     return poids_octets
 
 
-def streaming(arch, poids_octets, contexte, b, disque_go_s, experts=None, experts_actifs=None, **estim):
-    """Un modèle trop gros pour la RAM peut tourner en lisant ses poids depuis le disque (mmap) : seuls
-    le cache KV, les tampons et le moteur doivent rester en mémoire. Les poids qui tiennent encore dans
-    la RAM restante servent de cache de pages. Renvoie None si même cela ne tient pas, sinon le détail
-    et une vitesse estimée : débit du disque / octets réellement relus par token."""
+def streaming(arch, poids_octets, contexte, b, disque_go_s, experts=None, experts_actifs=None,
+              bande_passante_go_s=None, rendement=None, **estim):
+    """Un modèle trop gros pour la RAM peut tourner en lisant ses poids depuis le disque (mmap, le principe
+    d'AirLLM) : seuls le cache KV, les tampons et le moteur restent en mémoire, le reste de la RAM sert de
+    cache de pages. None si même cela ne tient pas (ou si le modèle tient en mémoire). Sinon le détail, une
+    vitesse estimée (lectures disque + calcul par token) et le délai avant le premier mot."""
     e = estimer(arch, poids_octets, contexte, **estim)
     residents = e["total"] - e["poids"]
     reste = b["utilisable"] - residents
-    lus = octets_lus_par_token(e["poids"], experts, experts_actifs)
     if reste <= 0 or not disque_go_s:
         return None
+    lus = octets_lus_par_token(e["poids"], experts, experts_actifs, arch.get("nb_param"), nom_complet(arch))
+    moe = lus < e["poids"]
     en_cache = min(reste, e["poids"])
-    # part des lectures déjà en mémoire (cache de pages) ; le reste vient du disque
-    manque = max(0.0, 1 - en_cache / e["poids"]) * lus
-    if manque <= 0:
+    if en_cache >= e["poids"]:
         return None
+    # part des lectures déjà en mémoire (cache de pages) ; le reste vient du disque
+    manque = lus_sur_disque(lus, en_cache, e["poids"], moe)
+    disque_s = manque / (disque_go_s * 1e9)
+    calcul_s = lus / (bande_passante_go_s * 1e9 * rendement) if bande_passante_go_s and rendement else 0.0
+    debut = (PART_LUE_AU_DEBUT_MOE if moe else 1) * e["poids"]
     return {"residents": residents, "cache_poids": int(en_cache), "lus_par_token": lus,
-            "lus_disque_par_token": int(manque), "tokens_s": disque_go_s * 1e9 / manque, "moe": lus < e["poids"]}
+            "lus_disque_par_token": int(manque), "tokens_s": 1 / (disque_s + calcul_s),
+            "disque_s": disque_s, "calcul_s": calcul_s, "premier_mot_s": debut / (disque_go_s * 1e9), "moe": moe}

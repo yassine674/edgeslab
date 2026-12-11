@@ -157,7 +157,8 @@ def _evaluer_streaming(modele, appareil, besoin, st, contexte):
             "note": round(100 * note), "vitesse": vitesse if seuil else None, "vitesse_mesuree": False, "memoire": st["residents"],
             "utilisable": utilisable, "verdict": "streaming", "contexte": st["contexte"], "nb_param": modele.get("nb_param"),
             "raisons": raisons, "alertes": alertes, "streaming": {"debit_disque_go_s": st["debit_disque_go_s"], "debit_mesure": st["debit_mesure"],
-                                                                  "taille_octets": st["taille_octets"], "moe": bool(st.get("moe"))}}
+                                                                  "taille_octets": st["taille_octets"], "moe": bool(st.get("moe")),
+                                                                  "lent": bool(st.get("lent")), "premier_mot_s": st.get("premier_mot_s")}}
 
 
 def recommander(besoin, selection, appareils, mesurees=None, gardes=GARDES):

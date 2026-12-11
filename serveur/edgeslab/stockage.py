@@ -44,6 +44,7 @@ CREATE TABLE IF NOT EXISTS modeles (
     format TEXT NOT NULL,
     fichiers TEXT NOT NULL,            -- JSON : chemins relatifs dans le stock du PC
     projecteur TEXT,
+    brouillon TEXT,                    -- JSON : petit modèle brouillon (décodage spéculatif), téléchargé à côté
     taille_octets INTEGER NOT NULL,
     architecture TEXT NOT NULL DEFAULT '{}',
     categorie TEXT,
@@ -126,7 +127,7 @@ CREATE INDEX IF NOT EXISTS messages_discussion ON messages(discussion);
 CREATE INDEX IF NOT EXISTS taches_appareil ON taches(appareil, cree);
 """
 
-CHAMPS_JSON = {"membres", "connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur", "detail"}
+CHAMPS_JSON = {"membres", "connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur", "brouillon", "detail"}
 
 
 class Stockage:
@@ -143,6 +144,9 @@ class Stockage:
             # version 1.1 : détail de chaque observation (estimé, rapporté par llama.cpp, mesuré)
             if "detail" not in {r[1] for r in c.execute("PRAGMA table_info(observations)")}:
                 c.execute("ALTER TABLE observations ADD COLUMN detail TEXT")
+            # version 1.9.4 : brouillon du décodage spéculatif
+            if "brouillon" not in {r[1] for r in c.execute("PRAGMA table_info(modeles)")}:
+                c.execute("ALTER TABLE modeles ADD COLUMN brouillon TEXT")
 
     # --- comptes et clés : le jeton ne sort jamais de cette base (l'interface n'en reçoit que la fin, masquée) ---
     def jeton_compte(self, service):

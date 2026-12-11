@@ -60,6 +60,9 @@ class Stock:
     def reglages_appliques(self, *a):
         return None
 
+    def observations(self, *a):
+        return []
+
     def groupe(self, i):
         return {"id": "g", "nom": "g", "membres": ["n", "p"]}
 
@@ -75,7 +78,8 @@ def execution(**ram):
     c = Conc(**ram)
     x = X.Execution.__new__(X.Execution)
     x.c, x.stockage, x.repartitions, x.file, x._chargements = c, Stock(), {}, {}, {}
-    x.present = lambda *a: True
+    x.stock, x._pre, x.streaming = None, {}, {}
+    x.present = lambda *a, **k: True
     return x
 
 

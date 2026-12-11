@@ -112,7 +112,7 @@ def faire(banc, monkeypatch, comportement):
     async def demarrer(ctx, appareil, modele_id, reglages):
         return {"reglages": reglages, "chargement_s": None}
 
-    async def generer(appareil, corps, morceau, discussion=None):
+    async def generer(appareil, corps, morceau, discussion=None, sur_lecture=None):
         appels.append(appareil)
         await comportement(appareil, morceau)
         return {"texte": "ok", "raisonnement": "", "mesures": {}}
@@ -154,6 +154,11 @@ def test_pas_de_reprise_une_fois_du_texte_affiche(banc, monkeypatch):
         raise ErreurAppareil("hors ligne", "hors_ligne")
     with pytest.raises(ErreurAppareil):
         faire(banc, monkeypatch, coupe)
+    # le texte déjà écrit reste dans la discussion (une réponse en streaming peut durer une heure)
+    _, st, _ = banc
+    dernier = st.discussion(st.discussions()[0]["id"])["messages"][-1]
+    assert dernier["role"] == "assistant" and dernier["contenu"] == "Bon"
+    assert "hors ligne" in dernier["mesures"]["interrompu"] and dernier["mesures"]["appareil"]["id"] == "a"
 
 
 def test_aucun_edge_utilisable(banc, monkeypatch):
@@ -204,7 +209,7 @@ def test_requetes_simultanees_reparties_entre_les_edges(banc, monkeypatch):
     async def demarrer(ctx, appareil, modele_id, reglages):
         return {"reglages": reglages, "chargement_s": None}
 
-    async def generer(appareil, corps, morceau, discussion=None):
+    async def generer(appareil, corps, morceau, discussion=None, sur_lecture=None):
         servis.append(appareil)
         await asyncio.sleep(0.05)              # le temps que les autres requêtes arrivent
         return {"texte": "ok", "raisonnement": "", "mesures": {}}

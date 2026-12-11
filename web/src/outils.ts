@@ -47,6 +47,24 @@ export function duree(s: number | null | undefined): string {
   return `${m} min ${Math.round(s % 60)} s`;
 }
 
+// vitesse d'écriture lisible, même très lente (poids lus sur le disque) : « 2,4 tok/s », « 4 s/token », « 2 min/token »
+export function vitesse(tokS: number | null | undefined): string {
+  if (!tokS || !isFinite(tokS)) return "–";
+  if (tokS >= 1) return `${nombre(tokS, 1)} tok/s`;
+  if (tokS >= 1 / 60) return `${nombre(1 / tokS, 0)} s/token`;
+  return `${nombre(1 / tokS / 60, 0)} min/token`;
+}
+
+// attente approximative : « 40 s », « 3 min », « 1 h 10 »
+export function attente(s: number | null | undefined): string {
+  if (s == null || !isFinite(s)) return "–";
+  if (s < 60) return `${Math.max(1, Math.round(s / 5) * 5)} s`;
+  if (s < 3600) return `${Math.round(s / 60)} min`;
+  const h = Math.floor(s / 3600);
+  const m = Math.round((s % 3600) / 60);
+  return m ? `${h} h ${String(m).padStart(2, "0")}` : `${h} h`;
+}
+
 export function depuis(ts: number | null | undefined): string {
   if (!ts) return t("jamais");
   const s = Date.now() / 1000 - ts;

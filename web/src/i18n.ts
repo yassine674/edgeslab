@@ -218,6 +218,8 @@ const EN: Record<string, string> = {
   "Catalogue": "Catalog",
   "Explorer": "Explore",
   "Choisir pour moi": "Choose for me",
+  "Rechercher": "Search",
+  "Rechercher un modèle": "Search a model",
   "Optimiser": "Optimize",
   "Commencer": "Start",
   "Régler l'optimisation": "Tune the settings",

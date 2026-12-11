@@ -103,11 +103,14 @@ def verifier(principal, aides):
     return problemes + moteurs_du_groupe(tous)[1]
 
 
-def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=True, compat=None, manuel=None, rtt_ms=None):
+def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=True, compat=None, manuel=None, rtt_ms=None,
+         disque_go_s=None):
     """appareils : [{id, nom, utilisable, bande_passante_go_s?, rendement?}], le principal en premier.
     manuel : couches voulues par appareil (même ordre, somme = nombre de couches) à la place de la répartition
     recommandée, qui est toujours calculée et renvoyée (« recommande »).
     rtt_ms : latence aller-retour mesurée du principal vers chaque aide (même ordre que les aides).
+    disque_go_s : débit du disque du principal ; donné, un modèle trop gros pour la mémoire du groupe peut tourner en
+    streaming : chaque aide garde en mémoire les couches qu'il peut porter, le principal lit les autres sur son disque.
     -> couches par appareil, -ngl et -ts pour llama-server, mémoire ≈ par appareil, verdicts, vitesse prédite."""
     L = arch["num_layers"]
     est = E.estimer(arch, poids_octets, contexte, type_kv, type_kv, micro_lot, flash, "cpu", 0, compat)
@@ -116,6 +119,10 @@ def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=
     # embeddings (et sortie si elle n'est pas liée) : restent sur le principal
     embeddings = min(int((arch.get("vocab") or 0) * (arch.get("embedding") or 0) * octets_par_poids), poids_octets // 3)
     par_couche = (poids_octets - embeddings) / L + est["cache_kv"] / L
+    # octets relus par couche pour chaque token : un mélange d'experts n'en lit que sa part active
+    actif = E.octets_lus_par_token(poids_octets, arch.get("experts"), arch.get("experts_actifs"), nb_param or None,
+                                   E.nom_complet(arch)) / poids_octets if poids_octets else 1
+    lus_couche = (poids_octets - embeddings) / L * actif + est["cache_kv"] / L
     fixes = [embeddings + est["calcul"] + est["sortie"] + est["moteur"]] + [est["calcul"] + SURCOUT_AIDE] * (len(appareils) - 1)
     capacites = [max(0.0, REMPLISSAGE * a["utilisable"] - f) for a, f in zip(appareils, fixes)]
     maxi = [int(c // par_couche) for c in capacites]
@@ -156,13 +163,62 @@ def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=
                        "recommande": recommande[i], "memoire": memoire, "utilisable": a["utilisable"],
                        "fixe": int(fixes[i]), "maxi": maxi[i], "verdict": E.verdict(memoire, b)})
     possible = all(x["verdict"] != "trop_gros" for x in lignes) if manuel is not None else sum(maxi) >= L
+    # trop gros pour la mémoire : le principal lit ses couches sur son disque (répartition choisie ou automatique)
+    if not possible and disque_go_s and (manuel is None or manuel[0] >= 1):
+        return _plan_streaming(arch, poids_octets, est, appareils, maxi, embeddings, fixes, par_couche, lus_couche, rtt_ms,
+                               disque_go_s, manuel)
     if not possible and manuel is None:
         for x in lignes:
             x["verdict"] = "trop_gros"
     aides = couches[1:]
     return {"possible": possible, "couches": L, "par_couche": int(par_couche), "ngl": sum(aides), "ts": aides, "manuel": manuel is not None, "rapide": rapide,
             "total": sum(x["memoire"] for x in lignes), "seul": est["total"], "appareils": lignes,
-            "vitesse": vitesse(appareils, couches, par_couche, rtt_ms)}
+            "vitesse": vitesse(appareils, couches, lus_couche, rtt_ms)}
+
+
+def _plan_streaming(arch, poids_octets, est, appareils, maxi, embeddings, fixes, par_couche, lus_couche, rtt_ms, disque_go_s,
+                    manuel=None):
+    """Le groupe ne porte pas le modèle en mémoire : chaque aide prend les couches qui tiennent dans sa mémoire, le
+    principal garde les autres sur son disque (mmap) et ne tient en mémoire que son cache KV, ses tampons et le moteur ;
+    le reste de sa RAM sert de cache aux poids qu'il lit. Les aides épargnent au disque du principal leurs couches."""
+    L = arch["num_layers"]
+    aides, reste = [], L - 1                      # le principal garde au moins une couche
+    for m in maxi[1:]:
+        n = max(0, min(m, reste))
+        aides.append(n)
+        reste -= n
+    auto = [L - sum(aides)] + aides
+    # choisie à la main : chaque aide garde en mémoire le nombre de couches voulu, le principal lit le reste sur son disque
+    couches = list(manuel) if manuel is not None else auto
+    aides = couches[1:]
+    kv_couche = est["cache_kv"] / L
+    poids_couche = (poids_octets - embeddings) / L
+    # le principal : tampons et moteur en mémoire, ses couches et les embeddings lus sur le disque
+    resident = int(fixes[0] - embeddings + couches[0] * kv_couche)
+    lus_disque = embeddings + couches[0] * poids_couche
+    lignes = []
+    for i, a in enumerate(appareils):
+        memoire = resident if i == 0 else int(fixes[i] + couches[i] * par_couche)
+        lignes.append({"id": a["id"], "nom": a["nom"], "role": "principal" if i == 0 else "aide", "couches": couches[i],
+                       "recommande": auto[i], "memoire": memoire, "utilisable": a["utilisable"], "fixe": int(fixes[i]),
+                       "maxi": maxi[i], "verdict": E.verdict(memoire, {"utilisable": a["utilisable"]}),
+                       "streaming": i == 0, "sur_disque": int(lus_disque) if i == 0 else 0})
+    possible = all(x["verdict"] != "trop_gros" for x in lignes)
+    # vitesse : lectures du disque du principal (part active, cache de pages) + calcul de chacun + réseau
+    lus = E.octets_lus_par_token(lus_disque, arch.get("experts"), arch.get("experts_actifs"), arch.get("nb_param"),
+                                 E.nom_complet(arch))
+    moe = lus < lus_disque
+    cache = max(0.0, REMPLISSAGE * appareils[0]["utilisable"] - resident)
+    manque = E.lus_sur_disque(lus, cache, lus_disque, moe)
+    disque_ms = manque / (disque_go_s * 1e9) * 1000
+    v = vitesse(appareils, couches, lus_couche, rtt_ms) or {"calcul_ms": 0.0, "reseau_ms": 0.0, "reseau_mesure": False,
+                                                             "part_reseau": 0.0, "reseau_domine": False, "etapes": []}
+    total = disque_ms + v["calcul_ms"] + v["reseau_ms"]
+    v = {**v, "disque_ms": round(disque_ms, 1), "tokens_s": round(1000 / total, 3) if total else None}
+    return {"possible": possible, "couches": L, "par_couche": int(par_couche), "ngl": sum(aides), "ts": aides,
+            "manuel": manuel is not None, "rapide": None, "total": sum(x["memoire"] for x in lignes), "seul": est["total"],
+            "appareils": lignes, "vitesse": v, "streaming": True,
+            "premier_mot_s": round((E.PART_LUE_AU_DEBUT_MOE if moe else 1) * lus_disque / (disque_go_s * 1e9))}
 
 
 def vitesse(appareils, couches, octets_par_couche, rtt_ms=None):
@@ -191,6 +247,11 @@ def annonces(p, variantes=None, accelerations=None, lents=(), format_=None):
     """Ce qu'il faut dire avant de lancer un découpage : qui ne prendra rien ou presque, et pourquoi ce sera plus lent."""
     textes, L = [], p["couches"]
     mo = lambda o: f"{round(o / MIO)} Mo"  # noqa: E731
+    if p.get("streaming"):
+        principal = p["appareils"][0]
+        portees = sum(x["couches"] for x in p["appareils"][1:])
+        textes.append(f"Le modèle dépasse la mémoire du groupe : {principal['nom']} lit {principal['couches']} couche(s) sur {L} "
+                      f"sur son disque (streaming)" + (f", les aides en gardent {portees} en mémoire." if portees else "."))
     for i, a in enumerate(p["appareils"]):
         if i and not a["couches"]:
             textes.append(f"{a['nom']} ne peut prendre aucune couche : {mo(a['utilisable'])} utilisables, il en faut au moins "

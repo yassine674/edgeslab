@@ -14,7 +14,7 @@ import httpx
 
 from .catalogue import URL_HF, depot_valide
 
-VERSION_LLAMA = os.environ.get("EDGESLAB_LLAMA_VERSION", "b12852")
+VERSION_LLAMA = os.environ.get("EDGESLAB_LLAMA_VERSION", "b13145")
 URL_LLAMA = f"https://github.com/ggml-org/llama.cpp/releases/download/{VERSION_LLAMA}"
 # glibc des versions toutes prêtes de llama.cpp (compilées sur Ubuntu 22.04)
 REFERENCE_QUALITE = Path(__file__).parent / "donnees" / "reference_qualite.txt"
@@ -73,6 +73,21 @@ class Stock:
         p = modele.get("projecteur")
         return self.modeles_dir / dossier_modele(modele["id"]) / Path(p["fichier"]).name if p else None
 
+    def chemin_brouillon(self, modele):
+        b = modele.get("brouillon")
+        return self.modeles_dir / dossier_modele(modele["id"]) / Path(b["fichier"]).name if b else None
+
+    async def telecharger_brouillon(self, ctx, modele, brouillon):
+        """Ajoute à un modèle du stock son brouillon pour le décodage spéculatif (quelques centaines de Mo)."""
+        cible = self.modeles_dir / dossier_modele(modele["id"]) / Path(brouillon["fichier"]).name
+        if shutil.disk_usage(self.racine).free < brouillon["taille_octets"] * 1.05:
+            raise ErreurStock("pas assez de place sur le disque du PC", "disque")
+        if not cible.exists():
+            await self._telecharger_fichier(f"{URL_HF}/{modele['depot']}/resolve/main/{brouillon['fichier']}", cible, ctx, 0,
+                                            brouillon["taille_octets"])
+        self.stockage.modifier_modele(modele["id"], brouillon=brouillon)
+        return {"modele": modele["id"], "brouillon": brouillon["fichier"]}
+
     # --- téléchargement depuis Hugging Face -------------------------------------------------
     async def _telecharger_fichier(self, url, cible, ctx, deja, total):
         """Une coupure réseau ne fait pas échouer la tâche : on reprend là où le fichier partiel s'est arrêté.
@@ -124,8 +139,13 @@ class Stock:
         dossier = self.modeles_dir / dossier_modele(id_)
         fichiers = list(version["fichiers"])
         projecteur = version.get("projecteur")
-        a_telecharger = fichiers + ([projecteur["fichier"]] if projecteur else [])
-        total = version["taille_octets"] + (projecteur["taille_octets"] if projecteur else 0)
+        # le brouillon (décodage spéculatif) vient avec : petit, il accélère surtout les modèles lus sur le disque
+        brouillon = version.get("brouillon")
+        if brouillon and brouillon["taille_octets"] > 0.25 * version["taille_octets"]:
+            brouillon = None
+        a_telecharger = fichiers + ([projecteur["fichier"]] if projecteur else []) + ([brouillon["fichier"]] if brouillon else [])
+        total = version["taille_octets"] + (projecteur["taille_octets"] if projecteur else 0) + \
+            (brouillon["taille_octets"] if brouillon else 0)
         libre = shutil.disk_usage(self.racine).free
         if libre < total * 1.05:
             raise ErreurStock("pas assez de place sur le disque du PC", "disque")
@@ -136,7 +156,8 @@ class Stock:
                 await self._telecharger_fichier(f"{URL_HF}/{depot}/resolve/main/{f}", cible, ctx, deja, total)
             deja += cible.stat().st_size
         self.stockage.ajouter_modele(id=id_, depot=depot, format=version["format"], fichiers=fichiers,
-                                     projecteur=projecteur, taille_octets=total, architecture=fiche.get("architecture") or {},
+                                     projecteur=projecteur, brouillon=brouillon, taille_octets=total - (brouillon["taille_octets"] if brouillon else 0),
+                                     architecture=fiche.get("architecture") or {},
                                      categorie=fiche.get("categorie"), origine="huggingface")
         return {"modele": id_}
 

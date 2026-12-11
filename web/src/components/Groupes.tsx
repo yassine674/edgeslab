@@ -54,7 +54,7 @@ export function GroupesEdges({ appareils }: { appareils: Appareil[] }) {
           droite={
             <span style={{ display: "flex", gap: 6, flexWrap: "wrap", justifyContent: "flex-end" }}>
               <button className="btn principal" onClick={() => naviguer(`/discuter?appareil=groupe:${g.id}`)}>{fr("Discuter", "Chat")}</button>
-              <button className="btn" onClick={() => naviguer(`/modeles/choisir?appareil=groupe:${g.id}`)}>{fr("Chercher un modèle", "Find a model")}</button>
+              <button className="btn" onClick={() => naviguer(`/modeles/rechercher?pour=groupe:${g.id}`)}>{fr("Chercher un modèle", "Find a model")}</button>
               <button className="btn" onClick={() => setEdition(g)}>
                 <Pencil size={14} /> {fr("Modifier", "Edit")}
               </button>

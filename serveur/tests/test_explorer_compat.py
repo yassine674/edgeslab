@@ -23,7 +23,7 @@ class FauxCatalogue:
 
 
 async def test_compat_par_appareil(monkeypatch):
-    monkeypatch.setattr(A, "etat", SimpleNamespace(catalogue=FauxCatalogue(), stockage=SimpleNamespace(modeles=lambda: [])))
+    monkeypatch.setattr(A, "etat", SimpleNamespace(catalogue=FauxCatalogue(), stockage=SimpleNamespace(modeles=lambda: [], installations=lambda _a=None: [])))
     monkeypatch.setattr(A, "_appareils_de_recherche", lambda choisi=None: [appareil("nano", 3), appareil("pi", 0.5)])
     r = await A.api_explorer_compat({"depots": ["org/Qwen3-1.7B-GGUF", "org/sans-gguf"]})
     c = r["compat"]["org/Qwen3-1.7B-GGUF"]

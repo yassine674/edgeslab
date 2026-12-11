@@ -153,8 +153,7 @@ export function MesModeles() {
               )}
             </p>
             <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              <a className="btn principal" href="/modeles/choisir" onClick={(e) => lien(e, "/modeles/choisir")}>{t("Choisir pour moi")}</a>
-              <a className="btn" href="/modeles/catalogue" onClick={(e) => lien(e, "/modeles/catalogue")}>{t("Explorer")}</a>
+              <a className="btn principal" href="/modeles/rechercher" onClick={(e) => lien(e, "/modeles/rechercher")}>{t("Rechercher un modèle")}</a>
             </span>
           </div>
         ) : (

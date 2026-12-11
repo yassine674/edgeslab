@@ -7,8 +7,7 @@ import { Barre, MarqueAppareil, Squelette, Verdict } from "../components/commun"
 import { BarreMemoire } from "../components/graphiques";
 import { raison, t, useLangue } from "../i18n";
 import { LogoModele } from "../components/LogoModele";
-import { Choisir } from "./Choisir";
-import { Explorer } from "./Explorer";
+import { Rechercher } from "./Rechercher";
 import { Executer } from "./Executer";
 import { MesModeles } from "./MesModeles";
 import { compact, entier, lien, nombre, octets, parametres, useRoute } from "../outils";
@@ -23,13 +22,13 @@ export function Modeles() {
   const { parties, params } = useRoute();
   if (parties[1] === "fiche" && params.get("depot")) return <Fiche depot={params.get("depot")!} />;
   if (parties[1] === "optimiser") return <Executer />;
-  if (parties[1] === "choisir")
+  // « Explorer » et « Choisir pour moi » ne font plus qu'une page : leurs anciennes adresses y mènent
+  if (parties[1] === "rechercher" || parties[1] === "catalogue" || parties[1] === "choisir")
     return (
-      <CadreModeles actif="choisir">
-        <Choisir />
+      <CadreModeles actif="rechercher">
+        <Rechercher />
       </CadreModeles>
     );
-  if (parties[1] === "catalogue") return <Catalogue />;
   return (
     <CadreModeles actif="">
       <MesModeles />
@@ -39,8 +38,7 @@ export function Modeles() {
 
 const ONGLETS = [
   { cle: "", nom: "Mes modèles" },
-  { cle: "catalogue", nom: "Explorer" },
-  { cle: "choisir", nom: "Choisir pour moi" },
+  { cle: "rechercher", nom: "Rechercher" },
 ];
 
 export function CadreModeles({ actif, children }: { actif: string; children: ReactNode }) {
@@ -64,15 +62,6 @@ export function CadreModeles({ actif, children }: { actif: string; children: Rea
         </div>
       </div>
     </>
-  );
-}
-
-function Catalogue() {
-  useLangue();
-  return (
-    <CadreModeles actif="catalogue">
-      <Explorer />
-    </CadreModeles>
   );
 }
 

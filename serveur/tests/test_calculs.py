@@ -129,6 +129,8 @@ def test_entete_coupe_garde_la_taille_du_vocabulaire():
 def test_fichier_auxiliaire_n_est_pas_une_version():
     # le brouillon « dflash » d'un modèle n'est pas lisible seul : il ne doit pas passer pour le modèle
     assert quant_depuis_fichier("dflash-Qwen4-35B-A3B-Q4_K_M.gguf") is None
+    assert quant_depuis_fichier("dspark-Inkling-2-Mini-Q8_0.gguf") is None
+    assert quant_depuis_fichier("dspark/dspark-Inkling-2-Mini-BF16.gguf") is None
     assert quant_depuis_fichier("Qwen4-35B-A3B-draft-Q8_0.gguf") is None
     assert quant_depuis_fichier("Qwen4-35B-A3B-Q4_K_M.gguf") == ("Q4_K_M", None)
 

@@ -56,7 +56,7 @@ export function Accueil() {
   // la prochaine chose à faire, tant qu'aucune discussion n'existe
   const etapes = [
     { nom: t("Ajouter un appareil"), href: "/appareils?ajouter=1", fait: liste.some((a) => a.statut === "approuve") },
-    { nom: t("Choisir un modèle"), href: "/modeles/choisir", fait: stock.some((m) => m.categorie !== "generation") },
+    { nom: t("Choisir un modèle"), href: "/modeles/rechercher", fait: stock.some((m) => m.categorie !== "generation") },
     { nom: t("Discuter"), href: "/discuter", fait: !!derniere },
   ];
   const suivante = derniere === null ? etapes.find((e) => !e.fait) : undefined;

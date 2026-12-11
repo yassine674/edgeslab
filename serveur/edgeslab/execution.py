@@ -4,6 +4,7 @@
 # Une réponse est une tâche en arrière-plan : elle continue si l'onglet est fermé, et un clic sur
 # l'appareil retrouve le flux de tokens en cours.
 import asyncio
+import statistics
 import logging
 import re
 import time
@@ -17,9 +18,11 @@ from . import repartiteur as RT
 from . import roofline as RL
 from . import repartition as RP
 from . import moteurs as MO
+from . import gguf
+from . import support as SU
 from .api_openai import ContexteSilencieux
 from .appareils import ErreurAppareil
-from .stock import dossier_modele
+from .stock import VERSION_LLAMA, dossier_modele
 
 journal = logging.getLogger("edgeslab.execution")
 
@@ -31,9 +34,19 @@ def chemin_sur_appareil(modele, index=0):
     return f"{dossier_modele(modele['id'])}/{Path(modele['fichiers'][index]).name}"
 
 
+def arch_du(modele):
+    """Architecture d'un modèle du stock, avec son dépôt (dont le nom donne parfois ses paramètres actifs)."""
+    return {**(modele.get("architecture") or {}), "depot": modele.get("depot")}
+
+
 def chemin_projecteur(modele):
     p = modele.get("projecteur")
     return f"{dossier_modele(modele['id'])}/{Path(p['fichier']).name}" if p else None
+
+
+def chemin_brouillon(modele):
+    b = modele.get("brouillon")
+    return f"{dossier_modele(modele['id'])}/{Path(b['fichier']).name}" if b else None
 
 
 def part_cpu_moteur(fenetre):
@@ -86,6 +99,12 @@ def resume_mesures(mesures, debut, fin):
 
 
 
+def debit_disque(etat):
+    """Débit de lecture du disque d'un appareil, en Go/s : mesuré par l'agent, sinon typique de son support."""
+    disque = ((etat or {}).get("materiel") or {}).get("disque") or {}
+    return disque.get("debit_lecture_go_s") or E.DEBIT_DISQUE_DEFAUT.get(disque.get("support"), E.DEBIT_DISQUE_DEFAUT["emmc"])
+
+
 def detail_observation(estimation, rapporte, mesuree, acceleration):
     """Ce qu'on garde de chaque lancement pour recaler l'estimation : l'estimation par composant,
     les tampons rapportés par llama.cpp (s'il les a écrits), et le surcoût du moteur qui en découle
@@ -133,41 +152,55 @@ class Execution:
         self.taches = taches
         self.repartitions = {}   # principal -> {aides, demandes, modele, reglages, estimation, plan}
         self._chargements = {}   # id appareil -> verrou : un seul chargement de modèle à la fois
+        self._pre = {}           # id modèle du stock -> découpeur de mots lu dans son fichier
+        self.streaming = {}      # id appareil -> modèle lancé en streaming (poids lus sur le disque)
         self.file = {}           # id appareil -> réponses de discussion en cours (attente, chargement ou écriture)
 
     # --- modèle présent sur l'appareil ? -----------------------------------------------------
-    def present(self, appareil_id, modele):
+    def present(self, appareil_id, modele, brouillon=False, projecteur=True):
         lien = self.c.liens.get(appareil_id)
         if not lien:
             return False
         locaux = {m.get("chemin"): m.get("taille") for m in lien.modeles}
         attendus = [chemin_sur_appareil(modele, i) for i in range(len(modele["fichiers"]))]
-        if p := chemin_projecteur(modele):
+        if projecteur and (p := chemin_projecteur(modele)):
             attendus.append(p)
+        if brouillon and (b := chemin_brouillon(modele)):
+            attendus.append(b)
         return all(a in locaux for a in attendus)
 
-    async def envoyer(self, ctx, appareil_id, modele_id, mode="auto"):
+    async def envoyer(self, ctx, appareil_id, modele_id, mode="auto", projecteur=True):
         """Met le modèle sur l'appareil. mode « auto » : l'appareil le télécharge lui-même depuis Hugging Face s'il
         a Internet, sinon le PC le pousse par SSH depuis son stock (reprise si coupure). « ssh » force le PC."""
         modele = self.stockage.modele(modele_id)
         if not modele:
             raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
-        if self.present(appareil_id, modele):
+        if self.present(appareil_id, modele, projecteur=projecteur):
             self.stockage.installer(appareil_id, modele_id)
             return {"deja": True}
         fichiers = [(i, chemin_sur_appareil(modele, i), self.stock.chemin(modele, i)) for i in range(len(modele["fichiers"]))]
-        if (p := chemin_projecteur(modele)) and (pc := self.stock.chemin_projecteur(modele)):
+        if projecteur and (p := chemin_projecteur(modele)) and (pc := self.stock.chemin_projecteur(modele)):
             fichiers.append(("projecteur", p, pc))
+        if (b := chemin_brouillon(modele)) and (bc := self.stock.chemin_brouillon(modele)) and bc.exists():
+            fichiers.append(("brouillon", b, bc))
         total = sum(f[2].stat().st_size for f in fichiers)
+        # un envoi interrompu a pu laisser des fichiers complets sur l'appareil : ils ne sont ni renvoyés ni recomptés
+        lien = self.c.liens.get(appareil_id)
+        locaux = {m.get("chemin"): m.get("taille") for m in (lien.modeles if lien else [])}
+        complets = {relatif for _i, relatif, local in fichiers if locaux.get(relatif) == local.stat().st_size}
+        manque = sum(local.stat().st_size for _i, relatif, local in fichiers if relatif not in complets)
         etat = self.c.etat(appareil_id)
         libre = ((etat or {}).get("mesure") or {}).get("disque_libre")
-        if libre is not None and libre < total * 1.05:
+        if libre is not None and libre < manque * 1.05:
             raise ErreurAppareil("pas assez de place sur la carte SD / le disque de l'appareil", "disque")
         self.c.definir_activite(appareil_id, "envoi", modele_id, ctx.id)
         try:
             deja = 0
             for _index, relatif, local in fichiers:
                 taille = local.stat().st_size
+                if relatif in complets:
+                    deja += taille
+                    continue
 
                 async def prog(fait, _taille, deja=deja):
                     await ctx.progression((deja + fait) / total, {"octets": deja + fait, "total": total})
@@ -204,23 +237,55 @@ class Execution:
         aides = [e for a in (reglages.get("aides") or []) if a != appareil_id and (e := self.c.etat(a))]
         totale = lambda e: (e.get("mesure") or {}).get("ram_totale") or (e["materiel"] or {}).get("ram_totale") or 0  # noqa: E731
         libre = lambda e: E.ram_hors_moteur(e) + ((e.get("aide") or {}).get("memoire_octets") or 0)  # noqa: E731
+        # le streaming ne sert que si le modèle ne tient pas en mémoire : on regarde d'abord avec le moteur habituel
+        variante, _raison = self.moteur_pour(appareil_id, modele)
+        recent = variante == MO.GROUPE
+        disque = mat.get("disque") or {}
         appareil = {"ram_totale": (mat.get("ram_totale") or mesure.get("ram_totale") or 0) + sum(totale(e) for e in aides),
                     "ram_disponible": E.ram_hors_moteur(etat)
                     + sum(libre(e) for e in aides),
-                    "acceleration": etat["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"), "sans_dotprod": O.sans_dotprod(mat),
-                    "bande_passante_go_s": etat["fiche"].get("bande_passante_go_s"), "rendement": etat.get("rendement"),
-                    "surcout_moteur": etat.get("surcout_moteur"), "compat": etat.get("compat")}
+                    # moteur récent de secours : processeur seul, sans la compatibilité de l'ancien moteur CUDA
+                    "acceleration": "cpu" if recent else etat["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
+                    "sans_dotprod": O.sans_dotprod(mat), "bande_passante_go_s": etat["fiche"].get("bande_passante_go_s"),
+                    "rendement": None if recent else etat.get("rendement"), "surcout_moteur": etat.get("surcout_moteur"),
+                    "compat": None if recent else etat.get("compat"),
+                    "disque_libre": mesure.get("disque_libre"), "debit_disque_go_s": disque.get("debit_lecture_go_s"),
+                    "support_disque": disque.get("support"),
+                    "formats_presents": [modele["format"]] if self.present(appareil_id, modele, projecteur=False) else [],
+                    "calibrage_streaming": self.calibrage_streaming(appareil_id)}
         version = {"format": modele["format"], "taille_octets": modele["taille_octets"], "exacte": True,
                    "projecteur_octets": (modele.get("projecteur") or {}).get("taille_octets", 0)}
-        p = O.proposer(modele["architecture"], [version], appareil, reglages.get("objectif", "equilibre"),
-                       reglages.get("contexte", 4096), imposer={"format": modele["format"]})["proposition"]
+        o = O.proposer(arch_du(modele), [version], appareil, reglages.get("objectif", "equilibre"),
+                       reglages.get("contexte", 4096), imposer={"format": modele["format"]})
+        p = o["proposition"]
         if not p:
+            st = o["streaming"]
+            if st and reglages.get("streaming"):
+                coeurs = mat.get("coeurs_physiques") or mat.get("coeurs") or 4
+                base = {"contexte": st["contexte"], "type_k": st["type_kv"], "type_v": st["type_kv"], "couches_gpu": 0,
+                        "threads": coeurs, "micro_lot": 128, "flash": True, "streaming": True,
+                        "vitesse_streaming": round(st["tokens_s"] * (E.gain_speculatif(modele.get("architecture"))
+                                                                     if reglages.get("speculatif") and modele.get("brouillon") else 1), 3),
+                        "premier_mot_s": round(st["premier_mot_s"]),
+                        # estimation avant recalage : c'est elle qu'on compare à la mesure
+                        "vitesse_streaming_brute": st.get("tokens_s_brut", st["tokens_s"]),
+                        "premier_mot_brut": st.get("premier_mot_s_brut", st["premier_mot_s"])}
+                return {**base, **{k: v for k, v in reglages.items() if v is not None and k not in base}}
+            if st:
+                raise ErreurAppareil("ce modèle ne tient pas dans la mémoire de l'appareil ; il peut tourner en lisant ses poids "
+                                     f"sur le disque (streaming, ≈ {st['tokens_s']:.2f} token/s) : lancez-le en streaming", "trop_gros")
+            refus = o.get("refus_streaming")
+            if refus:
+                raise ErreurAppareil(f"ce modèle ne tient pas dans la mémoire de l'appareil, et son fichier ({refus['requis'] / 1e9:.1f} Go) "
+                                     f"ne tient pas non plus sur son disque ({refus['libre'] / 1e9:.1f} Go libres)", "trop_gros")
             raise ErreurAppareil("ce modèle ne tient pas dans la mémoire de l'appareil", "trop_gros")
         base = {k: p[k] for k in ("contexte", "type_k", "type_v", "couches_gpu", "threads", "micro_lot", "flash")}
         # réglages que l'utilisateur a appliqués après une auto-optimisation : ils passent avant la proposition
         # automatique, mais pas avant ce que la demande impose
         appliques = (self.stockage.reglages_appliques(appareil_id, modele["id"]) or {}).get("reglages") or {} if appliques else {}
-        return {**base, **appliques, **{k: v for k, v in reglages.items() if v is not None}}
+        demandes = {k: v for k, v in reglages.items() if v is not None and k not in ("streaming", "vitesse_streaming", "premier_mot_s",
+                                                                                         "vitesse_streaming_brute", "premier_mot_brut")}
+        return {**base, **appliques, **demandes}
 
     async def demarrer(self, ctx, appareil_id, modele_id, reglages):
         # deux demandes en même temps (deux discussions, API) : la seconde attend et trouve le modèle chargé
@@ -246,9 +311,12 @@ class Execution:
         modele = self.stockage.modele(modele_id)
         if not modele:
             raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
-        if not self.present(appareil_id, modele):
+        speculatif = bool(reglages.get("speculatif")) and bool(modele.get("brouillon"))
+        # en streaming le projecteur d'images n'est pas chargé : inutile de l'attendre
+        images = not reglages.get("streaming")
+        if not self.present(appareil_id, modele, brouillon=speculatif, projecteur=images):
             await ctx.evenement({"type": "etape", "etape": "envoi"})
-            await self.envoyer(ctx, appareil_id, modele_id)
+            await self.envoyer(ctx, appareil_id, modele_id, projecteur=images)
         # un découpage déjà chargé n'est pas recalculé : la mémoire libre bouge d'un message à l'autre, le plan avec
         # elle, et chaque écart d'une couche rechargeait tout le modèle
         demandes = sorted(a for a in (reglages.get("aides") or []) if a != appareil_id)
@@ -267,42 +335,111 @@ class Execution:
         aides = [a for a in (r.get("aides") or []) if a != appareil_id]
         etats = [self.c.etat(a) for a in [appareil_id] + aides]
         variantes = RP.moteurs_du_groupe(etats)[0] if aides and None not in etats else {}
-        change = variantes.get(appareil_id) == MO.GROUPE
+        # seul : moteur de l'appareil, ou moteur récent sur le processeur s'il ne connaît pas le modèle ou pour le streaming
+        variante_seul, raison_moteur = self.moteur_pour(appareil_id, modele, bool(r.get("streaming")), speculatif)
+        change = variantes.get(appareil_id) == MO.GROUPE or (not aides and variante_seul == MO.GROUPE)
         if change:
             choisi = {"variante": MO.GROUPE, "compat": None}
         compat = choisi.get("compat")
         args = O.arguments_llama(r, "{MODELES}/" + chemin_sur_appareil(modele), compat=compat,
                                  journal_detaille=choisi.get("variante") != "systeme")
-        if p := chemin_projecteur(modele):
+        # le projecteur d'images est chargé en mémoire : pas en streaming, où la mémoire sert de cache aux poids
+        if (p := chemin_projecteur(modele)) and not r.get("streaming"):
             args += ["--mmproj", "{MODELES}/" + p]
+        # décodage spéculatif : le brouillon, petit et gardé en mémoire, propose plusieurs mots ; le modèle les vérifie
+        # tous en un passage, une seule lecture de ses poids (le gain le plus fort quand ils sont lus sur le disque)
+        if speculatif:
+            args += O.drapeaux_speculatif("{MODELES}/" + chemin_brouillon(modele))
         lien = self.c.liens.get(appareil_id)
         etat = self.c.etat(appareil_id)
         est = E.estimer(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], r["type_v"],
                         r["micro_lot"], r["flash"], "cpu" if change else etat["acceleration"],
-                        (modele.get("projecteur") or {}).get("taille_octets", 0), compat, etat.get("surcout_moteur"))
+                        0 if r.get("streaming") else (modele.get("projecteur") or {}).get("taille_octets", 0), compat,
+                        etat.get("surcout_moteur"))
         vitesse = E.vitesse_estimee(modele["taille_octets"], etat["fiche"].get("bande_passante_go_s"),
                                     etat.get("rendement") or O.RENDEMENT_DEFAUT.get(etat["acceleration"], 0.45),
                                     modele["format"], compat)
+        if r.get("streaming"):
+            # seuls le cache KV, les tampons et le moteur restent en mémoire ; la vitesse est celle du disque
+            est = {**est, "total": est["total"] - est["poids"], "poids": 0, "streaming": True}
+            vitesse = r.get("vitesse_streaming")
         aides = [a for a in (r.get("aides") or []) if a != appareil_id]
         await self.liberer(appareil_id)
         if aides:
-            return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes)
+            return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes,
+                                                bool(reglages.get("streaming")))
+        return await self._lancer_seul(ctx, appareil_id, modele, modele_id, r, args, est, vitesse,
+                                       choisi["variante"] if change else None, raison_moteur)
+
+    def moteur_pour(self, appareil_id, modele, streaming=False, speculatif=False):
+        """(variante à lancer, raison) pour ce modèle seul sur cet appareil : None = son moteur choisi. Le moteur récent
+        (version du PC, processeur) le remplace quand le moteur choisi ne connaît pas le modèle, et pour le streaming
+        (poids lus sur le disque, qui demande le chargement en mmap du moteur récent). Erreur si aucun ne le connaît."""
+        etat = self.c.etat(appareil_id) or {}
+        choisi = etat.get("moteur_choisi") or {}
+        version = "b5050" if choisi.get("compat") == "b5050" else (f"b{b}" if (b := RP.build_moteur(etat)) else None)
+        arch = {**(modele.get("architecture") or {}), "pre": self.pre_tokenizer(modele)}
+        inconnu = SU.manque(version, arch) if choisi.get("variante") != "systeme" else None
+        recent = SU.manque(VERSION_LLAMA, arch)
+        mat = etat.get("materiel") or {}
+        a_jour = version == VERSION_LLAMA and etat.get("acceleration") == "cpu"
+        peut_recent = mat.get("os") == "linux" and mat.get("architecture") == "arm64"
+        if inconnu:
+            if recent:
+                raise ErreurAppareil(f"aucun moteur ne sait lire ce modèle : {inconnu}, et {recent}", "moteur")
+            if a_jour or not peut_recent:
+                raise ErreurAppareil(f"le moteur de {etat.get('nom', 'cet appareil')} ne sait pas lire ce modèle ({inconnu}) : "
+                                     "mettez son moteur à jour sur la page de l'appareil", "moteur")
+            return MO.GROUPE, f"{inconnu} : calcul sur le processeur avec llama.cpp {VERSION_LLAMA}"
+        if streaming and not a_jour and peut_recent:
+            return MO.GROUPE, f"streaming : llama.cpp {VERSION_LLAMA} sur le processeur, poids lus sur le disque"
+        if speculatif and not a_jour and peut_recent:
+            return MO.GROUPE, f"décodage spéculatif : llama.cpp {VERSION_LLAMA} sur le processeur, avec le brouillon du modèle"
+        return None, None
+
+    def pre_tokenizer(self, modele):
+        """Découpeur de mots d'un modèle du stock : dans sa fiche, sinon lu dans l'en-tête du fichier sur le PC."""
+        arch = modele.get("architecture") or {}
+        if "pre" in arch or not self.stock or not modele.get("fichiers"):
+            return arch.get("pre")
+        cle = modele.get("id")
+        if cle not in self._pre:
+            try:
+                # le découpeur est rangé avant la liste des mots : le début du fichier suffit
+                with open(self.stock.chemin(modele, 0), "rb") as f:
+                    meta, _ = gguf.lire_entete(f.read(4 * 1024 * 1024))
+                self._pre[cle] = meta.get("tokenizer.ggml.pre")
+            except (OSError, gguf.ErreurGGUF, KeyError, IndexError):
+                self._pre[cle] = None
+        return self._pre[cle]
+
+    async def _lancer_seul(self, ctx, appareil_id, modele, modele_id, r, args, est, vitesse, variante=None, raison_moteur=None):
+        """Lance llama-server sur un seul appareil. variante : un autre moteur que celui choisi (moteur récent)."""
+        lien = self.c.liens.get(appareil_id)
+        etat = self.c.etat(appareil_id)
         await self.arreter_aides(appareil_id)
         if lien and lien.moteur.get("etat") == "pret" and lien.moteur.get("modele") == modele_id \
                 and lien.moteur.get("args") == args:
+            if r.get("streaming"):      # retrouvé chargé après un redémarrage du PC
+                self.streaming[appareil_id] = {"modele": modele_id, "tokens_s": vitesse, "premier_mot_s": r.get("premier_mot_s"),
+                                               "brut": r.get("vitesse_streaming_brute"), "premier_mot_brut": r.get("premier_mot_brut"),
+                                               "speculatif": bool(r.get("speculatif"))}
             return {"deja": True, "reglages": r, "chargement_s": lien.moteur.get("chargement_s"),
                     "memoire_octets": lien.moteur.get("memoire_octets"), "tampons": lien.moteur.get("tampons"),
                     "estimation": est, "vitesse_estimee": vitesse}
-        await ctx.evenement({"type": "etape", "etape": "chargement"})
         # le moteur a été choisi et essayé à l'ajout de l'appareil (voir installation.py)
         choix = etat.get("moteur_choisi") or {}
         if not choix.get("ok"):
             raise ErreurAppareil("aucun moteur d'inférence installé : choisissez-en un sur la page de l'appareil",
                                  "moteur")
+        if variante == MO.GROUPE:
+            await ctx.evenement({"type": "etape", "etape": "moteur", "detail": raison_moteur})
+            await self.c.assurer_moteur_groupe(appareil_id, self.stock, ctx)
+        await ctx.evenement({"type": "etape", "etape": "chargement"})
         self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
         try:
             rep = await self.c.appeler(appareil_id, "moteur.demarrer", {
-                "modele": modele_id, "args": args, "variante": choix["variante"]}, delai=1000)
+                "modele": modele_id, "args": args, "variante": variante or choix["variante"]}, delai=1000)
         except ErreurAppareil as e:
             if inconnue := re.search(r"unknown model architecture: '([^']+)'", str(e)):
                 raise ErreurAppareil(f"le moteur de {etat.get('nom', 'cet appareil')} est trop ancien pour ce type de modèle "
@@ -310,10 +447,16 @@ class Execution:
             raise
         finally:
             self.c.definir_activite(appareil_id)
-        # mémoire estimée contre mesurée : la base de la calibration
+        # mémoire estimée contre mesurée : la base de la calibration (pas en streaming, où le cache de pages s'y mêle)
         mesuree = rep.get("memoire_octets")
         rapporte = rep.get("tampons") or None
-        if mesuree:
+        if r.get("streaming"):
+            self.streaming[appareil_id] = {"modele": modele_id, "tokens_s": vitesse, "premier_mot_s": r.get("premier_mot_s"),
+                                               "brut": r.get("vitesse_streaming_brute"), "premier_mot_brut": r.get("premier_mot_brut"),
+                                               "speculatif": bool(r.get("speculatif"))}
+        else:
+            self.streaming.pop(appareil_id, None)
+        if mesuree and not r.get("streaming"):
             self.stockage.ajouter_observation(appareil=appareil_id, modele=modele_id, reglages=r,
                                               estime_octets=int(est["total"]), mesure_octets=int(mesuree),
                                               detail=detail_observation(est, rapporte, mesuree, etat["acceleration"]))
@@ -400,7 +543,9 @@ class Execution:
         if rpc.get("actif") and f"{rpc.get('hote')}:{rpc.get('port')}" not in utilises:
             await self._arreter_rpc(appareil_id)
 
-    async def _demarrer_reparti(self, ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes):
+    async def _demarrer_reparti(self, ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes, streaming_accepte=False):
+        """Découpe le modèle entre le principal et ses aides. streaming_accepte : si le découpage ne tient pas en
+        mémoire, le principal lit sur son disque les couches que les aides ne portent pas."""
         etats = [self.c.etat(a) for a in [appareil_id] + aides]
         if None in etats:
             raise ErreurAppareil("appareil inconnu", "introuvable")
@@ -423,12 +568,31 @@ class Execution:
                 raise ErreurAppareil(f"{etats[0]['nom']} ne joint {e['nom']} sur aucune adresse du réseau local", "repartition")
             joints[e["id"]] = j
         try:
-            p = RP.plan(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], profils, r["micro_lot"],
-                        r["flash"], None if variantes.get(appareil_id) == MO.GROUPE else etats[0].get("compat"), manuel=r.get("couches"), rtt_ms=[joints[e["id"]]["ms"] for e in etats[1:]])
+            p = RP.plan(arch_du(modele), modele["taille_octets"], r["contexte"], r["type_k"], profils, r["micro_lot"],
+                        r["flash"], None if variantes.get(appareil_id) == MO.GROUPE else etats[0].get("compat"), manuel=r.get("couches"),
+                        rtt_ms=[joints[e["id"]]["ms"] for e in etats[1:]],
+                        disque_go_s=debit_disque(etats[0]) if r.get("streaming") or streaming_accepte else None)
         except RP.ErreurRepartition as e:
             raise ErreurAppareil(str(e), "repartition")
         if not p["possible"]:
             raise ErreurAppareil("même réparti sur ces appareils, le modèle ne tient pas en mémoire", "trop_gros")
+        if p.get("streaming") and not r.get("streaming"):
+            # la mémoire additionnée du groupe suffisait aux réglages, pas le découpage réel (une couche ne se coupe
+            # pas en deux) : le principal lit le reste sur son disque, comme l'utilisateur l'a accepté
+            r = {**r, "streaming": True, "couches_gpu": 0}
+            args = O.en_streaming(args)
+        if p.get("streaming"):
+            est = {**est, "total": p["appareils"][0]["memoire"], "streaming": True}
+            if not p["ngl"]:
+                # aucun aide ne peut porter une seule couche : le principal lit tout le modèle sur son disque, seul
+                await ctx.evenement({"type": "etape", "etape": "repartition", "detail": " ".join(RP.annonces(p))})
+                await self.arreter_aides(appareil_id)
+                variante = MO.GROUPE if variantes.get(appareil_id) == MO.GROUPE else None
+                return await self._lancer_seul(ctx, appareil_id, modele, modele_id, r, args, est, p["vitesse"]["tokens_s"], variante,
+                                               "streaming : llama.cpp récent sur le processeur, poids lus sur le disque")
+            self.streaming[appareil_id] = {"modele": modele_id, "tokens_s": p["vitesse"]["tokens_s"], "premier_mot_s": p.get("premier_mot_s")}
+        else:
+            self.streaming.pop(appareil_id, None)
         await self.arreter_aides(appareil_id)
         await ctx.evenement({"type": "etape", "etape": "repartition"})
         # un serveur RPC par aide qui reçoit des couches, sur son adresse du réseau local seulement
@@ -526,12 +690,16 @@ class Execution:
             if v.get("reseau_domine"):
                 reseau = {"reseau_domine": True, "part_reseau": v["part_reseau"], "reseau_ms": v["reseau_ms"], "calcul_ms": v["calcul_ms"]}
         # découpé : les « couches GPU » du journal sont celles des aides
+        st = self.streaming.get(appareil_id)
+        if st and st.get("modele") == moteur.get("modele"):
+            vitesse = st.get("tokens_s")
         return {"acceleration": accel, "couches_gpu": None if "--rpc" in (moteur.get("args") or []) else moteur.get("couches_gpu"), "vitesse_estimee": vitesse,
-                "reparti": reparti, **reseau}
+                "reparti": reparti, "streaming": bool(st and st.get("modele") == moteur.get("modele")), **reseau}
 
-    async def generer(self, appareil_id, corps, sur_morceau=None, discussion=None):
+    async def generer(self, appareil_id, corps, sur_morceau=None, discussion=None, sur_lecture=None):
         """Envoie une requête de chat à llama-server sur l'appareil ; renvoie texte + mesures
-        (avec le diagnostic de ce qui a pu freiner la réponse)."""
+        (avec le diagnostic de ce qui a pu freiner la réponse). sur_lecture(fait, total) : avancement de la lecture
+        du message (tokens), quand llama.cpp l'envoie (streaming)."""
         lien = self.c.liens.get(appareil_id)
         t0 = time.time()
         texte, raisonnement, timings, fin = [], [], {}, {}
@@ -542,6 +710,8 @@ class Execution:
                     d = msg.get("donnees") or {}
                     if d.get("timings"):
                         timings = d["timings"]
+                    if sur_lecture and (pp := d.get("prompt_progress")) and pp.get("total"):
+                        await sur_lecture(pp.get("processed") or 0, pp["total"])
                     for choix in d.get("choices") or []:
                         delta = choix.get("delta") or {}
                         morceau = delta.get("content") or ""
@@ -594,13 +764,36 @@ class Execution:
         modele_id = ((lien.moteur if lien else None) or {}).get("modele")
         if not modele_id or not mesures.get("ecriture_tokens_s"):
             return
-        degrade = bool(mesures.get("bridage") or D.memoire_degradee(mesures.get("diagnostic")))
+        st = self.streaming.get(appareil_id)
+        # en streaming la vitesse est celle du disque : elle ne dit rien du rendement de calcul de l'appareil
+        degrade = bool(st or mesures.get("bridage") or D.memoire_degradee(mesures.get("diagnostic")))
+        if st and st.get("brut") and not st.get("speculatif"):
+            self.stockage.ajouter_observation(appareil=appareil_id, modele=modele_id, reglages={"streaming": True},
+                                              vitesse_estimee=st["brut"], vitesse_mesuree=mesures["ecriture_tokens_s"],
+                                              detail={"streaming": True, "premier_mot_brut": st.get("premier_mot_brut"),
+                                                      "premier_mot_s": mesures.get("ttft_s")})
         self.stockage.ajouter_vitesse(appareil=appareil_id, modele=modele_id, ecriture=mesures["ecriture_tokens_s"],
                                       prefill=mesures.get("prefill_tokens_s"), n_gen=mesures.get("tokens_generes"),
                                       n_prompt=mesures.get("tokens_prompt"), temp_c=mesures.get("temp_max_c"),
                                       degrade=int(degrade), reparti=int(appareil_id in self.repartitions))
         self.recaler_rendement(appareil_id)
         self.c.derives[appareil_id] = AN.deriver(self.stockage.vitesses(appareil_id, 100))
+
+    def calibrage_streaming(self, appareil_id):
+        """{vitesse, premier_mot, mesures} : médianes de (mesuré / estimé) des réponses en streaming de cet appareil, ou
+        None sans mesure. Mesuré le 10/12/2026 : Jetson Nano, carte SD (92 Mo/s en continu), Qwen4-35B-A3B UD-IQ1_S,
+        0,022 token/s pour 0,41 estimé ; le moteur attend des lectures dispersées (56 par seconde), pas le débit continu."""
+        vit, prem = [], []
+        for o in self.stockage.observations(appareil_id, 50):
+            d = o.get("detail") or {}
+            if not d.get("streaming") or not o.get("vitesse_estimee") or not o.get("vitesse_mesuree"):
+                continue
+            vit.append(o["vitesse_mesuree"] / o["vitesse_estimee"])
+            if d.get("premier_mot_brut") and d.get("premier_mot_s"):
+                prem.append(d["premier_mot_s"] / d["premier_mot_brut"])
+        if not vit:
+            return None
+        return {"vitesse": statistics.median(vit), "premier_mot": statistics.median(prem) if prem else 1.0, "mesures": len(vit)}
 
     def recaler_rendement(self, appareil_id):
         """Rendement = médiane (mesuré / plafond mémoire) des dernières mesures saines de l'appareil (roofline.py)."""
@@ -623,6 +816,14 @@ class Execution:
         params = {"corps": {**corps, "stream": True}}
         if discussion:
             params["discussion"] = discussion     # l'appareil garde une copie locale de la discussion
+        if appareil_id in self.streaming:
+            # poids lus sur le disque : le premier mot peut demander plusieurs minutes ; llama.cpp envoie l'avancement
+            # de la lecture du message, qui montre que ça avance et entretient la liaison
+            params["corps"]["return_progress"] = True
+            # à quelques secondes (ou minutes) par mot, une réflexion de centaines de mots avant la réponse prendrait
+            # des heures : on demande la réponse directement (sans effet sur les modèles qui ne réfléchissent pas)
+            params["corps"].setdefault("chat_template_kwargs", {}).setdefault("enable_thinking", False)
+            return self.c.appeler_flux(appareil_id, "generer", params, delai_silence=1800)
         return self.c.appeler_flux(appareil_id, "generer", params, delai_silence=300)
 
     def candidats_groupe(self, groupe_id, modele_id, forcer=None):
@@ -659,9 +860,12 @@ class Execution:
                                                        modele["format"], (e.get("moteur_choisi") or {}).get("compat"))})
         return RT.classer(liste, forcer)
 
-    def bilan_decoupage(self, groupe_id, modele_id):
+    def bilan_decoupage(self, groupe_id, modele_id, streaming=False, manuel=None):
         """Un groupe compte comme un seul appareil : le modèle est découpé entre ses edges en ligne.
-        -> {ids: [principal, aides...] ou None si impossible, plan, annonces: [ce qu'il faut savoir]}."""
+        streaming : s'il dépasse la mémoire du groupe, le principal lit sur son disque ce que les aides ne portent pas.
+        -> {ids: [principal, aides...] ou None si impossible, plan, annonces: [ce qu'il faut savoir],
+            streaming: le plan en streaming quand il serait possible mais n'est pas demandé, couches: par edge de ids}.
+        manuel : {id d'edge: couches} choisies par l'utilisateur, à la place de la répartition recommandée."""
         liste = self.candidats_groupe(groupe_id, modele_id)
         modele = self.stockage.modele(modele_id)
         rien = lambda *textes, plan=None: {"ids": None, "plan": plan, "annonces": list(textes)}  # noqa: E731
@@ -674,27 +878,71 @@ class Execution:
         problemes = RP.verifier(etats[0], etats[1:])
         if problemes:
             return rien(*problemes)
-        try:
-            r = self.reglages_complets(etats[0]["id"], modele, {"aides": [e["id"] for e in etats[1:]]})
-        except (ErreurAppareil, AttributeError, KeyError):
-            r = {}
         variantes = RP.moteurs_du_groupe(etats)[0]
-        p = RP.plan(modele["architecture"], modele["taille_octets"], r.get("contexte", 4096), r.get("type_k", "f16"),
-                    [RP.profil(e, variantes.get(e["id"]) == MO.GROUPE) for e in etats], r.get("micro_lot", 512), r.get("flash", False))
+        profils = [RP.profil(e, variantes.get(e["id"]) == MO.GROUPE) for e in etats]
+        voulu = None
+        if manuel:
+            if not set(manuel) <= {e["id"] for e in etats}:
+                return rien("La répartition choisie compte un edge hors ligne ou hors du groupe.")
+            voulu = [int(manuel.get(e["id"], 0)) for e in etats]
+            if not voulu[0]:
+                return rien(f"{etats[0]['nom']} doit garder au moins une couche : c'est lui qui écrit la réponse.")
+
+        def planifier(en_streaming):
+            try:
+                r = self.reglages_complets(etats[0]["id"], modele, {"aides": [e["id"] for e in etats[1:]], "streaming": en_streaming})
+            except (ErreurAppareil, AttributeError, KeyError):
+                r = {}
+            if en_streaming and not r:
+                return None         # même le streaming est refusé (fichier plus grand que le disque du principal)
+            p = RP.plan(arch_du(modele), modele["taille_octets"], r.get("contexte", 4096), r.get("type_k", "f16"),
+                        profils, r.get("micro_lot", 512), r.get("flash", False), manuel=voulu,
+                        disque_go_s=debit_disque(etats[0]) if en_streaming else None)
+            # le principal lit sur son disque : même recalage que seul (lectures dispersées mesurées sur cet appareil)
+            k = self.calibrage_streaming(etats[0]["id"]) if p.get("streaming") else None
+            if k and (p.get("vitesse") or {}).get("tokens_s"):
+                p["vitesse"] = {**p["vitesse"], "tokens_s": round(p["vitesse"]["tokens_s"] * k["vitesse"], 4)}
+                p["premier_mot_s"] = round(p["premier_mot_s"] * k["premier_mot"])
+                p["calibre"] = k["mesures"]
+            return p
+        try:
+            p = planifier(False)
+        except RP.ErreurRepartition as e:
+            return rien(str(e))
         textes = RP.annonces(p, variantes, {e["id"]: e.get("acceleration") for e in etats},
                              lents=sans_dotprod_au_calcul(etats, variantes), format_=modele.get("format"))
         if not p["possible"]:
-            return rien("Même découpé entre ces edges, le modèle ne tient pas en mémoire.", plan=p)
+            try:
+                st = planifier(True)
+            except RP.ErreurRepartition as e:
+                return rien(str(e), plan=p)
+            if not (st and st["possible"]):
+                if voulu:
+                    return rien("Avec cette répartition, un edge dépasse sa mémoire : donnez-lui moins de couches.", plan=st or p)
+                return rien("Même découpé entre ces edges, le modèle ne tient pas en mémoire, ni en le lisant sur le disque.", plan=p)
+            annonces = RP.annonces(st, variantes, {e["id"]: e.get("acceleration") for e in etats})
+            if not streaming:
+                return {**rien("Le modèle dépasse la mémoire du groupe : il peut tourner en lisant ses poids sur le disque (streaming).",
+                               plan=p), "streaming": st, "annonces_streaming": annonces}
+            ids = [etats[0]["id"]] + [e["id"] for e, ligne in zip(etats[1:], st["appareils"][1:]) if ligne["couches"]]
+            return {"ids": ids, "plan": st, "annonces": annonces, "streaming": st, "couches": [x["couches"] for x in st["appareils"] if x["couches"]]}
         ids = [etats[0]["id"]] + [e["id"] for e, ligne in zip(etats[1:], p["appareils"][1:]) if ligne["couches"]]
-        return {"ids": ids if len(ids) > 1 else None, "plan": p, "annonces": textes}
+        return {"ids": ids if len(ids) > 1 else None, "plan": p, "annonces": textes,
+                "couches": [x["couches"] for x in p["appareils"] if x["couches"]]}
 
-    def decoupage_groupe(self, groupe_id, modele_id):
-        """[principal, aides...] si le groupe peut découper le modèle, sinon None (les requêtes sont alors réparties)."""
+    def decoupage_groupe(self, groupe_id, modele_id, streaming=False):
+        """[principal, aides...] si le groupe peut découper le modèle (en streaming : [principal] seul si aucun aide ne
+        peut porter de couche), sinon None (les requêtes sont alors réparties)."""
         for principal in list(self.repartitions):
             rep = self._decoupage_vivant(principal)
             if rep and rep["modele"] == modele_id and {principal, *rep["demandes"]} <= set(self.stockage.groupe(groupe_id)["membres"]):
                 return [principal, *rep["demandes"]]
-        return self.bilan_decoupage(groupe_id, modele_id)["ids"]
+        for principal in self.stockage.groupe(groupe_id)["membres"] if streaming else []:
+            lien = self.c.liens.get(principal)
+            if (self.streaming.get(principal) or {}).get("modele") == modele_id \
+                    and ((lien.moteur if lien else None) or {}).get("etat") == "pret":
+                return [principal]          # déjà lancé seul en streaming : on ne replanifie pas à chaque message
+        return self.bilan_decoupage(groupe_id, modele_id, streaming)["ids"]
 
     def _ordre(self, d, groupe_id, exclus):
         """Edges à essayer pour cette discussion, dans l'ordre : ceux du groupe classés par le répartiteur (sauf ceux déjà
@@ -704,17 +952,34 @@ class Execution:
         r = self.stockage.discussion(d["id"])["reglages"] or {}
         return [c["id"] for c in self.candidats_groupe(groupe_id, d["modele"], r.get("forcer")) if not c["exclu"] and c["id"] not in exclus]
 
-    def lancer_reponse(self, discussion_id, contenu, image=None):
+    def lancer_reponse(self, discussion_id, contenu, image=None, relancer=False):
+        """Répond au message. relancer : redemande une réponse au dernier message, resté sans réponse (après un
+        échec), sans l'ajouter une seconde fois."""
         d = self.stockage.discussion(discussion_id)
         if not d:
             raise ErreurAppareil("discussion introuvable", "introuvable")
+        dernier = (d.get("messages") or [None])[-1]
+        if relancer:
+            if not dernier or dernier["role"] != "user":
+                raise ErreurAppareil("aucun message sans réponse à relancer", "introuvable")
+            contenu = dernier["contenu"]
         groupe_id = (d["reglages"] or {}).get("groupe")
         decouper = groupe_id and (d["reglages"] or {}).get("mode_groupe") != "repartir"
-        decoupe = self.decoupage_groupe(groupe_id, d["modele"]) if decouper else None
+        choisies = (d["reglages"] or {}).get("couches_choisies") if decouper else None
+        couches_voulues = None
+        if choisies:
+            # répartition choisie par l'utilisateur : gardée d'un message à l'autre
+            b = self.bilan_decoupage(groupe_id, d["modele"], bool((d["reglages"] or {}).get("streaming")), choisies)
+            if not b["ids"]:
+                raise ErreurAppareil(" ".join(b["annonces"]) or "la répartition choisie n'est pas possible", "repartition")
+            decoupe, couches_voulues = b["ids"], b["couches"]
+        else:
+            decoupe = self.decoupage_groupe(groupe_id, d["modele"], bool((d["reglages"] or {}).get("streaming"))) if decouper else None
         premier = decoupe[:1] if decoupe else self._ordre(d, groupe_id, [])      # refuse tout de suite si personne ne peut répondre
         if not premier:
             raise ErreurAppareil("aucun edge du groupe ne peut répondre (hors ligne, trop petit ou occupé à découper un modèle)", "hors_ligne")
-        self.stockage.ajouter_message(discussion_id, "user", contenu, {"image": bool(image)} if image else None)
+        if not relancer:
+            self.stockage.ajouter_message(discussion_id, "user", contenu, {"image": bool(image)} if image else None)
         if not d["titre"]:
             self.stockage.modifier_discussion(discussion_id, titre=contenu.strip().splitlines()[0][:60])
 
@@ -724,6 +989,8 @@ class Execution:
                 reglages = {k: v for k, v in reglages.items() if k not in ("aides", "couches")}
                 if decoupe:
                     reglages["aides"] = decoupe[1:]
+                if couches_voulues and len(decoupe) > 1:
+                    reglages["couches"] = couches_voulues
                 # écrit avant le chargement (qui peut être long) : le panneau montre tout de suite les edges concernés
                 self.stockage.modifier_discussion(discussion_id, reglages=reglages)
             essayes = []
@@ -737,6 +1004,7 @@ class Execution:
                 essayes.append(appareil)
                 self.file[appareil] = self.file.get(appareil, 0) + 1
                 recu = False
+                ecrit = ["", ""]      # texte et réflexion déjà reçus : gardés si la réponse s'interrompt
                 try:
                     if groupe_id:
                         self.stockage.modifier_discussion(discussion_id, appareil=appareil)
@@ -757,12 +1025,15 @@ class Execution:
                     async def morceau(m, p):
                         nonlocal recu
                         recu = True
+                        ecrit[0] += m or ""
+                        ecrit[1] += p or ""
                         await ctx.evenement({"type": "token", "texte": m, "pense": p})
                     try:
                         r = await self.generer(appareil, {"messages": messages, "temperature": reglages.get("temperature", 0.7),
                                                           "max_tokens": reglages.get("max_tokens", 1024),
                                                           "cache_prompt": True}, morceau,
-                                               discussion={"id": discussion_id, "titre": self.stockage.discussion(discussion_id)["titre"]})
+                                               discussion={"id": discussion_id, "titre": self.stockage.discussion(discussion_id)["titre"]},
+                                               sur_lecture=lambda fait, total: ctx.evenement({"type": "lecture", "fait": fait, "total": total}))
                     finally:
                         self.c.definir_activite(appareil)
                     break
@@ -778,6 +1049,11 @@ class Execution:
                         raise ErreurAppareil(phrase_aide_perdu(perdu), "repartition") from erreur
                     # un autre edge du groupe peut reprendre, tant que rien n'a été écrit à l'écran
                     if recu or decoupe or not groupe_id or not self._ordre(d, groupe_id, essayes):
+                        if ecrit[0].strip():
+                            # en streaming, une réponse peut durer une heure : ce qui est écrit reste dans la discussion
+                            self.stockage.ajouter_message(discussion_id, "assistant", ecrit[0], {
+                                "interrompu": str(erreur), "raisonnement": ecrit[1] or None,
+                                "appareil": {"id": appareil, "nom": (self.c.etat(appareil) or {}).get("nom")}})
                         raise
                     journal.warning("edge %s en échec, reprise sur un autre edge du groupe", appareil)
                 finally:

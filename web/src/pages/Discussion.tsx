@@ -3,14 +3,15 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, estLLM, suivreTache, toast, useEtat, useSeries } from "../api";
-import { Barre, Verdict, ModeleQuiTient } from "../components/commun";
+import { Barre, ChoixStreaming, Verdict, ModeleQuiTient } from "../components/commun";
+import { Techniques } from "../components/Techniques";
 import { ConstatsReponse } from "../components/Constats";
 import { DepannageDialogue } from "../components/Depannage";
 import { Dictee } from "../components/Dictee";
 import { MiniEcran } from "../components/Fluent";
 import { BarreRam, Trace } from "../components/graphiques";
 import { langueActuelle, t, useLangue } from "../i18n";
-import { depuis, duree, entier, lien, naviguer, nombre, nomModele, octets, sourcePuissance, useRoute } from "../outils";
+import { attente, depuis, duree, entier, lien, naviguer, nombre, nomModele, octets, sourcePuissance, useRoute } from "../outils";
 import { DebitEnvoi } from "../components/DebitEnvoi";
 
 const ETAPES: Record<string, string> = {
@@ -79,13 +80,28 @@ function NouvelleDiscussion() {
   const choisi = stock.find((m) => m.id === modele);
   const [modeGroupe, setModeGroupe] = useState<"decouper" | "repartir">("decouper");
   const [bilan, setBilan] = useState<any>(null);
+  // trop gros pour la mémoire : l'utilisateur accepte (ou non) que les poids soient lus sur le disque
+  const [streaming, setStreaming] = useState(false);
+  // techniques : décodage spéculatif (brouillon du modèle), couches choisies à la main dans un groupe
+  const [speculatif, setSpeculatif] = useState(false);
+  const [brouillonOk, setBrouillonOk] = useState(true);
+  const [couches, setCouches] = useState<number[] | null>(null);
+  useEffect(() => { setStreaming(false); setSpeculatif(false); setCouches(null); }, [modele, appareil]);
+  const [ordre, setOrdre] = useState<string[]>([]);    // edges du plan, dans l'ordre des couches choisies
   useEffect(() => {
-    setBilan(null);
-    if (!groupe || !choisi || choisi.categorie === "generation") return;
+    if (!groupe || !choisi || choisi.categorie === "generation") return setBilan(null);
     let actuel = true;
-    api<any>(`/api/groupes/${groupe.id}?modele=${encodeURIComponent(choisi.id)}`).then((g) => actuel && setBilan(g.decoupage ?? null), () => {});
-    return () => { actuel = false; };
-  }, [groupe?.id, modele]);
+    const voulues = couches && ordre.length === couches.length ? `&couches=${encodeURIComponent(JSON.stringify(Object.fromEntries(ordre.map((id, i) => [id, couches[i]]))))}` : "";
+    const temps = setTimeout(() => {
+      api<any>(`/api/groupes/${groupe.id}?modele=${encodeURIComponent(choisi.id)}&streaming=${streaming}${voulues}`).then((g) => {
+        if (!actuel) return;
+        setBilan(g.decoupage ?? null);
+        const p = g.decoupage?.streaming ?? g.decoupage?.plan;
+        if (p && !couches) setOrdre(p.appareils.map((x: any) => x.id));
+      }, () => {});
+    }, couches ? 250 : 0);
+    return () => { actuel = false; clearTimeout(temps); };
+  }, [groupe?.id, modele, streaming, couches?.join(",")]);
 
   useEffect(() => {
     api<any[]>("/api/discussions").then(setListe).catch(() => {});
@@ -108,14 +124,24 @@ function NouvelleDiscussion() {
   const p = apercu?.proposition;
   const a = appareils[cible];
   const enLigne = groupe ? groupe.membres_detail.some((m: any) => m.en_ligne) : !!a?.en_ligne;
-  const tient = choisi?.categorie === "generation" || !!p || !apercu;
-  const pret = !!texte.trim() && !!choisi && !!appareil && enLigne && tient && !envoi;
+  const image = choisi?.categorie === "generation";
+  const stSeul = !groupe && apercu && !p && !image ? apercu.streaming : null;
+  const refus = !groupe && apercu && !p && !image ? apercu.refus_streaming : null;
+  const stGroupe = groupe && modeGroupe === "decouper" && bilan && !bilan.ids && !image ? bilan.streaming : null;
+  const tient = image || !!p || !apercu || (!!stSeul && streaming);
+  const pret = !!texte.trim() && !!choisi && !!appareil && enLigne && tient && (!stGroupe || streaming) && brouillonOk && !envoi;
+  const planGroupe = groupe && modeGroupe === "decouper" ? (stGroupe ?? bilan?.plan ?? null) : null;
 
   async function commencer() {
     if (!pret || !choisi) return;
     setEnvoi(true);
     try {
-      const d = await api<any>("/api/discussions", { corps: groupe ? { groupe: groupe.id, modele: choisi.id, reglages: modeGroupe === "repartir" ? { mode_groupe: "repartir" } : {} } : { appareil, modele: choisi.id, reglages: {} } });
+      const enStreaming = streaming && (groupe ? !!stGroupe : !!stSeul);
+      const reglages: Record<string, any> = groupe && modeGroupe === "repartir" ? { mode_groupe: "repartir" } : enStreaming ? { streaming: true } : {};
+      if (speculatif) reglages.speculatif = true;
+      if (groupe && modeGroupe === "decouper" && couches && ordre.length === couches.length)
+        reglages.couches_choisies = Object.fromEntries(ordre.map((id, i) => [id, couches[i]]));
+      const d = await api<any>("/api/discussions", { corps: groupe ? { groupe: groupe.id, modele: choisi.id, reglages } : { appareil, modele: choisi.id, reglages } });
       // la discussion ouverte reprend la tâche en cours : on n'a qu'à envoyer le premier message puis y aller
       await api(`/api/discussions/${d.id}/messages`, { corps: { contenu: texte.trim() } });
       naviguer(`/discuter/${d.id}`);
@@ -140,8 +166,7 @@ function NouvelleDiscussion() {
                 {fr("Choisissez-en un : il sera envoyé à l'appareil au premier message.", "Pick one: it is sent to the device with the first message.")}
               </p>
               <span style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                <a className="btn principal" href="/modeles/choisir" onClick={(e) => lien(e, "/modeles/choisir")}>{t("Choisir pour moi")}</a>
-                <a className="btn" href="/modeles/catalogue" onClick={(e) => lien(e, "/modeles/catalogue")}>{t("Explorer")}</a>
+                <a className="btn principal" href="/modeles/rechercher" onClick={(e) => lien(e, "/modeles/rechercher")}>{t("Rechercher un modèle")}</a>
               </span>
             </div>
           ) : (
@@ -184,7 +209,15 @@ function NouvelleDiscussion() {
               </form>
               <p className="nd-note petit tres-faible">
                 {!enLigne ? (groupe ? fr("Aucun edge du groupe n'est en ligne.", "No edge in the group is online.") : fr("L'appareil est hors ligne.", "The device is offline."))
-                  : apercu && !p && choisi?.categorie !== "generation" ? <span className="erreur-texte">{fr("Ce modèle ne tient pas dans la mémoire de cet appareil.", "This model does not fit in this device's memory.")} <ModeleQuiTient cible={appareil} /></span>
+                  : stSeul ? null
+                  : refus ? (
+                    <span className="erreur-texte">
+                      {fr(`Trop gros pour la mémoire de ${a?.nom ?? "l'appareil"}, et son fichier (${octets(refus.requis)}) dépasse la place libre de son disque (${octets(refus.libre)}).`,
+                        `Too big for ${a?.nom ?? "the device"}'s memory, and its file (${octets(refus.requis)}) exceeds its free disk space (${octets(refus.libre)}).`)}{" "}
+                      <ModeleQuiTient cible={appareil} />
+                    </span>
+                  )
+                  : apercu && !p && !image ? <span className="erreur-texte">{fr("Ce modèle ne tient pas dans la mémoire de cet appareil.", "This model does not fit in this device's memory.")} <ModeleQuiTient cible={appareil} /></span>
                   : groupe ? null
                   : p ? (
                     <>
@@ -194,6 +227,7 @@ function NouvelleDiscussion() {
                     </>
                   ) : null}
               </p>
+              {stSeul && enLigne && <ChoixStreaming st={stSeul} cible={a?.nom ?? ""} actif={streaming} basculer={setStreaming} />}
               {groupe && enLigne && choisi?.categorie !== "generation" && (
                 <div className="gd">
                   <div className="segments" role="group" aria-label={fr("Utilisation du groupe", "Group usage")}>
@@ -204,6 +238,32 @@ function NouvelleDiscussion() {
                     <p>{fr("Chaque réponse part sur un seul edge, celui qui a la file la plus courte.", "Each answer runs on a single edge, the one with the shortest queue.")}</p>
                   ) : !bilan ? (
                     <p>{fr("Calcul de la répartition des couches…", "Computing the layer split…")}</p>
+                  ) : stGroupe ? (
+                    <ChoixStreaming
+                      st={{ tokens_s: stGroupe.vitesse?.tokens_s, premier_mot_s: stGroupe.premier_mot_s, lent: (stGroupe.vitesse?.tokens_s ?? 0) < 1, calibre: stGroupe.calibre }}
+                      cible={groupe.nom}
+                      actif={streaming}
+                      basculer={setStreaming}
+                      lignes={
+                        <>
+                          <ul>
+                            {stGroupe.appareils.map((x: any) => (
+                              <li key={x.id}>
+                                <b>{x.nom}</b>
+                                <span className="num">
+                                  {x.streaming
+                                    ? fr(`${x.couches} / ${stGroupe.couches} couches lues sur son disque`, `${x.couches} / ${stGroupe.couches} layers read from its disk`)
+                                    : x.couches
+                                      ? fr(`${x.couches} couche${x.couches > 1 ? "s" : ""} en mémoire`, `${x.couches} layer${x.couches > 1 ? "s" : ""} in memory`)
+                                      : fr("aucune couche : mémoire trop petite", "no layer: memory too small")}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
+                          {(bilan.annonces_streaming ?? []).slice(1).map((x: string) => <p key={x} className="tres-faible">{x}</p>)}
+                        </>
+                      }
+                    />
                   ) : (
                     <>
                       {bilan.plan && (
@@ -218,6 +278,17 @@ function NouvelleDiscussion() {
                     </>
                   )}
                 </div>
+              )}
+              {choisi && !image && enLigne && (
+                <Techniques
+                  modele={choisi}
+                  speculatif={speculatif}
+                  setSpeculatif={setSpeculatif}
+                  brouillonPret={setBrouillonOk}
+                  plan={planGroupe}
+                  couches={planGroupe ? couches : undefined}
+                  setCouches={planGroupe ? setCouches : undefined}
+                />
               )}
             </div>
           )}
@@ -241,7 +312,7 @@ function DiscussionOuverte({ id }: { id: string }) {
   const [d, setD] = useState<any>(null);
   const [liste, setListe] = useState<any[]>([]);
   const [texte, setTexte] = useState("");
-  const [flux, setFlux] = useState<{ texte: string; pense: string; etape: string | null; debut: number; n: number; progression?: number; edge?: { nom: string; reprise: boolean } } | null>(null);
+  const [flux, setFlux] = useState<{ texte: string; pense: string; etape: string | null; debut: number; n: number; progression?: number; edge?: { nom: string; reprise: boolean }; lecture?: { fait: number; total: number } } | null>(null);
   const [tache, setTache] = useState<string | null>(null);
   const [tropGros, setTropGros] = useState<string | null>(null);
   const bas = useRef<HTMLDivElement>(null);
@@ -278,6 +349,8 @@ function DiscussionOuverte({ id }: { id: string }) {
         setFlux((f) => f && { ...f, edge: { nom: ev.nom, reprise: !!ev.reprise } });
       } else if (ev.type === "progression") {
         setFlux((f) => f && { ...f, progression: ev.valeur });
+      } else if (ev.type === "lecture") {
+        setFlux((f) => f && { ...f, lecture: { fait: ev.fait, total: ev.total } });
       } else if (ev.type === "termine" || ev.type === "erreur" || ev.type === "annule" || ev.type === "etat") {
         if (ev.type === "erreur") toast(ev.message, "erreur");
         if (ev.type === "erreur" && ev.code === "trop_gros") setTropGros(ev.message);
@@ -291,6 +364,18 @@ function DiscussionOuverte({ id }: { id: string }) {
   const estImage = stock.find((m) => m.id === d?.modele)?.categorie === "generation";
   const [plus, setPlus] = useState(false);
   const [imageReg, setImageReg] = useState({ etapes: 4, graine: "", taille: 512 });
+
+  // le modèle s'est révélé trop gros : la même question, relancée en lisant les poids sur le disque
+  async function relancerEnStreaming() {
+    try {
+      await api(`/api/discussions/${id}`, { methode: "PATCH", corps: { reglages: { ...(d?.reglages ?? {}), streaming: true } } });
+      const r = await api(`/api/discussions/${id}/messages`, { corps: { relancer: true } });
+      await charger();
+      suivre(r.tache);
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
 
   async function envoyer() {
     const c = texte.trim();
@@ -367,6 +452,23 @@ function DiscussionOuverte({ id }: { id: string }) {
                       {flux.progression != null && flux.etape === "envoi" && <DebitEnvoi progression={flux.progression} taille={stock.find((m) => m.id === d?.modele)?.taille_octets} />}
                     </div>
                   )}
+                  {flux.etape === "generation" && !flux.texte && !flux.pense && (flux.lecture || d.reglages?.streaming) && (
+                    <div className="lecture-prompt petit faible">
+                      <span className="point travail" />
+                      {flux.lecture ? (
+                        <>
+                          {fr("Lecture du message", "Reading the message")}
+                          <progress value={flux.lecture.fait} max={flux.lecture.total} />
+                          <span className="num">{Math.round((100 * flux.lecture.fait) / flux.lecture.total)} %</span>
+                        </>
+                      ) : (
+                        fr("Poids lus sur le disque", "Weights read from disk")
+                      )}
+                      {d.reglages?.streaming && d.reglages?.premier_mot_s != null && (
+                        <span className="tres-faible">· {fr("premier mot après", "first word after")} ≈ {attente(d.reglages.premier_mot_s)}</span>
+                      )}
+                    </div>
+                  )}
                   {flux.pense && <div className="petit tres-faible" style={{ whiteSpace: "pre-wrap", borderLeft: "1px solid var(--hairline-strong)", paddingLeft: 12 }}>{flux.pense}</div>}
                   {(flux.texte || flux.etape === "generation") && (
                     <div className="markdown">
@@ -378,7 +480,12 @@ function DiscussionOuverte({ id }: { id: string }) {
               {tropGros && (
                 <div className="erreur-bloc" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
                   {tropGros}
-                  <ModeleQuiTient cible={d.groupe ? `groupe:${d.groupe}` : d.appareil} />
+                  <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    {/streaming/.test(tropGros) && !d.reglages?.streaming && (
+                      <button className="btn principal petit" onClick={relancerEnStreaming}>{fr("Relancer en streaming", "Retry streamed")}</button>
+                    )}
+                    <ModeleQuiTient cible={d.reglages?.groupe ? `groupe:${d.reglages.groupe}` : d.appareil} />
+                  </span>
                 </div>
               )}
               <div ref={bas} />
@@ -524,6 +631,13 @@ function Message({ m, appareil, modele }: { m: any; appareil?: string; modele?: 
         <div className="markdown">
           <Markdown remarkPlugins={[remarkGfm]}>{m.contenu}</Markdown>
         </div>
+      )}
+      {x.interrompu && (
+        <p className="petit tres-faible" style={{ margin: 0 }}>
+          {langueActuelle() === "fr"
+            ? `Réponse interrompue${x.appareil?.nom ? ` sur ${x.appareil.nom}` : ""} : ${x.interrompu}. Écrivez « continue » pour la suite.`
+            : `Answer interrupted${x.appareil?.nom ? ` on ${x.appareil.nom}` : ""}: ${x.interrompu}. Write "continue" for the rest.`}
+        </p>
       )}
       {x.ecriture_tokens_s != null && (
         <div className="petit tres-faible num" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>

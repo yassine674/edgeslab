@@ -85,3 +85,24 @@ def test_mode_ssh_force_le_pc(tmp_path):
 def test_mode_direct_sans_repli(tmp_path):
     with pytest.raises(ErreurAppareil):
         lancer(tmp_path, False, "direct")
+
+
+def test_reprise_ne_renvoie_ni_ne_recompte_les_fichiers_deja_complets(tmp_path):
+    # Nano, 10/12/2026 : le 35B (21 Go) était entier sur la carte après une coupure, 5 Go libres : ne restait qu'à finir
+    from edgeslab.execution import chemin_sur_appareil
+    a, b = tmp_path / "a.gguf", tmp_path / "b.gguf"
+    a.write_bytes(b"x" * 1000)
+    b.write_bytes(b"y" * 100)
+    modele = {"id": "org--m", "depot": "org/m", "origine": "huggingface",
+              "fichiers": ["m-00001-of-00002.gguf", "m-00002-of-00002.gguf"]}
+    c = Concentrateur(True)
+    c.liens["a1"].modeles = [{"chemin": chemin_sur_appareil(modele, 0), "taille": 1000}]
+    c.etat = lambda _id: {"mesure": {"disque_libre": 200}}      # assez pour le second fichier seulement
+    stockage = Stockage()
+    stockage.modele = lambda _id: modele
+    stock = Stock(None)
+    stock.chemin = lambda _m, i=0: [a, b][i]
+    e = Execution(stockage, c, stock, None)
+    asyncio.run(e.envoyer(Ctx(), "a1", "org--m"))
+    assert len(c.appels) == 1 and c.appels[0][1].endswith("m-00002-of-00002.gguf")
+    assert stockage.pose == [("a1", "org--m")]

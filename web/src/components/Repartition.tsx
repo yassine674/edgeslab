@@ -11,10 +11,11 @@ import { Depliable } from "./Fluent";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
-type Plan = {
+export type Plan = {
   possible: boolean;
   couches: number;
   manuel: boolean;
+  streaming?: boolean;
   rapide: number[] | null;
   ngl: number;
   vitesse: null | { tokens_s: number | null; calcul_ms: number; reseau_ms: number; reseau_mesure: boolean; part_reseau: number; reseau_domine: boolean };
@@ -22,7 +23,7 @@ type Plan = {
 };
 
 // Barre de répartition : un segment par appareil, largeur = couches ; un curseur par frontière entre deux appareils voisins.
-function BarreRepartition({ plan, couches, changer }: { plan: Plan; couches: number[]; changer: (c: number[] | null) => void }) {
+export function BarreRepartition({ plan, couches, changer }: { plan: Plan; couches: number[]; changer: (c: number[] | null) => void }) {
   const L = plan.couches;
   const rec = plan.appareils.map((x) => x.recommande);
   const frontieres = couches.slice(0, -1).map((_, i) => couches.slice(0, i + 1).reduce((a, b) => a + b, 0));

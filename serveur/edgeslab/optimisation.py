@@ -185,9 +185,10 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
                         "verdict": meilleur["verdict"], "vitesse": meilleur["vitesse"], "perte_ppl": meilleur["perte_ppl"],
                         "source_perte": meilleur["source_perte"]})
     options.sort(key=lambda o: o["taille_octets"])
+    streaming = None if proposition else _streaming(arch, candidats_versions, appareil, b, souhaite, ancien_cuda)
     return {"objectif": objectif, "proposition": proposition, "raisons": raisons, "options": options, "budget": b,
-            "rendement": rendement, "contexte_souhaite": souhaite,
-            "streaming": None if proposition else _streaming(arch, candidats_versions, appareil, b, souhaite, ancien_cuda)}
+            "rendement": rendement, "contexte_souhaite": souhaite, "streaming": streaming,
+            "refus_streaming": None if proposition or streaming else refus_streaming(candidats_versions, appareil)}
 
 
 # llama.cpp (ggml-cpu/repack.cpp) réorganise les poids pour calculer plus vite ; sur un arm64 sans DotProd (Cortex-A53,
@@ -202,22 +203,94 @@ def sans_dotprod(materiel):
         and "DotProd" not in m["instructions"]
 
 
+# streaming : en dessous, l'interface prévient que c'est lent (une discussion fluide demande plusieurs tokens/s)
+VITESSE_LENTE_STREAMING = 1.0
+# streaming : une version plus fidèle est préférée si elle ne coûte pas plus que cette part de vitesse
+ECART_VITESSE_ACCEPTE = 0.15
+# part du disque à laisser libre (journal, mises à jour) : même marge que l'envoi d'un modèle
+MARGE_DISQUE = 1.05
+# Cortex-A53/A57 sans DotProd qui calcule sur le processeur (mesuré sur la Nano, voir repartition.py)
+RENDEMENT_CPU_SANS_DOTPROD = 0.15
+
+
+def place_disque(appareil, v):
+    """Octets à trouver sur le disque de l'appareil pour cette version (rien si elle y est déjà)."""
+    if v["format"] in (appareil.get("formats_presents") or ()):
+        return 0
+    return int((v["taille_octets"] + (v.get("projecteur_octets") or 0)) * MARGE_DISQUE)
+
+
 def _streaming(arch, versions, appareil, b, souhaite, ancien_cuda):
-    """Rien ne tient en RAM : la plus grosse version qui tient en lisant ses poids depuis le disque (mmap),
-    avec la vitesse que le débit du disque permet. None si même le cache KV et les tampons ne tiennent pas."""
+    """Rien ne tient en RAM : le modèle peut tourner en lisant ses poids sur le disque (mmap), sur le processeur,
+    avec le moteur récent. Parmi les versions dont le fichier tient sur le disque de l'appareil : la plus rapide,
+    ou une plus fidèle si elle ne coûte pas plus de 15 % de vitesse. None si aucune ne convient ; la raison (disque
+    trop petit) est donnée par refus_streaming()."""
     mesure = appareil.get("debit_disque_go_s")
     disque = mesure or E.DEBIT_DISQUE_DEFAUT.get(appareil.get("support_disque"), E.DEBIT_DISQUE_DEFAUT["emmc"])
-    kv = "f16" if ancien_cuda else "q8_0"
+    kv = "q8_0"         # le streaming passe par le moteur récent, où le cache KV quantifié marche
     ctx = min(souhaite, 4096)
-    for v in sorted(versions, key=lambda v: -v["taille_octets"]):
+    libre = appareil.get("disque_libre")
+    rendement = RENDEMENT_CPU_SANS_DOTPROD if appareil.get("sans_dotprod") else RENDEMENT_DEFAUT["cpu"]
+    possibles = []
+    for v in sorted(versions, key=lambda v: v["taille_octets"]):
+        if libre is not None and place_disque(appareil, v) > libre:
+            continue
         s = E.streaming(arch, v["taille_octets"], ctx, b, disque, arch.get("experts"), arch.get("experts_actifs"),
-                        type_k=kv, type_v=kv, micro_lot=128, flash=(kv != "f16"), acceleration=appareil.get("acceleration") or "cpu",
-                        projecteur_octets=v.get("projecteur_octets", 0), compat=appareil.get("compat"),
-                        surcout=appareil.get("surcout_moteur"))
+                        bande_passante_go_s=appareil.get("bande_passante_go_s"), rendement=rendement,
+                        type_k=kv, type_v=kv, micro_lot=128, flash=True, acceleration="cpu",
+                        projecteur_octets=0, compat=None, surcout=appareil.get("surcout_moteur"))
         if s:
-            return {**s, "format": v["format"], "contexte": ctx, "type_kv": kv, "taille_octets": v["taille_octets"],
-                    "debit_disque_go_s": disque, "debit_mesure": bool(mesure)}
-    return None
+            possibles.append((v, s))
+    if not possibles:
+        return None
+    plus_rapide = max(s["tokens_s"] for _, s in possibles)
+    v, s = max((x for x in possibles if x[1]["tokens_s"] >= (1 - ECART_VITESSE_ACCEPTE) * plus_rapide),
+               key=lambda x: x[0]["taille_octets"])
+    # recalage sur ce que l'appareil a réellement fait en streaming (lectures dispersées sur une carte SD bien plus
+    # lentes que son débit continu, voir Execution.calibrage_streaming)
+    k = appareil.get("calibrage_streaming")
+    if k:
+        s = {**s, "tokens_s_brut": s["tokens_s"], "premier_mot_s_brut": s["premier_mot_s"],
+             "tokens_s": s["tokens_s"] * k["vitesse"], "premier_mot_s": s["premier_mot_s"] * k["premier_mot"],
+             "calibre": k["mesures"]}
+    return {**s, "format": v["format"], "contexte": ctx, "type_kv": kv, "taille_octets": v["taille_octets"],
+            "debit_disque_go_s": disque, "debit_mesure": bool(mesure), "lent": s["tokens_s"] < VITESSE_LENTE_STREAMING,
+            "disque_libre": libre, "place_disque": place_disque(appareil, v)}
+
+
+def refus_streaming(versions, appareil):
+    """Pourquoi le streaming n'est pas proposé, quand c'est le disque : {requis, libre} pour la plus petite version."""
+    libre = appareil.get("disque_libre")
+    if libre is None or not versions:
+        return None
+    petite = min(versions, key=lambda v: v["taille_octets"])
+    requis = place_disque(appareil, petite)
+    return {"raison": "disque", "requis": requis, "libre": libre, "format": petite["format"]} if requis > libre else None
+
+
+# poids lus sur le disque à la demande : projetés en mémoire (mmap), jamais recopiés (pas de réorganisation), sans tour
+# de chauffe qui lirait tout le fichier, sans ajustement automatique à la mémoire (llama.cpp récent)
+# --cache-ram 0 : pas de copie des conversations en mémoire (llama.cpp en réserve jusqu'à 8 Go par défaut)
+DRAPEAUX_STREAMING = ["-lm", "mmap", "--no-repack", "--no-warmup", "-fit", "off", "--cache-ram", "0"]
+
+
+def drapeaux_speculatif(chemin_brouillon):
+    """Décodage spéculatif : le type (dflash, eagle3) est lu par llama.cpp dans l'en-tête du brouillon.
+    16 mots proposés au plus par passage ; le brouillon reste sur le processeur avec le modèle."""
+    return ["-md", chemin_brouillon, "--spec-draft-n-max", "16"]
+
+
+def en_streaming(args):
+    """Une ligne de commande passée au streaming : drapeaux ajoutés, projecteur d'images retiré (il serait chargé en
+    mémoire, qui sert ici de cache aux poids)."""
+    sortie, i = [], 0
+    while i < len(args):
+        if args[i] == "--mmproj":
+            i += 2
+            continue
+        sortie.append(args[i])
+        i += 1
+    return sortie if "-lm" in sortie else sortie + DRAPEAUX_STREAMING
 
 
 def arguments_llama(p, chemin_modele, port=8080, compat=None, journal_detaille=True):
@@ -235,6 +308,8 @@ def arguments_llama(p, chemin_modele, port=8080, compat=None, journal_detaille=T
     else:
         args += ["-fa", "on" if p["flash"] else "auto"]
     args += ["--metrics", "--no-webui", "-np", "1"]
+    if p.get("streaming"):
+        args += DRAPEAUX_STREAMING
     if journal_detaille and compat != "b5050":
         args += ["-lv", "4"]
     return args

@@ -169,6 +169,9 @@ def diagnostiquer(fen, mesures=None, contexte=None):
     c = _gpu(contexte)
     if fen:
         memoire = _memoire(fen)
+        if contexte.get("streaming"):
+            # streaming : le modèle est lu sur le disque exprès, ce n'est pas un débordement (le swap, si)
+            memoire = [x for x in memoire if x["code"] in ("swap",)]
         c += memoire + _chaleur(fen) + _reglages_carte(fen)
         cpu = _valeurs(fen, "cpu_pct")
         moteur = debit(fen, "moteur_cpu_s")

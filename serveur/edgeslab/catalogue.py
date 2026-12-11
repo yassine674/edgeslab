@@ -15,6 +15,7 @@ import httpx
 
 from . import capacites as CAP
 from . import gguf
+from .recherche import parametres_hf
 
 URL_HF = "https://huggingface.co"
 DONNEES = Path(__file__).parent / "donnees"
@@ -29,9 +30,15 @@ CATEGORIES = {
 TACHE_VERS_CATEGORIE = {"text-generation": "texte", "image-text-to-text": "image", "feature-extraction": "embeddings",
                         "sentence-similarity": "embeddings", "text2text-generation": "texte"}
 
-MOTIF_QUANT = re.compile(r"(?:^|[-_.])((?:UD-)?(?:I?Q\d(?:_[A-Z0-9]+)*|BF16|F16|FP16|F32))$", re.IGNORECASE)
-# fichiers GGUF qui accompagnent un modèle sans pouvoir démarrer seuls (décodage spéculatif, brouillons)
-MOTIF_AUXILIAIRE = re.compile(r"(?:^|[-_.])(dflash|draft|eagle\d*|mtp)(?:[-_.]|$)", re.IGNORECASE)
+# IQ : quantifications à matrice d'importance ; TQ : ternaires (BitNet b1.58, poids -1, 0, +1)
+MOTIF_QUANT = re.compile(r"(?:^|[-_.])((?:UD-)?(?:[IT]?Q\d(?:_[A-Z0-9]+)*|BF16|F16|FP16|F32))$", re.IGNORECASE)
+# architectures des petits modèles brouillons livrés à côté du vrai modèle (décodage spéculatif)
+ARCH_AUXILIAIRES = {"dflash", "dspark", "eagle", "eagle3", "mtp"}
+MOTIF_AUXILIAIRE = re.compile(r"(?:^|[-_.])(dflash|dspark|draft|eagle\d*|mtp)(?:[-_.]|$)", re.IGNORECASE)
+# brouillons que llama.cpp b13145 sait employer (type déduit de l'en-tête du brouillon) : dflash (et dspark, un dflash
+# avec une tête de plus) propose un bloc de mots d'un coup, eagle3 prolonge la dernière couche du modèle.
+# Pas mtp : des Go, autant que des couches entières.
+BROUILLONS_UTILISABLES = ("dflash", "dspark", "eagle3")
 MOTIF_FRAGMENT = re.compile(r"-(\d{5})-of-(\d{5})$", re.IGNORECASE)
 MOTIF_DEPOT = re.compile(r"^[A-Za-z0-9][\w.\-]{0,95}/[\w.\-]{1,96}$")
 TRIS_EXPLORER = ("trendingScore", "downloads", "likes", "createdAt", "lastModified")
@@ -69,7 +76,7 @@ def quant_depuis_fichier(chemin):
 
 def versions_depuis_arbre(fichiers):
     """Fichiers d'un dépôt -> versions (une par format), de la plus légère à la plus lourde."""
-    versions, projecteurs = {}, []
+    versions, projecteurs, brouillons = {}, [], []
     for f in fichiers:
         if f.get("type") != "file":
             continue
@@ -78,8 +85,12 @@ def versions_depuis_arbre(fichiers):
         if "mmproj" in chemin.lower() and chemin.lower().endswith(".gguf"):
             projecteurs.append({"fichier": chemin, "taille_octets": taille})
             continue
-        if re.match(r"(dflash|mtp|draft|eagle3?)[-_.]", chemin.rsplit("/", 1)[-1].lower()):
-            continue  # brouillon pour le décodage spéculatif : ce n'est pas le modèle
+        if m_aux := MOTIF_AUXILIAIRE.search(chemin.rsplit("/", 1)[-1]):
+            # brouillon pour le décodage spéculatif : ce n'est pas le modèle, mais il peut l'accélérer
+            genre = m_aux.group(1).lower()
+            if chemin.lower().endswith(".gguf") and genre in BROUILLONS_UTILISABLES and not MOTIF_FRAGMENT.search(chemin[:-5]):
+                brouillons.append({"fichier": chemin, "taille_octets": taille, "genre": genre})
+            continue
         q = quant_depuis_fichier(chemin)
         if q is None:
             continue
@@ -91,7 +102,10 @@ def versions_depuis_arbre(fichiers):
         v["taille_octets"] += taille
         v["fichiers"].append(chemin)
     projecteur = min(projecteurs, key=lambda p: p["taille_octets"], default=None)
+    # le plus léger : il reste en mémoire pendant que le modèle, lui, peut être lu sur le disque
+    brouillon = min(brouillons, key=lambda p: p["taille_octets"], default=None)
     for v in versions.values():
+        v["brouillon"] = brouillon
         v["fichiers"].sort()
         v["projecteur"] = projecteur
         v["projecteur_octets"] = projecteur["taille_octets"] if projecteur else 0
@@ -203,7 +217,7 @@ class Catalogue:
         return self._garder(cle, resultats)
 
     async def explorer(self, q="", tache=None, taille=None, licence=None, langue=None, etiquettes=(), tri="trendingScore",
-                       curseur=None, limite=24, capacites=()):
+                       curseur=None, limite=24, capacites=(), parametres=None):
         """Recherche complète, comme sur Hugging Face : tous les dépôts GGUF (ce que llama.cpp sait lire), avec filtres
         de tâche, taille, licence, langue et étiquettes. -> {resultats, suivant} ; `suivant` sert à demander la page d'après."""
         propre = re.compile(r"[A-Za-z0-9._:+-]{1,48}")
@@ -222,7 +236,9 @@ class Catalogue:
         if langue and propre.fullmatch(langue):
             params.append(("filter", langue))
         params += [("filter", e) for e in etiquettes if propre.fullmatch(e)]
-        if taille in TAILLES_EXPLORER:
+        if parametres and any(x is not None for x in parametres):
+            params.append(("num_parameters", parametres_hf(*parametres)))
+        elif taille in TAILLES_EXPLORER:
             bas, haut = TAILLES_EXPLORER[taille]
             params.append(("num_parameters", ",".join(x for x in (bas and f"min:{bas}", haut and f"max:{haut}") if x)))
         if curseur and len(curseur) < 3000 and re.fullmatch(r"[A-Za-z0-9_=%.-]+", curseur):
@@ -348,7 +364,7 @@ class Catalogue:
             "licence": carte.get("license") or next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), None),
             "langues": carte.get("language") if isinstance(carte.get("language"), list) else
                        ([carte["language"]] if carte.get("language") else []),
-            "versions": versions, "architecture": arch, "erreur_architecture": erreur_arch,
+            "versions": versions, "architecture": {**arch, "depot": depot} if arch else arch, "erreur_architecture": erreur_arch,
             "description": description, "vision": bool(legere.get("projecteur")),
         }
 
@@ -388,6 +404,8 @@ class Catalogue:
             n *= 4
         if not gguf.architecture_complete(meta):
             raise ErreurCatalogue("architecture absente de l'en-tête GGUF", "gguf")
+        if str(meta.get("general.architecture", "")).lower() in ARCH_AUXILIAIRES:
+            raise ErreurCatalogue("fichier auxiliaire (modèle brouillon), pas le modèle lui-même", "gguf")
         return self._garder(cle, gguf.architecture(meta))
 
     async def fermer(self):

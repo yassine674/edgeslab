@@ -503,3 +503,34 @@ Pages relues à l'écran une par une, avec les yeux de quelqu'un qui découvre l
 - À voir en vrai : le bouton dans une discussion ouverte (pas provoqué, pour ne pas écrire dans les discussions de Yassine).
 
 - Rubrique « Labo » renommée « Benchmark » (choix de Yassine).
+
+## Revue 41 : streaming, recherche unique, répartition des gros modèles
+
+- Moteur llama.cpp b13145 pour l'application, le PC et le groupe ; contrôle avant lancement que le moteur de la carte connaît l'architecture et le pré-tokeniseur du modèle (sources de chaque version lues, téléchargées à la demande).
+- Streaming (poids lus sur le disque par mmap) proposé quand le modèle ne tient pas en mémoire : choix de la version selon la place disque, vitesse et délai du premier mot affichés, refus clair si le disque est trop petit.
+- Streaming aussi en groupe : les aides gardent en mémoire les couches qu'elles peuvent tenir, la carte principale lit le reste sur son disque. Vitesse des MoE calculée sur la seule partie active.
+- Pendant la lecture d'un long message : barre de progression (« Lecture du message x % »). Bouton « Relancer en streaming » dans une discussion.
+- Une seule page « Rechercher » (remplace Explorer et Choisir) : cible, recherche Hugging Face, usages, filtre « Tient en mémoire / + Streaming / Tout », meilleurs modèles pour la cible puis tendances, une action par ligne.
+- Formats ternaires (TQ1_0, TQ2_0 : BitNet b1.58) et nouveaux types Q1_0, Q2_0 reconnus.
+- Fichiers auxiliaires (brouillons dflash, dspark, eagle, mtp) ignorés : la fiche d'Inkling-2-Mini lisait le brouillon de 0,3 milliard au lieu du modèle de 26 milliards.
+- Étudiés, non intégrés : AirLLM (même principe que le mmap de llama.cpp, moins bon pour les MoE), LittleBit (0,1 bit par poids, demande un réentraînement et ses propres noyaux), prima.cpp et distributed-llama (moteurs trop anciens pour Qwen4, aucun gain sur Nano + Pi 3).
+- À mesurer : Qwen4-35B-A3B en streaming sur la Nano, seule et en groupe (estimation ≈ 0,3 token/s, premier mot ≈ 3 min), dès que la Nano est de nouveau joignable.
+- Essai réel sur le Raspberry Pi 3 (alimentation trop faible, processeur bridé), Qwen3.5-2B-MoE-A1.3B Q4_K_M en streaming : chargement 226 s, lecture du message (28 tokens) 143 s, puis environ 0,010 token/s. Première estimation 0,11 token/s : fausse, car le cache de pages (0,4 Go) ne tient pas les 0,74 Go relus à chaque token et tout est relu sur le disque. Estimation corrigée : 0,013 token/s.
+- Streaming : réflexion du modèle coupée (sinon des heures de réflexion avant la réponse), pas de cache de prompt en mémoire (`--cache-ram 0`).
+
+## Revue 42 : techniques à activer, mesures réelles du streaming
+
+- Nouvelle discussion : bloc « Techniques ». Décodage spéculatif (brouillon du modèle, téléchargé à l'activation), répartition des couches à la main entre les edges d'un groupe (aussi en streaming : chaque aide garde ses couches en mémoire, le principal lit le reste sur son disque), version plus légère, et les techniques étudiées mais pas applicables (LittleBit, AirLLM, prima.cpp, distributed-llama).
+- Brouillons reconnus dans les dépôts (dflash, dspark, eagle3) : téléchargés avec le modèle, envoyés avec lui, passés à llama.cpp (`-md`).
+- Mesuré sur le PC (35B, streaming) : 2,66 token/s sans brouillon, 1,85 avec (3,2 mots par passage, 36 % acceptés). Plus lent sur un modèle à experts : chaque mot vérifié choisit ses experts. L'interface le déconseille pour ces modèles ; le gain vaut pour les modèles denses.
+- Mesuré sur la Nano (35B UD-IQ1_S, streaming) : chargement 170 s, premier mot 262 s, 0,0225 token/s (44 s par mot). L'estimation (0,41) supposait le débit continu de la carte SD (92 Mo/s) ; le moteur attend en fait des lectures dispersées (56 par seconde). Changer la lecture anticipée du système demanderait sudo : écarté.
+- Les estimations du streaming se recalent sur les réponses réelles de chaque appareil (médiane mesuré / estimé), seul et en groupe. Les vitesses en streaming ne faussent plus le rendement de calcul de l'appareil.
+- Envoi : les fichiers déjà complets sur l'appareil ne sont ni renvoyés ni recomptés ; le projecteur d'images n'est plus exigé en streaming ; une réponse interrompue garde le texte déjà écrit.
+- Piste matérielle : un SSD USB 3 sur la Nano (lectures dispersées des centaines de fois plus rapides qu'une carte SD) est le seul vrai levier pour le streaming des gros modèles à experts.
+
+## Revue 43 : une recherche qui comprend la phrase
+
+- Le champ de Rechercher accepte une phrase libre en français ou en anglais. Taille (« 7b », « moins de 3 Md », « entre 1 et 4 milliards », « petit », « gros »), mémoire (« dans 4 Go »), langue, licence, MoE, tri (« les plus récents »), capacités (code, vision, outils, raisonnement, sans censure...) et appareil (« pour le pi », « sur la jetson ») deviennent des filtres. Le reste est cherché dans les noms. Un lien ou un nom de dépôt Hugging Face collé ouvre sa fiche (`serveur/edgeslab/recherche.py`).
+- Sous le champ, « Compris » montre chaque critère reconnu ; le retirer enlève ses mots de la phrase. Quand un critère tiré du texte ne laisse aucun résultat, il est relâché (langue, puis licence, MoE, capacités, taille) et affiché barré. Les filtres choisis dans la barre (taille, langue, licence, spécialité, MoE, tri) ne sont jamais relâchés.
+- Exemples cliquables quand le champ est vide ; résultats vides : « Chercher sans « mot » » ou « Effacer les filtres ».
+- Corrigé : le champ réécrivait la phrase 350 ms après chaque pause, ce qui supprimait l'espace de fin et collait le mot suivant.

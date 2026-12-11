@@ -149,4 +149,6 @@ def architecture(meta):
         "experts": champ("expert_count"),
         "experts_actifs": champ("expert_used_count"),
         "format": TYPES_FICHIER.get(meta.get("general.file_type")),
+        # découpeur de mots : un llama.cpp trop ancien refuse le modèle s'il ne le connaît pas (voir support.py)
+        "pre": meta.get("tokenizer.ggml.pre"),
     }

@@ -519,7 +519,7 @@ async def api_retirer_reglages(id_: str, corps: dict):
 
 # --- groupes d'edges (mode « repartir ») ----------------------------------------------------------------------------
 
-def _groupe_vue(g, modele=None, forcer=None):
+def _groupe_vue(g, modele=None, forcer=None, streaming=False, couches=None):
     """Un groupe avec l'état de ses edges ; avec un modèle, le classement que le répartiteur appliquerait maintenant."""
     vue = {**g, "membres_detail": [], "memoire": sum(((etat.concentrateur.etat(m) or {}).get("materiel") or {}).get("ram_totale") or 0
                                                    for m in g["membres"])}
@@ -527,7 +527,7 @@ def _groupe_vue(g, modele=None, forcer=None):
     if modele and etat.stockage.modele(modele):
         detail = {c["id"]: c for c in etat.execution.candidats_groupe(g["id"], modele, forcer)}
         vue["classement"] = [c["id"] for c in sorted(detail.values(), key=lambda c: (c["rang"] is None, c["rang"] or 0))]
-        vue["decoupage"] = etat.execution.bilan_decoupage(g["id"], modele)
+        vue["decoupage"] = etat.execution.bilan_decoupage(g["id"], modele, streaming, couches)
     for id_ in g["membres"]:
         e = etat.concentrateur.etat(id_)
         if not e:
@@ -545,11 +545,16 @@ async def api_groupes():
 
 
 @app.get("/api/groupes/{id_}")
-async def api_groupe(id_: str, modele: str | None = None):
+async def api_groupe(id_: str, modele: str | None = None, streaming: bool = False, couches: str | None = None):
+    """couches : répartition choisie à la main, JSON {id d'edge: nombre de couches}."""
     g = etat.stockage.groupe(id_)
     if not g:
         raise HTTPException(404, "groupe introuvable")
-    return _groupe_vue(g, modele)
+    try:
+        voulues = json.loads(couches) if couches else None
+    except ValueError:
+        raise HTTPException(422, "répartition illisible")
+    return _groupe_vue(g, modele, streaming=streaming, couches=voulues)
 
 
 @app.post("/api/groupes")
@@ -832,34 +837,74 @@ async def api_selection(categorie: str | None = None):
     return etat.catalogue.selection(categorie)
 
 
+def _noms_cibles():
+    """Appareils et groupes tels qu'on les nomme dans une recherche (« pour le pi », « sur la jetson »)."""
+    noms = [{"id": e["id"], "nom": e["nom"], "carte": (e.get("fiche") or {}).get("nom_carte")}
+            for e in etat.concentrateur.etats() if e["statut"] == "approuve"]
+    return noms + [{"id": f"groupe:{g['id']}", "nom": g["nom"]} for g in etat.stockage.groupes()]
+
+
+# critères tirés du texte qu'on peut relâcher, dans cet ordre, quand ils ne laissent aucun résultat
+ORDRE_RELACHE = ("langue", "licence", "moe", "capacites", "parametres")
+
+
 @app.get("/api/explorer")
 async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: str = "", langue: str = "", moe: bool = False,
-                       tri: str = "trendingScore", curseur: str = "", cap: str = ""):
-    """Explorer : la recherche de Hugging Face (GGUF), avec ses filtres. Une phrase (3 mots ou plus) ou un thème connu est cherché mot par mot
-    dans les noms et les étiquettes, les dépôts qui répondent à plus de mots passent devant (pas de page suivante)."""
+                       tri: str = "", curseur: str = "", cap: str = ""):
+    """Explorer : la recherche de Hugging Face (GGUF), avec ses filtres. La phrase tapée est d'abord comprise (recherche.py) :
+    taille, langue, licence, MoE, tri, capacités, appareil et mémoire deviennent des filtres, rendus dans `puces` avec les
+    mots qui les ont déclenchés. Ce qui reste est cherché dans les noms ; 3 mots ou plus, ou un thème connu, sont cherchés
+    mot par mot dans les noms et les étiquettes (pas de page suivante). Si les critères tirés du texte ne laissent rien,
+    ils sont relâchés un par un (`relache`) ; les filtres choisis explicitement ne le sont jamais."""
     from . import capacites as CAP
     from . import guide as GD
+    from . import recherche as RC
     q = q.strip()[:200]
-    demandees = [c for c in cap.split(",") if c in CAP.CAPACITES]
-    # une phrase qui parle de capacités (« lit des images », « appelle des outils ») les active comme filtres
-    comprises, reste = CAP.comprendre(q) if q else ([], "")
-    if comprises:
-        q = reste
-    capacites = list(dict.fromkeys([*demandees, *comprises]))
-    filtres = {"tache": tache or None, "taille": taille or None, "licence": licence or None, "langue": langue or None,
-               "etiquettes": ["moe"] if moe else [], "capacites": capacites}
+    c = RC.comprendre(q, _noms_cibles()) if q else {"filtres": {}, "appareil": None, "puces": [], "reste": "", "depot": None}
+    lu = c["filtres"]
+    demandees = [x for x in cap.split(",") if x in CAP.CAPACITES]
+    du_texte = {
+        "langue": None if langue else lu.get("langue"),
+        "licence": None if licence else lu.get("licence"),
+        "moe": None if moe else lu.get("moe"),
+        "capacites": [x for x in lu.get("capacites", []) if x not in demandees],
+        "parametres": None if taille else lu.get("parametres"),
+    }
+    relache = []
+
+    def filtres():
+        garde = {k: v for k, v in du_texte.items() if k not in relache}
+        return {"tache": tache or None, "taille": taille or None, "parametres": garde.get("parametres"),
+                "licence": licence or garde.get("licence"), "langue": langue or garde.get("langue"),
+                "etiquettes": ["moe"] if (moe or garde.get("moe")) else [],
+                "capacites": list(dict.fromkeys([*demandees, *garde.get("capacites", [])]))}
+
+    reste = c["reste"]
+    tri_choisi = tri if tri else lu.get("tri") or "trendingScore"
+
+    async def chercher():
+        groupes = GD.termes(reste) if reste else []
+        if len(reste.split()) >= 3 or any(len(g) > 1 for g in groupes):     # une phrase, ou un thème connu (« sans censure »)
+            resultats, groupes = await GD.explorer_phrase(etat.catalogue, reste, filtres())
+            if groupes:
+                return {"resultats": resultats, "suivant": None, "termes": [m for g in groupes for m in g[:1]]}
+        r = await etat.catalogue.explorer(q=reste, tri=tri_choisi, curseur=curseur or None, **filtres())
+        return {**r, "termes": []}
+
     try:
-        groupes = GD.termes(q) if q else []
-        if len(q.split()) >= 3 or any(len(g) > 1 for g in groupes):     # une phrase, ou un thème connu (« sans censure »)
-            resultats, groupes = await GD.explorer_phrase(etat.catalogue, q, filtres)
-            if groupes and (resultats or not comprises):
-                return {"resultats": resultats, "suivant": None, "termes": [m for g in groupes for m in g[:1]], "compris": comprises}
-            if comprises:
-                q = ""      # les mots restants (« appelle », « lit »...) ne sont dans aucun nom : les capacités suffisent
-        r = await etat.catalogue.explorer(q=q, tri=tri, curseur=curseur or None, **filtres)
+        r = await chercher()
+        # rien : on relâche les critères tirés du texte, un à la fois (jamais sur une page suivante)
+        for cle in ORDRE_RELACHE:
+            if r["resultats"] or curseur:
+                break
+            if du_texte[cle]:
+                relache.append(cle)
+                r = await chercher()
     except ErreurCatalogue as e:
         raise HTTPException(502, str(e))
-    return {**r, "termes": [], "compris": comprises}
+    puces = [{**p, "relache": p["cle"] in relache or (p["cle"].startswith("cap:") and "capacites" in relache)} for p in c["puces"]]
+    return {**r, "compris": lu.get("capacites", []), "puces": puces, "reste": reste, "appareil": c["appareil"],
+            "depot": c["depot"], "memoire_max": lu.get("memoire_max"), "tri": tri_choisi, "relache": relache}
 
 
 @app.get("/api/pc/etat")
@@ -919,16 +964,24 @@ async def api_explorer_compat(corps: dict):
         versions = [{**v, "exacte": True, "source": "huggingface"} for v in fiche["versions"]]
         par_appareil = {}
         for ap in appareils:
-            o = O.proposer(fiche["architecture"], versions, ap["profil"], "equilibre", 4096, _qualite(d))
+            profil = ap["profil"] if ap["id"].startswith("groupe:") else {**ap["profil"], "formats_presents": _formats_presents(ap["id"], d)}
+            o = O.proposer(fiche["architecture"], versions, profil, "equilibre", 4096, _qualite(d))
             p, st = o["proposition"], o["streaming"]
             par_appareil[ap["id"]] = {"verdict": p["verdict"] if p else ("streaming" if st else "trop_gros"),
                                       "format": p["format"] if p else (st and st["format"]),
                                       "total": p and p["estimation"]["total"], "vitesse": p and p["vitesse_estimee"],
-                                      "streaming": st and {"tokens_s": st["tokens_s"], "moe": st["moe"], "format": st["format"],
-                                                           "debit_disque_go_s": st["debit_disque_go_s"], "debit_mesure": st["debit_mesure"]}}
+                                      "streaming": st and resume_streaming(st), "refus_streaming": o.get("refus_streaming")}
         resultat[d] = par_appareil
     return {"compat": resultat, "indisponibles": indisponibles, "a_lire": a_lire,
             "appareils": [{"id": a["id"], "nom": a["nom"]} for a in appareils]}
+
+
+def resume_streaming(st):
+    """Ce que l'interface montre d'un modèle qui tournerait en lisant ses poids sur le disque."""
+    return {"tokens_s": st["tokens_s"], "moe": st["moe"], "format": st["format"], "lent": st["lent"],
+            "premier_mot_s": st["premier_mot_s"], "taille_octets": st["taille_octets"], "place_disque": st["place_disque"],
+            "disque_libre": st["disque_libre"], "debit_disque_go_s": st["debit_disque_go_s"], "debit_mesure": st["debit_mesure"],
+            "calibre": st.get("calibre")}
 
 
 # --- API compatible OpenAI : les modèles déjà chargés sur les edges, pour d'autres applications -----------------------
@@ -1030,16 +1083,30 @@ async def api_fiche(depot: str):
     return {**fiche, "stock": stock}
 
 
-def _profil_appareil(e):
+def _formats_presents(appareil_id, depot):
+    """Versions de ce dépôt déjà sur l'appareil : envoyées, ou dont les poids y sont entiers (envoi coupé avant la fin)."""
+    envoyes = {i.split(":", 1)[1] for x in etat.stockage.installations(appareil_id) if (i := x["modele"]).startswith(f"{depot}:")}
+    sur_place = {m["format"] for m in etat.stockage.modeles() if m["depot"] == depot
+                 and etat.execution.present(appareil_id, m, projecteur=False)}
+    return sorted(envoyes | sur_place)
+
+
+def _profil_appareil(e, depot=None):
+    """Ce qui décide ce qu'un appareil peut faire tourner. depot : les versions de ce dépôt déjà sur l'appareil ne
+    demandent pas de place sur son disque."""
     mesure = e.get("mesure") or {}
     mat = e["materiel"] or {}
+    presents = _formats_presents(e["id"], depot) if depot else []
+    calibrage = etat.execution.calibrage_streaming(e["id"])
     return {"ram_totale": mat.get("ram_totale") or 0,
             "ram_disponible": E.ram_hors_moteur(e),
             "acceleration": e["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"), "sans_dotprod": O.sans_dotprod(mat),
             "bande_passante_go_s": e["fiche"].get("bande_passante_go_s"), "rendement": e.get("rendement"),
             "surcout_moteur": e.get("surcout_moteur"), "compat": e.get("compat"),
             "debit_disque_go_s": (mat.get("disque") or {}).get("debit_lecture_go_s"),
-            "support_disque": (mat.get("disque") or {}).get("support")}
+            "support_disque": (mat.get("disque") or {}).get("support"),
+            "disque_libre": mesure.get("disque_libre"), "formats_presents": presents,
+            "calibrage_streaming": calibrage}
 
 
 def _qualite(depot):
@@ -1064,7 +1131,7 @@ async def api_optimiser(corps: dict):
         e = etat.concentrateur.etat(id_)
         if not e or not (e["materiel"] or {}).get("ram_totale"):
             continue
-        r = O.proposer(fiche["architecture"], fiche["versions"], _profil_appareil(e), corps.get("objectif", "equilibre"),
+        r = O.proposer(fiche["architecture"], fiche["versions"], _profil_appareil(e, depot), corps.get("objectif", "equilibre"),
                        corps.get("contexte", 4096), _qualite(depot), corps.get("imposer"))
         if r["proposition"]:
             r["commande"] = O.arguments_llama(r["proposition"], f"<modèles>/{r['proposition']['format']}.gguf")
@@ -1237,6 +1304,39 @@ async def api_telecharger(corps: dict):
     return {"tache": id_}
 
 
+@app.get("/api/stock/brouillon")
+async def api_brouillon_disponible(modele: str):
+    """Brouillon (décodage spéculatif) d'un modèle du stock : déjà là, à télécharger, ou aucun."""
+    m = etat.stockage.modele(modele)
+    if not m:
+        raise HTTPException(404, "modèle absent du stock du PC")
+    gain = round(E.gain_speculatif(m.get("architecture")), 2)
+    if m.get("brouillon"):
+        return {"etat": "present", "brouillon": m["brouillon"], "gain": gain}
+    try:
+        fiche = await etat.catalogue.fiche(m["depot"])
+    except Exception:  # noqa: BLE001 - hors ligne, dépôt retiré : pas de brouillon proposé
+        return {"etat": "aucun", "brouillon": None}
+    v = next((x for x in fiche["versions"] if x["format"] == m["format"]), None) or (fiche["versions"] or [{}])[0]
+    b = v.get("brouillon")
+    return {"etat": "a_telecharger" if b else "aucun", "brouillon": b, "gain": gain}
+
+
+@app.post("/api/stock/brouillon")
+async def api_brouillon_telecharger(corps: dict):
+    m = etat.stockage.modele(corps.get("modele", ""))
+    if not m:
+        raise HTTPException(404, "modèle absent du stock du PC")
+    if m.get("brouillon"):
+        return {"tache": None}
+    dispo = await api_brouillon_disponible(m["id"])
+    if not dispo["brouillon"]:
+        raise HTTPException(404, "ce modèle n'a pas de brouillon publié")
+    id_ = etat.taches.lancer("telechargement", lambda ctx: etat.stock.telecharger_brouillon(ctx, m, dispo["brouillon"]),
+                             modele=m["id"], parametres={"depot": m["depot"], "format": m["format"], "brouillon": True})
+    return {"tache": id_}
+
+
 @app.post("/api/stock/preparer")
 async def api_preparer(corps: dict):
     """Rend une version disponible dans le stock du PC, en une seule tâche : téléchargement,
@@ -1333,7 +1433,8 @@ async def api_creer_discussion(corps: dict):
         if not g:
             raise HTTPException(404, "groupe introuvable")
         reglages = {**reglages, "groupe": g["id"]}
-        decoupe = etat.execution.decoupage_groupe(g["id"], corps["modele"]) if reglages.get("mode_groupe") != "repartir" else None
+        decoupe = etat.execution.decoupage_groupe(g["id"], corps["modele"], bool(reglages.get("streaming"))) \
+            if reglages.get("mode_groupe") != "repartir" else None
         appareil = decoupe[0] if decoupe else next(
             (c["id"] for c in etat.execution.candidats_groupe(g["id"], corps["modele"]) if not c["exclu"]), g["membres"][0])
     id_ = etat.stockage.creer_discussion(appareil, corps["modele"], reglages)
@@ -1386,7 +1487,7 @@ async def api_message(id_: str, corps: dict):
     modele = etat.stockage.modele(d["modele"]) or {}
     if modele.get("categorie") == "generation":      # Discuter avec un modèle d'images : le message est la description de l'image
         return {"tache": etat.media.lancer_dans_discussion(id_, corps["contenu"], corps.get("reglages_image"))}
-    tache = etat.execution.lancer_reponse(id_, corps["contenu"], corps.get("image"))
+    tache = etat.execution.lancer_reponse(id_, corps.get("contenu") or "", corps.get("image"), bool(corps.get("relancer")))
     return {"tache": tache}
 
 

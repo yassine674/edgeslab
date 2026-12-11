@@ -5,8 +5,8 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, rechargerStock, toast, useEtat } from "../api";
 import { langueActuelle } from "../i18n";
-import { Avatar } from "../pages/Explorer";
-import { compact, lien, nombre, octets, parametres } from "../outils";
+import { Avatar } from "./Avatar";
+import { attente, compact, lien, octets, parametres, vitesse as lisible } from "../outils";
 import { Squelette, Verdict } from "./commun";
 
 const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
@@ -67,6 +67,9 @@ export function ApercuModele({ depot, appareil, fermer, voisin }: { depot: strin
   const urlFiche = `/modeles/fiche?depot=${encodeURIComponent(depot)}`;
   const urlUtiliser = p ? `/modeles/optimiser?depot=${encodeURIComponent(depot)}&appareil=${p.appareil}` : "";
   const vitesse = conseil?.vitesse_estimee ?? p?.streaming?.tokens_s ?? null;
+  const st = !conseil ? p?.streaming ?? null : null;
+  const present = conseille ? stock.find((m) => m.depot === depot && m.format === conseille) : undefined;
+  const urlDiscuter = present && p ? `/discuter?${new URLSearchParams({ modele: present.id, appareil: p.appareil })}` : "";
 
   return createPortal(
     <>
@@ -111,16 +114,30 @@ export function ApercuModele({ depot, appareil, fermer, voisin }: { depot: strin
                     <>
                       <dl>
                         <div><dt>{fr("Version conseillée", "Recommended version")}</dt><dd>{conseille}</dd></div>
-                        <div><dt>{fr("Mémoire", "Memory")}</dt><dd>{conseil ? `≈ ${octets(conseil.estimation.total)}` : fr("lu depuis le disque", "streamed")}</dd></div>
-                        <div><dt>{fr("Vitesse estimée", "Estimated speed")}</dt><dd>{vitesse ? (vitesse >= 1 ? `≈ ${nombre(vitesse, 1)} tok/s` : `≈ ${nombre(1 / vitesse, 0)} s/token`) : "–"}</dd></div>
+                        <div><dt>{fr("Mémoire", "Memory")}</dt><dd>{conseil ? `≈ ${octets(conseil.estimation.total)}` : fr("lue sur le disque", "read from disk")}</dd></div>
+                        <div><dt>{fr("Vitesse estimée", "Estimated speed")}</dt><dd>{vitesse ? `≈ ${lisible(vitesse)}` : "–"}</dd></div>
+                        {st?.premier_mot_s != null && <div><dt>{fr("Premier mot", "First word")}</dt><dd>≈ {attente(st.premier_mot_s)}</dd></div>}
                       </dl>
+                      {st && (
+                        <p className="ap-note">
+                          {fr("Trop gros pour la mémoire : en streaming, les poids sont lus sur le disque au fil de la réponse.", "Too big for memory: streamed, the weights are read from disk while answering.")}
+                          {st.lent ? ` ${fr("Lent : pour une question où l'on peut attendre.", "Slow: for a question that can wait.")}` : ""}
+                        </p>
+                      )}
                       <div className="ap-actions">
-                        <a className="btn principal" href={urlUtiliser} onClick={(e) => lien(e, urlUtiliser)}><Play size={13} strokeWidth={2.2} /> {fr("Utiliser sur", "Use on")} {appareils[p.appareil]?.nom}</a>
+                        {st ? (
+                          urlDiscuter && <a className="btn principal" href={urlDiscuter} onClick={(e) => lien(e, urlDiscuter)}><Play size={13} strokeWidth={2.2} /> {fr("Discuter en streaming", "Chat streamed")}</a>
+                        ) : (
+                          <a className="btn principal" href={urlUtiliser} onClick={(e) => lien(e, urlUtiliser)}><Play size={13} strokeWidth={2.2} /> {fr("Utiliser sur", "Use on")} {appareils[p.appareil]?.nom}</a>
+                        )}
                         {!enStock.has(conseille) && !enCours(conseille) && (
                           <button type="button" className="btn" onClick={() => telecharger(conseille)}><Download size={13} /> {fr("Télécharger", "Download")}</button>
                         )}
                       </div>
                     </>
+                  ) : p.refus_streaming ? (
+                    <p>{fr(`Trop gros pour la mémoire, et son fichier (${octets(p.refus_streaming.requis)}) dépasse la place libre du disque (${octets(p.refus_streaming.libre)}).`,
+                      `Too big for memory, and its file (${octets(p.refus_streaming.requis)}) exceeds the free disk space (${octets(p.refus_streaming.libre)}).`)}</p>
                   ) : (
                     <p>{fr("Aucune version de ce modèle ne tient sur cet appareil.", "No version of this model fits this device.")}</p>
                   )}

@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { Appareil } from "../api";
 import { useToasts } from "../api";
 import { langueActuelle, t } from "../i18n";
-import { identite, lien } from "../outils";
+import { attente, identite, lien, nombre, vitesse } from "../outils";
 
 export function MarqueAppareil({ a, petite = false }: { a: Pick<Appareil, "id" | "fiche"> & Partial<Appareil>; petite?: boolean }) {
   const f = a.fiche?.famille;
@@ -29,11 +29,48 @@ export function Barre({ titre, fil, actions }: { titre: ReactNode; fil?: ReactNo
 
 // à côté d'une erreur de mémoire : la recherche, limitée à ce qui tient sur cette cible
 export function ModeleQuiTient({ cible }: { cible: string }) {
-  const adresse = `/modeles/choisir?appareil=${encodeURIComponent(cible)}&etape=2`;
+  const adresse = `/modeles/rechercher?pour=${encodeURIComponent(cible)}`;
   return (
     <a className="btn petit" href={adresse} onClick={(e) => lien(e, adresse)}>
       {langueActuelle() === "fr" ? "Choisir un autre modèle" : "Pick another model"}
     </a>
+  );
+}
+
+// un modèle trop gros pour la mémoire qui peut tourner en lisant ses poids sur le disque : ce que ça coûte, et le choix
+// calibre : nombre de réponses en streaming de cet appareil sur lesquelles l'estimation est recalée
+export type Streaming = { tokens_s: number; premier_mot_s?: number | null; lent?: boolean; debit_disque_go_s?: number; debit_mesure?: boolean; calibre?: number | null };
+
+export function ChoixStreaming({ st, cible, actif, basculer, lignes }: { st: Streaming; cible: string; actif: boolean; basculer: (v: boolean) => void; lignes?: ReactNode }) {
+  const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
+  return (
+    <div className="st-choix" data-actif={actif || undefined}>
+      <div className="st-tete">
+        <b>{fr(`Trop gros pour la mémoire de ${cible}`, `Too big for ${cible}'s memory`)}</b>
+        <button type="button" className="st-bascule" aria-pressed={actif} onClick={() => basculer(!actif)}>
+          <span className="st-piste" aria-hidden="true"><span /></span>
+          {fr("Lancer en streaming", "Run streamed")}
+        </button>
+      </div>
+      <p>
+        {fr("En streaming, les poids sont lus sur le disque au fil de la réponse.", "Streamed, the weights are read from disk while answering.")}
+      </p>
+      <dl className="st-chiffres">
+        <div><dt>{fr("Vitesse", "Speed")}</dt><dd className="num">≈ {vitesse(st.tokens_s)}</dd></div>
+        {st.premier_mot_s != null && <div><dt>{fr("Premier mot", "First word")}</dt><dd className="num">≈ {attente(st.premier_mot_s)}</dd></div>}
+        {st.debit_disque_go_s != null && (
+          <div><dt>{fr("Disque", "Disk")}</dt><dd className="num">{nombre(st.debit_disque_go_s, 2)} {fr("Go/s", "GB/s")} <small>{st.debit_mesure ? fr("mesuré", "measured") : fr("supposé", "assumed")}</small></dd></div>
+        )}
+      </dl>
+      {st.calibre ? (
+        <p className="tres-faible petit">
+          {fr(`Recalé sur ${st.calibre} réponse${st.calibre > 1 ? "s" : ""} en streaming de cet appareil : sur carte SD, les lectures dispersées sont bien plus lentes que le débit continu.`,
+            `Calibrated on ${st.calibre} streamed answer${st.calibre > 1 ? "s" : ""} from this device: on an SD card, scattered reads are much slower than sequential throughput.`)}
+        </p>
+      ) : null}
+      {lignes}
+      {st.lent && <p className="gd-alerte">{fr("Lent : pour une question où l'on peut attendre la réponse.", "Slow: for a question that can wait for its answer.")}</p>}
+    </div>
   );
 }
 
