@@ -355,7 +355,10 @@ function DiscussionOuverte({ id }: { id: string }) {
         setFlux((f) => f && { ...f, lecture: { fait: ev.fait, total: ev.total } });
       } else if (ev.type === "termine" || ev.type === "erreur" || ev.type === "annule" || ev.type === "etat") {
         if (ev.type === "erreur") toast(ev.message, "erreur");
-        if (ev.type === "erreur" && ev.code === "trop_gros") setTropGros(ev.message);
+        if (ev.type === "erreur") {
+          setTropGros(ev.message);
+          api<any>(`/api/taches/${tacheId}/remedes`).then((r) => setRemedes(r.corrections ?? []), () => {});
+        }
         setTache(null);
         setFlux(null);
         charger();
@@ -365,6 +368,22 @@ function DiscussionOuverte({ id }: { id: string }) {
 
   const estImage = stock.find((m) => m.id === d?.modele)?.categorie === "generation";
   const [plus, setPlus] = useState(false);
+  const [remedes, setRemedes] = useState<any[]>([]);
+  async function reparer(a: any) {
+    try {
+      if (a.type === "streaming") return relancerEnStreaming();
+      if (a.type === "lien") return naviguer(a.url);
+      if (a.type === "appel") await api(a.url, { methode: a.methode, corps: a.corps ?? {} });
+      setRemedes([]);
+      if (a.type === "relancer" || a.relancer) {
+        const r = await api(`/api/discussions/${id}/messages`, { corps: { relancer: true } });
+        await charger();
+        suivre(r.tache);
+      } else toast(fr("Fait", "Done"));
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
   const [imageReg, setImageReg] = useState({ etapes: 4, graine: "", taille: 512 });
 
   // le modèle s'est révélé trop gros : la même question, relancée en lisant les poids sur le disque
@@ -483,10 +502,10 @@ function DiscussionOuverte({ id }: { id: string }) {
                 <div className="erreur-bloc" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
                   {tropGros}
                   <span style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                    {/streaming/.test(tropGros) && !d.reglages?.streaming && (
-                      <button className="btn principal petit" onClick={relancerEnStreaming}>{fr("Relancer en streaming", "Retry streamed")}</button>
-                    )}
-                    <ModeleQuiTient cible={d.reglages?.groupe ? `groupe:${d.reglages.groupe}` : d.appareil} />
+                    {remedes.filter((c) => c.action.type !== "conseil").map((c, i) => (
+                      <button key={i} className={`btn petit${i === 0 ? " principal" : ""}`} title={c.pourquoi} onClick={() => reparer(c.action)}>{c.titre}</button>
+                    ))}
+                    {remedes.filter((c) => c.action.type === "conseil").map((c, i) => <span key={"c" + i} className="petit">{c.pourquoi}</span>)}
                   </span>
                 </div>
               )}
@@ -683,7 +702,7 @@ function PanneauDirect({ a, d, vitesseLive, derniere }: { a: any; d: any; vitess
       <a href={`/appareils/${a.id}`} onClick={(e) => lien(e, `/appareils/${a.id}`)} style={{ display: "grid", gap: 10, justifyItems: "start", color: "var(--ink)" }}>
         <MiniEcran a={a} />
         <div>
-          <div className="gras" style={{ display: "flex", alignItems: "center", gap: 8 }}>{a.nom}<Orbe etat={etatOrbe(a, taches)} taille={12} /></div>
+          <div className="gras" style={{ display: "flex", alignItems: "center", gap: 6 }}>{a.nom}<Orbe etat={etatOrbe(a, taches)} taille={20} /></div>
           <div className="tres-faible petit">{a.fiche.nom_carte}</div>
         </div>
       </a>

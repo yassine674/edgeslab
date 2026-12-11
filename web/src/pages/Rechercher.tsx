@@ -58,13 +58,13 @@ function sans(phrase: string, mots: string) {
   const i = phrase.toLowerCase().indexOf(mots.toLowerCase());
   return (i < 0 ? phrase : phrase.slice(0, i) + " " + phrase.slice(i + mots.length)).replace(/\s+/g, " ").trim();
 }
-type Reco = { depot: string; nom: string; format: string; vitesse: number | null; memoire: number; verdict: string; nb_param: number; alertes: string[]; streaming?: Streaming };
+type Reco = { depot: string; nom: string; format: string; vitesse: number | null; memoire: number; verdict: string; nb_param: number; alertes: string[]; raisons?: string[]; moe?: boolean; vitesse_mesuree?: boolean; streaming?: Streaming };
 type Guide = { appareils: { appareil: string; recommandes: Reco[] }[]; etapes: { a_lire?: number }[] };
 type Cible = { id: string; nom: string; groupe: boolean; budget: { utilisable: number }; disque: { debit_go_s: number; mesure: boolean } };
 
 // ce qui est montré d'un modèle sur l'appareil choisi
-type Fit = { verdict: string; format: string | null; memoire?: number | null; vitesse?: number | null; streaming?: Streaming | null; refus?: boolean };
-type Ligne = { depot: string; auteur: string; nom: string; nb_param: number | null; moe?: boolean; telechargements?: number; likes?: number; fit: Fit | "calcul" | "inconnu"; alerte?: string };
+type Fit = { verdict: string; format: string | null; memoire?: number | null; vitesse?: number | null; streaming?: Streaming | null; refus?: boolean; mesuree?: boolean };
+type Ligne = { depot: string; auteur: string; nom: string; nb_param: number | null; moe?: boolean; telechargements?: number; likes?: number; fit: Fit | "calcul" | "inconnu"; alerte?: string; raisons?: string[] };
 
 function Ajustement({ f }: { f: Ligne["fit"] }) {
   if (f === "calcul") return <span className="rs-fit"><Squelette h={14} l={150} /></span>;
@@ -92,7 +92,7 @@ function Ajustement({ f }: { f: Ligne["fit"] }) {
       <span className="rs-detail num">
         {f.format}
         {f.memoire ? ` · ${octets(f.memoire)}` : ""}
-        {f.vitesse ? ` · ≈ ${vitesse(f.vitesse)}` : ""}
+        {f.vitesse ? (f.mesuree ? ` · ${vitesse(f.vitesse)} ${fr("mesurés", "measured")}` : ` · ≈ ${vitesse(f.vitesse)}`) : ""}
       </span>
     </span>
   );
@@ -129,12 +129,13 @@ function LigneModele({ x, pour, ouvert, ouvrir }: { x: Ligne; pour: string; ouve
       <a className="rs-principal" href={url} onClick={(e) => ouvrir(e, x.depot)}>
         <Avatar auteur={x.auteur} nom={x.nom} />
         <span className="rs-nom">
-          <b title={x.depot}>{x.nom}</b>
+          <b title={[x.depot, ...(x.raisons ?? [])].join("\n")}>{x.nom}</b>
           <small>
             {x.auteur}
             {x.nb_param ? ` · ${parametres(x.nb_param)}` : ""}
             {x.moe ? " · MoE" : ""}
-            {x.alerte && !(typeof x.fit === "object" && x.fit.verdict === "streaming") ? <em> · {x.alerte}</em> : null}
+            {x.alerte && !(typeof x.fit === "object" && x.fit.verdict === "streaming") ? <em> · {x.alerte}</em>
+              : x.raisons?.[0] ? <span className="rs-pourquoi"> · {x.raisons[0].replace(/\.$/, "")}</span> : null}
           </small>
         </span>
         {x.telechargements != null && (
@@ -350,8 +351,10 @@ export function Rechercher() {
   const visibles = (pour ? lignesHF.filter((l) => garde(l.fit)) : lignesHF).filter((l) => sousMemoire(l.fit));
   const enCalcul = pour && afficher !== "0" ? lignesHF.filter((l) => l.fit === "calcul").length : 0;
   const recos: Ligne[] = reco.liste.slice(0, 5).map((r) => ({
-    depot: r.depot, auteur: r.depot.split("/")[0], nom: r.nom.replace(/-GGUF$/i, ""), nb_param: r.nb_param, alerte: r.alertes?.[0]?.replace(/\.$/, ""),
+    depot: r.depot, auteur: r.depot.split("/")[0], nom: r.nom.replace(/-GGUF$/i, ""), nb_param: r.nb_param, moe: r.moe, alerte: r.alertes?.[0]?.replace(/\.$/, ""),
+    raisons: r.raisons?.filter((t) => !/tokens\/s/.test(t)),
     fit: { verdict: r.verdict, format: r.format, memoire: r.verdict === "streaming" ? null : r.memoire, vitesse: r.verdict === "streaming" ? null : r.vitesse,
+           mesuree: !!r.vitesse_mesuree,
            streaming: r.streaming ? { ...r.streaming, tokens_s: r.vitesse ?? 0 } : null },
   }));
 

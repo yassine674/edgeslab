@@ -370,6 +370,10 @@ class Stockage:
     def ajouter_vitesse(self, **champs):
         self._inserer("vitesses", {"cree": time.time(), **champs})
 
+    def vitesses_recentes(self, limite=2000):
+        """Vitesses mesurées à chaque réponse, tous appareils, les plus récentes d'abord."""
+        return self._tous("SELECT * FROM vitesses ORDER BY cree DESC LIMIT ?", (limite,))
+
     def vitesses(self, appareil, limite=200, modele=None):
         """Dernières vitesses mesurées de l'appareil, la plus récente en premier."""
         if modele:

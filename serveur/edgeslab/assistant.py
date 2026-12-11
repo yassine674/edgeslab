@@ -9,6 +9,7 @@
 #   - la vitesse est mesurée si un test rapide ou général a déjà tourné sur l'appareil avec cette
 #     version, sinon estimée (≈) à partir de la bande passante mémoire de la carte.
 import math
+import re
 
 from . import estimation as E
 from . import optimisation as O
@@ -41,6 +42,27 @@ def _o(n):
     return f"{n / 1024 ** 3:.1f} Go".replace(".", ",") if n >= 1024 ** 3 else f"{n / 1024 ** 2:.0f} Mo"
 
 
+# En dessous, un modèle ne tient pas une discussion utile (il répète, invente, perd la question) : il n'est proposé
+# que si on le cherche par son nom.
+PLANCHER_PARAMETRES = 300e6
+USAGES_ECRITS = ("discussion", "redaction", "code", "raisonnement")
+# Éditeurs connus : modèles officiels et quantifieurs qui publient des GGUF vérifiés depuis longtemps.
+EDITEURS_FIABLES = {
+    "bartowski", "unsloth", "ggml-org", "lmstudio-community", "mradermacher", "thebloke", "quantfactory", "second-state",
+    "qwen", "meta-llama", "google", "microsoft", "mistralai", "ibm-granite", "liquidai", "allenai", "huggingfacetb",
+    "deepseek-ai", "nvidia", "tiiuae", "openai", "nousresearch", "01-ai", "internlm", "thudm", "zai-org", "baidu",
+    "tencent", "stabilityai", "apple", "moonshotai", "minimaxai", "arcee-ai", "cohereforai", "upstage", "openbmb", "nomic-ai",
+}
+# Mots qui signalent un modèle réglé pour une seule tâche : déconseillé pour une discussion générale.
+SPECIALISE = re.compile(r"(?i)(sql|grammar|correction|classif|summari[sz]|translat|ner\b|reward|guard|safety|uncensored|abliterat"
+                        r"|roleplay|\brp\b|nsfw|erotic|tts|asr|ocr|embed|rerank|tool-?call|function-?call|medical|legal|finance)")
+TELECHARGEMENTS_CONFIANCE = 1000
+
+
+def editeur(depot):
+    return (depot or "").split("/", 1)[0].lower()
+
+
 def note_qualite(nb_param):
     """100 M de paramètres -> 0, 4 Md -> 1 (échelle logarithmique) : sur ces petites tailles, un
     modèle plus gros comprend et écrit nettement mieux."""
@@ -65,6 +87,20 @@ def vitesses_mesurees(taches):
         if t.get("sous_type") in ("rapide", "general") and t.get("etat") == "termine" and r.get("ecriture_tokens_s"):
             par_cle.setdefault((t.get("appareil"), t.get("modele")), []).append(r["ecriture_tokens_s"])
     return {k: sorted(v)[len(v) // 2] for k, v in par_cle.items()}
+
+
+def vitesses_des_reponses(lignes, groupes=()):
+    """Vitesses relevées à chaque réponse d'une discussion (table vitesses) -> {(appareil, modèle): tokens/s (médiane)}.
+    Une réponse d'un modèle découpé compte pour le groupe dont l'appareil principal fait partie ; les mesures faussées
+    (mémoire pleine, bridage) sont écartées."""
+    par_cle = {}
+    for v in lignes:
+        if v.get("degrade") or not v.get("ecriture"):
+            continue
+        cles = [f"groupe:{g['id']}" for g in groupes if v["appareil"] in g["membres"]] if v.get("reparti") else [v["appareil"]]
+        for c in cles:
+            par_cle.setdefault((c, v["modele"]), []).append(v["ecriture"])
+    return {k: sorted(x)[len(x) // 2] for k, x in par_cle.items()}
 
 
 def evaluer(modele, appareil, besoin, mesurees=None):
@@ -92,8 +128,16 @@ def evaluer(modele, appareil, besoin, mesurees=None):
     utilisable = E.budget(appareil["profil"]["ram_totale"], appareil["profil"]["ram_disponible"])["utilisable"]
     total = p["estimation"]["total"]
 
-    bits = E.bits(p["format"], p["version"]["taille_octets"], modele.get("nb_param"))
-    q = note_qualite(modele.get("nb_param")) * facteur_compression(bits)
+    arch = modele.get("architecture") or {}
+    nb_param = modele.get("nb_param")
+    if usage in USAGES_ECRITS and nb_param and nb_param < PLANCHER_PARAMETRES and not besoin.get("precis"):
+        return None
+    actifs = E.parametres_actifs({**arch, "nb_param": nb_param, "depot": modele.get("depot")})
+    moe = bool(actifs and nb_param and actifs < 0.9 * nb_param)
+    bits = E.bits(p["format"], p["version"]["taille_octets"], nb_param)
+    # un mélange d'experts répond à peu près comme un modèle dense de taille √(total × actifs)
+    efficaces = math.sqrt(nb_param * actifs) if moe else nb_param
+    q = note_qualite(efficaces) * facteur_compression(bits)
     v = 0.5 if not seuil or not vitesse else min(1.0, vitesse / seuil)
     leger = max(0.0, 1 - total / utilisable) if utilisable else 0.0
     note = prio["vitesse"] * v + prio["qualite"] * q + prio["legerete"] * leger
@@ -101,8 +145,23 @@ def evaluer(modele, appareil, besoin, mesurees=None):
         note = 0.6 * q + 0.4 * leger
 
     raisons, alertes = [], []
+    if moe:
+        raisons.append(f"Mélange d'experts : {_n(nb_param / 1e9)} Md de paramètres, environ {_n(actifs / 1e9)} Md utilisés par token "
+                       "(répond comme un gros modèle, écrit à la vitesse d'un petit).")
+    if (hybride := E.ARCHS_HYBRIDES.get(arch.get("architecture"))):
+        raisons.append(f"Architecture hybride ({hybride}) : cache KV bien plus petit sur les longs textes.")
     if usage == "raisonnement":
         raisons.append("Mode réflexion : le modèle raisonne avant de répondre.")
+    if usage in USAGES_ECRITS and not besoin.get("precis") and SPECIALISE.search(modele["depot"].split("/", 1)[-1]):
+        note *= 0.55
+        alertes.append("Réglé pour une tâche précise (d'après son nom) : peu adapté à une discussion générale.")
+    if editeur(modele["depot"]) in EDITEURS_FIABLES:
+        raisons.append(f"Publié par {modele['depot'].split('/', 1)[0]}, éditeur reconnu.")
+    else:
+        note *= 0.85
+        if (modele.get("telechargements") or 0) < TELECHARGEMENTS_CONFIANCE:
+            note *= 0.85
+            alertes.append("Éditeur peu connu et peu téléchargé : qualité non vérifiée.")
     if francais and modele.get("francais") == "oui":
         src = modele.get("source_langues") or ""
         raisons.append(f"Parle français d'après la {src[0].lower() + src[1:]}" if src else "Parle français.")
@@ -129,6 +188,7 @@ def evaluer(modele, appareil, besoin, mesurees=None):
 
     return {"depot": modele["depot"], "nom": modele["nom"], "format": p["format"], "modele": id_modele,
             "note": round(100 * note), "vitesse": vitesse if seuil else None, "vitesse_mesuree": bool(mesuree), "memoire": total,
+            "moe": moe, "actifs": actifs if moe else None, "hybride": E.ARCHS_HYBRIDES.get(arch.get("architecture")),
             "utilisable": utilisable, "verdict": p["verdict"], "contexte": p["contexte"], "nb_param": modele.get("nb_param"),
             "raisons": raisons, "alertes": alertes}
 

@@ -284,8 +284,9 @@ class Execution:
         recent = variante == MO.GROUPE
         disque = mat.get("disque") or {}
         appareil = {"ram_totale": (mat.get("ram_totale") or mesure.get("ram_totale") or 0) + sum(totale(e) for e in aides),
-                    "ram_disponible": E.ram_hors_moteur(etat)
-                    + sum(libre(e) for e in aides),
+                    # s'il sert d'aide à un autre modèle découpé, ce découpage s'arrête avant le lancement (liberer) :
+                    # la mémoire de son serveur d'aide compte comme libre
+                    "ram_disponible": libre(etat) + sum(libre(e) for e in aides),
                     # moteur récent de secours : processeur seul, sans la compatibilité de l'ancien moteur CUDA
                     "acceleration": "cpu" if recent else etat["acceleration"], "coeurs": mat.get("coeurs_physiques") or mat.get("coeurs"),
                     "sans_dotprod": O.sans_dotprod(mat), "bande_passante_go_s": etat["fiche"].get("bande_passante_go_s"),

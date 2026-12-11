@@ -93,3 +93,59 @@ def test_streaming_accepte_garde_les_modeles_trop_gros_en_ram():
     e = en_streaming[0]
     assert e["streaming"]["debit_disque_go_s"] > 0 and e["vitesse_mesuree"] is False
     assert any("disque" in r for r in e["raisons"])
+
+
+# --- choix intelligent : plancher, mélange d'experts, éditeur, spécialisation, vitesses mesurées en discussion ---
+
+def candidat(depot, nb_param, taille, arch=None, telechargements=50_000, usages=("discussion",)):
+    archi = {"architecture": "llama", "nom": depot.split("/")[-1], "nb_param": nb_param, "num_layers": 24, "num_heads": 16,
+             "num_kv_heads": 8, "head_dim": 64, "embedding": 1024, "context_max": 32768, "sliding_window": None,
+             "vocab": 32000, "experts": None, "experts_actifs": None, **(arch or {})}
+    return {"depot": depot, "nom": depot.split("/")[-1], "nb_param": nb_param, "usages": list(usages), "francais": "oui",
+            "source_langues": "Fiche officielle", "telechargements": telechargements, "architecture": archi,
+            "versions": [{"format": "Q4_K_M", "taille_octets": taille, "fichiers": ["x.gguf"]}]}
+
+
+def test_un_modele_minuscule_n_est_pas_propose_pour_discuter():
+    petit = candidat("bartowski/Tiny-67M-GGUF", 67e6, 50_000_000)
+    assert A.evaluer(petit, appareil(), {"usage": "discussion"}) is None
+    assert A.evaluer(petit, appareil(), {"usage": "discussion", "precis": True}) is not None   # cherché par son nom
+
+
+def test_un_melange_d_experts_ecrit_a_la_vitesse_de_ses_experts_actifs():
+    dense = candidat("bartowski/Dense-7B-GGUF", 7e9, 4_300_000_000)
+    moe = candidat("bartowski/Moe-7B-A1B-GGUF", 7e9, 4_300_000_000, {"experts": 32, "experts_actifs": 4})
+    d, m = A.evaluer(dense, appareil(), {"usage": "discussion"}), A.evaluer(moe, appareil(), {"usage": "discussion"})
+    assert m["moe"] and not d["moe"] and m["actifs"] < 2e9
+    assert m["vitesse"] > 2.5 * d["vitesse"]
+    assert any("Mélange d'experts" in r for r in m["raisons"])
+
+
+def test_architecture_hybride_signalee():
+    h = A.evaluer(candidat("ibm-granite/granite-4.0-h-1b-GGUF", 1.5e9, 1_000_000_000, {"architecture": "granitehybrid"}),
+                  appareil(), {"usage": "discussion"})
+    assert h["hybride"] and any("hybride" in r for r in h["raisons"])
+
+
+def test_editeur_inconnu_et_peu_telecharge_passe_derriere():
+    connu = A.evaluer(candidat("unsloth/Model-1B-GGUF", 1e9, 700_000_000), appareil(), {"usage": "discussion"})
+    inconnu = A.evaluer(candidat("quidam/Model-1B-GGUF", 1e9, 700_000_000, telechargements=12), appareil(), {"usage": "discussion"})
+    assert inconnu["note"] < connu["note"] and inconnu["alertes"]
+    assert any("éditeur reconnu" in r for r in connu["raisons"])
+
+
+def test_un_modele_specialise_passe_derriere_pour_discuter():
+    general = A.evaluer(candidat("bartowski/Model-1B-GGUF", 1e9, 700_000_000), appareil(), {"usage": "discussion"})
+    sql = A.evaluer(candidat("bartowski/Model-1B-SQL-GGUF", 1e9, 700_000_000), appareil(), {"usage": "discussion"})
+    assert sql["note"] < general["note"] and any("tâche précise" in a for a in sql["alertes"])
+
+
+def test_les_vitesses_des_discussions_comptent_comme_mesures():
+    lignes = [{"appareil": "nano", "modele": "m:Q4", "ecriture": v, "degrade": 0, "reparti": 0} for v in (8, 9, 10)]
+    lignes += [{"appareil": "nano", "modele": "m:Q4", "ecriture": 2, "degrade": 1, "reparti": 0},   # mémoire pleine : écartée
+               {"appareil": "nano", "modele": "gros:Q4", "ecriture": 4, "degrade": 0, "reparti": 1}]
+    r = A.vitesses_des_reponses(lignes, [{"id": "g1", "membres": ["nano", "pi"]}])
+    assert r[("nano", "m:Q4")] == 9 and r[("groupe:g1", "gros:Q4")] == 4 and ("nano", "gros:Q4") not in r
+    m = candidat("bartowski/Model-1B-GGUF", 1e9, 700_000_000)
+    e = A.evaluer(m, appareil("nano"), {"usage": "discussion"}, {("nano", "bartowski/Model-1B-GGUF:Q4_K_M"): 7.5})
+    assert e["vitesse"] == 7.5 and e["vitesse_mesuree"]

@@ -81,12 +81,13 @@ async def test_le_curseur_change_les_requetes_de_tri():
     assert all(tri == "trendingScore" for _, _, tri in cat.requetes) and {q for q, _, _ in cat.requetes} == {"coder", "code"}
 
 
-def test_un_groupe_additionne_la_memoire_et_garde_la_bande_passante_la_plus_faible():
+def test_un_groupe_additionne_la_memoire_et_combine_les_bandes_passantes_selon_la_part_de_chacun():
     b = {**APPAREIL, "id": "a2", "nom": "pi", "profil": {**APPAREIL["profil"], "ram_totale": 8 * 1024 ** 3, "ram_disponible": 6 * 1024 ** 3, "bande_passante_go_s": 17}}
     g = GD.groupe([APPAREIL, b])
     assert len(g) == 1 and g[0]["id"] == "groupe" and g[0]["nom"] == "jetson + pi"
     assert g[0]["profil"]["ram_totale"] == 12 * 1024 ** 3 and g[0]["profil"]["ram_disponible"] == 9 * 1024 ** 3
-    assert g[0]["profil"]["bande_passante_go_s"] == 17
+    # 1/3 des poids lus à 25 Go/s, 2/3 à 17 Go/s : moyenne harmonique pondérée ≈ 19 Go/s (entre les deux, plus près du lent)
+    assert g[0]["profil"]["bande_passante_go_s"] == pytest.approx(19.03, abs=0.01)
     assert GD.groupe([APPAREIL]) == [APPAREIL]
 
 

@@ -231,6 +231,8 @@ async def guider(catalogue, besoin, appareils, mesurees, media=(), rapide=False,
             if not groupes:
                 trouves = [d for d in trouves if convient(d, besoin, ram)]
             lus = [m for m in await fiches(catalogue, trouves, usage, besoin.get("francais"), budget, attente) if parle(m)]
+            infos_dl = {d["depot"]: d.get("telechargements") or 0 for d in trouves}
+            lus = [{**m, "telechargements": infos_dl.get(m["depot"], 0)} for m in lus]
         # dépôts trouvés dont la fiche n'est pas encore lue : l'interface redemande, la liste se complète
         etape = {"appareil": a["id"], "nom": a["nom"], "ram": a["profil"]["ram_totale"], "trouves": len(trouves), "lus": len(lus), "a_lire": len(attente)}
         deja = {m["depot"] for m in lus}
@@ -238,7 +240,8 @@ async def guider(catalogue, besoin, appareils, mesurees, media=(), rapide=False,
         retenus = [] if groupes else [s for s in catalogue.selection() if usage in (s.get("usages") or []) and s["depot"] not in deja
                                       and convient({**s, "licence": s.get("licence")}, besoin, ram)]
         etape["selection"] = len(retenus)
-        reco = AS.recommander({**besoin, "usage": usage, "priorite": priorite}, lus + retenus, [a], mesurees, AS.GARDES_GUIDE)[0]
+        reco = AS.recommander({**besoin, "usage": usage, "priorite": priorite, "precis": bool(groupes)}, lus + retenus, [a], mesurees,
+                              AS.GARDES_GUIDE)[0]
         infos = {d["depot"]: d for d in trouves}
         tous = [{**x, **{k: (infos.get(x["depot"]) or {}).get(k) for k in ("correspond", "telechargements", "licence")}}
                 for x in reco["recommandes"] + reco["autres"]]
@@ -253,17 +256,20 @@ async def guider(catalogue, besoin, appareils, mesurees, media=(), rapide=False,
 
 
 def groupe(appareils):
-    """Plusieurs appareils vus comme un seul : les poids se répartissent, donc la mémoire s'additionne ; la vitesse
-    est limitée par le plus lent (couches enchaînées d'un appareil à l'autre)."""
+    """Plusieurs appareils vus comme un seul : les poids se répartissent, donc la mémoire s'additionne. Les couches
+    s'enchaînent d'un appareil à l'autre : chaque token lit la part de chacun à la vitesse de chacun, donc la bande
+    passante du groupe est la moyenne harmonique des bandes passantes, pondérée par la part de mémoire de chacun."""
     if len(appareils) < 2:
         return appareils
     profils = [a["profil"] for a in appareils]
-    bandes = [p["bande_passante_go_s"] for p in profils if p.get("bande_passante_go_s")]
+    avec_bande = [p for p in profils if p.get("bande_passante_go_s")]
+    ram = sum(p["ram_totale"] for p in avec_bande) or 1
+    bande = (1 / sum(p["ram_totale"] / ram / p["bande_passante_go_s"] for p in avec_bande)) if avec_bande else None
     tete = max(appareils, key=lambda a: a["profil"]["ram_totale"])["profil"]
     return [{"id": "groupe", "nom": " + ".join(a["nom"] for a in appareils),
              "profil": {**tete, "ram_totale": sum(p["ram_totale"] for p in profils),
                         "ram_disponible": sum(p["ram_disponible"] or 0 for p in profils),
-                        "bande_passante_go_s": min(bandes) if bandes else None, "coeurs": None}}]
+                        "bande_passante_go_s": round(bande, 2) if bande else None, "coeurs": None}}]
 
 
 async def explorer_phrase(catalogue, phrase, filtres):

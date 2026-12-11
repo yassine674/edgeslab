@@ -77,7 +77,9 @@ def proposer(arch, versions, appareil, objectif="equilibre", contexte_souhaite=4
     for v in candidats_versions:
         bpp = E.bits(v["format"], v["taille_octets"], nb_param)
         perte, source_perte = _perte(v["format"], qualite)
-        vitesse = E.vitesse_estimee(v["taille_octets"], bp, rendement, v["format"], appareil.get("compat"))
+        # un mélange d'experts ne relit que ses experts actifs à chaque token
+        lus = E.octets_lus_par_token(v["taille_octets"], arch.get("experts"), arch.get("experts_actifs"), nb_param, E.nom_complet(arch))
+        vitesse = E.vitesse_estimee(lus, bp, rendement, v["format"], appareil.get("compat"))
         for kv in types_kv:
             flash = (kv != "f16" or accel != "cpu") and not ancien_cuda
             for ctx in contextes:

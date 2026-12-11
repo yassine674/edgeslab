@@ -253,6 +253,28 @@ def nom_complet(arch):
     return " ".join(x for x in ((arch or {}).get("nom"), (arch or {}).get("depot")) if x)
 
 
+# Architectures hybrides : une partie des couches remplace l'attention par un mécanisme à mémoire fixe (état
+# récurrent ou convolution courte). Le cache KV n'existe que pour les couches d'attention, donc il grossit bien moins
+# avec le contexte. Clé : architecture GGUF (general.architecture) -> description courte.
+ARCHS_HYBRIDES = {
+    "granitehybrid": "Mamba-2 + attention", "nemotron_h": "Mamba-2 + attention", "falcon_h1": "Mamba-2 + attention",
+    "jamba": "Mamba + attention", "plamo2": "Mamba + attention", "lfm2": "convolution + attention",
+    "lfm2moe": "convolution + attention", "qwen3next": "Gated DeltaNet + attention", "qwen35": "Gated DeltaNet + attention",
+    "qwen35moe": "Gated DeltaNet + attention", "mamba": "Mamba (sans attention)", "mamba2": "Mamba-2 (sans attention)",
+    "rwkv6": "RWKV (sans attention)", "rwkv7": "RWKV (sans attention)",
+}
+
+
+def parametres_actifs(arch):
+    """Paramètres utilisés pour chaque token : tous pour un modèle dense ; pour un mélange d'experts, la partie dense
+    et les experts actifs (lus dans le nom quand il les donne, « 35B-A3B »)."""
+    arch = arch or {}
+    n = arch.get("nb_param")
+    if not n:
+        return None
+    return int(n * octets_lus_par_token(10 ** 9, arch.get("experts"), arch.get("experts_actifs"), n, nom_complet(arch)) / 10 ** 9)
+
+
 def octets_lus_par_token(poids_octets, experts=None, experts_actifs=None, nb_param=None, nom=None):
     """Octets de poids relus pour produire un token : tout pour un modèle dense ; pour un mélange d'experts, la
     part active (lue dans le nom quand il la donne, sinon partie dense + experts actifs)."""

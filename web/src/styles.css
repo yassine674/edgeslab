@@ -4346,6 +4346,7 @@ a.ex-bouton { text-decoration: none; }
 .rs-nom b { font-size: 13.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rs-nom small { font-size: 12px; color: var(--ink-3); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rs-nom em { font-style: normal; color: color-mix(in oklab, var(--warn) 70%, var(--ink-2)); }
+.rs-nom .rs-pourquoi { color: var(--ink-2); }
 .rs-stats { display: flex; gap: 12px; font-size: 12px; color: var(--ink-3); }
 .rs-stats span { display: inline-flex; align-items: center; gap: 4px; }
 .rs-fit { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px; min-width: 0; font-size: 12.5px; }
@@ -4412,206 +4413,31 @@ a.ex-bouton { text-decoration: none; }
 .rs-note { margin: 0; font-size: 12.5px; color: var(--ink-3); }
 .rs-depot { border-color: var(--accent); }
 
-/* --- orbe d'état d'un edge (components/Orbe.tsx) ----------------------------------------------------------- */
+/* --- orbe d'état d'un edge (components/Orbe.tsx, bibliothèque thinking-orbs) ------------------------------ */
 .orbe {
-  --t: 14px;
-  --c: var(--ok);
   position: relative;
-  display: inline-grid;
-  place-items: center;
-  width: var(--t);
-  height: var(--t);
+  display: inline-block;
   flex: none;
 }
-.orbe > * {
-  grid-area: 1 / 1;
+.orbe-fondu {
+  position: absolute;
+  inset: 0;
+  animation: orbe-fondu 200ms ease-out;
 }
-.orbe-coeur {
-  width: 72%;
-  height: 72%;
-  border-radius: 50%;
-  background:
-    radial-gradient(circle at 34% 30%, rgb(255 255 255 / 0.85) 0 9%, transparent 36%),
-    radial-gradient(circle at 50% 55%, var(--c) 0 52%, color-mix(in srgb, var(--c) 55%, #000) 100%);
-  box-shadow: 0 0 0 0.5px color-mix(in srgb, var(--c) 60%, transparent);
-}
-.orbe-halo {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: radial-gradient(circle, color-mix(in srgb, var(--c) 45%, transparent) 0 40%, transparent 70%);
-  opacity: 0.45;
-}
-.orbe-anneau {
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-  fill: none;
-  stroke: var(--c);
-  stroke-width: 1.6;
-  stroke-linecap: round;
-}
-.orbe-signe {
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: #fff;
-  stroke-width: 2.2;
-  stroke-linecap: round;
-}
-.orbe-signe circle {
-  fill: #fff;
-}
-
-/* disponible : respiration lente */
-.o-repos .orbe-halo {
-  animation: orbe-respire 3.6s ease-in-out infinite;
-}
-/* au travail : la sphère se déforme et tourbillonne, halo plus vif */
-.o-pense {
-  --c: var(--accent);
-}
-.o-pense .orbe-coeur {
-  width: 80%;
-  height: 80%;
-  background:
-    radial-gradient(circle at 30% 28%, rgb(255 255 255 / 0.9) 0 8%, transparent 34%),
-    conic-gradient(from 0deg, var(--c), color-mix(in srgb, var(--c) 40%, #fff), color-mix(in srgb, var(--c) 70%, #000), var(--c));
-  animation: orbe-tourne 1.4s linear infinite, orbe-goutte 2.8s ease-in-out infinite;
-}
-.o-pense .orbe-halo {
-  opacity: 0.7;
-  animation: orbe-pulse 1.4s ease-in-out infinite;
-}
-/* charge un modèle : un arc qui tourne autour de la sphère */
-.o-charge {
-  --c: var(--accent);
-}
-.o-charge .orbe-coeur {
-  width: 50%;
-  height: 50%;
-}
-.o-charge .orbe-anneau circle {
-  stroke-dasharray: 16 40;
-  transform-origin: 10px 10px;
-  animation: orbe-tourne 0.9s linear infinite;
-}
-/* reçoit un fichier : pointillés qui défilent vers la sphère */
-.o-transfert {
-  --c: var(--accent);
-}
-.o-transfert .orbe-coeur {
-  width: 50%;
-  height: 50%;
-}
-.o-transfert .orbe-anneau circle {
-  stroke-dasharray: 2 3.4;
-  animation: orbe-defile 0.8s linear infinite;
-}
-/* porte des couches pour un autre edge : un satellite en orbite */
-.o-aide .orbe-coeur {
-  width: 56%;
-  height: 56%;
-}
-.orbe-satellite {
-  width: 100%;
-  height: 100%;
-  animation: orbe-tourne 2.4s linear infinite;
-}
-.orbe-satellite::before {
-  content: "";
+.orbe-fondu canvas {
   display: block;
-  width: 28%;
-  height: 28%;
-  margin: 0 auto;
-  border-radius: 50%;
-  background: var(--c);
 }
-/* hors ligne : anneau vide et barré, aucun mouvement */
 .o-hors {
-  --c: var(--ink-3);
+  opacity: 0.7;
 }
-.o-hors .orbe-coeur,
-.o-hors .orbe-halo {
-  display: none;
-}
-.o-hors .orbe-anneau {
-  stroke-width: 1.4;
-}
-.o-hors .orbe-signe {
-  stroke: var(--c);
-  stroke-width: 1.4;
-}
-/* erreur : point d'exclamation sur une sphère rouge */
-.o-erreur {
-  --c: var(--danger);
-}
-.o-erreur .orbe-coeur {
-  width: 100%;
-  height: 100%;
-  background: radial-gradient(circle at 50% 55%, var(--c) 0 55%, color-mix(in srgb, var(--c) 65%, #000) 100%);
-}
-.o-erreur .orbe-signe {
-  stroke: #1a0b0d;
-}
-.o-erreur .orbe-signe circle {
-  fill: #1a0b0d;
-}
-.o-erreur .orbe-halo {
-  display: none;
-}
-/* en attente : anneau pointillé lent */
-.o-attente {
-  --c: var(--warn);
-}
-.o-attente .orbe-coeur {
-  width: 46%;
-  height: 46%;
-}
-.o-attente .orbe-anneau circle {
-  stroke-dasharray: 3 3;
-  transform-origin: 10px 10px;
-  animation: orbe-tourne 6s linear infinite;
-}
-
-@keyframes orbe-tourne {
-  to {
-    transform: rotate(1turn);
-  }
-}
-@keyframes orbe-defile {
-  to {
-    stroke-dashoffset: 10.8;
-  }
-}
-@keyframes orbe-respire {
-  50% {
-    opacity: 0.12;
-    transform: scale(0.8);
-  }
-}
-@keyframes orbe-pulse {
-  50% {
-    opacity: 0.3;
-    transform: scale(1.18);
-  }
-}
-@keyframes orbe-goutte {
-  0%, 100% {
-    border-radius: 50%;
-  }
-  33% {
-    border-radius: 56% 44% 52% 48% / 46% 56% 44% 54%;
-  }
-  66% {
-    border-radius: 44% 56% 46% 54% / 54% 44% 56% 46%;
+@keyframes orbe-fondu {
+  from {
+    opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .orbe *,
-  .orbe *::before,
-  .orbe circle {
-    animation: none !important;
+  .orbe-fondu {
+    animation: none;
   }
 }
 

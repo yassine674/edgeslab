@@ -424,6 +424,22 @@ async def api_analyse(id_: str):
             "probleme": e.get("probleme"), "moteur": (e.get("moteur") or {}).get("etat")}
 
 
+@app.get("/api/taches/{id_}/remedes")
+async def api_remedes(id_: str):
+    """Une tâche a échoué : la cause et ce qu'on peut faire en un clic (voir diagnostic.remedes). Les appareils concernés :
+    celui de la tâche, et tous ceux du groupe si la discussion est répartie."""
+    t = etat.stockage.tache(id_)
+    if not t:
+        raise HTTPException(404, "tâche inconnue")
+    ids = [t["appareil"]] if t.get("appareil") else []
+    d = etat.stockage.discussion((t.get("parametres") or {}).get("discussion") or "") if t["type"] == "discussion" else None
+    if d and (groupe := (d.get("reglages") or {}).get("groupe")) and (g := etat.stockage.groupe(groupe)):
+        ids = list(dict.fromkeys([*ids, *g["membres"]]))
+    appareils = [e for i in ids if (e := etat.concentrateur.etat(i))]
+    aides_de = {a: rep.get("modele") for rep in etat.execution.repartitions.values() for a in rep.get("aides", [])}
+    return D.remedes(t.get("message"), (t.get("resultat") or {}).get("code"), appareils, t.get("modele"), aides_de)
+
+
 @app.post("/api/appareils/{id_}/depannage")
 async def api_depannage(id_: str, corps: dict):
     """Dépannage : ce qui a été vérifié, la cause principale, ce qu'on peut faire. {constats?, modele?, vitesse?, attendue?} :
@@ -1261,7 +1277,9 @@ async def api_guide(corps: dict):
     if corps.get("usage") not in GD.USAGES_LIVE and corps.get("usage") not in GD.AUTRES:
         raise HTTPException(422, "usage inconnu")
     appareils = _appareils_de_recherche(corps.get("appareil"))
-    mesurees = AS.vitesses_mesurees(etat.stockage.taches(None, "test", 500))
+    # vitesses mesurées : tests de Benchmark, puis chaque réponse des discussions (plus nombreuses, plus récentes)
+    mesurees = {**AS.vitesses_mesurees(etat.stockage.taches(None, "test", 500)),
+                **AS.vitesses_des_reponses(etat.stockage.vitesses_recentes(), etat.stockage.groupes())}
     en_stock = {m["id"] for m in etat.stockage.modeles()}
     media = [{**m, "en_stock": m["id"] in en_stock} for m in MEDIA]
     return await GD.guider(etat.catalogue, corps, appareils, mesurees, media, rapide=bool(corps.get("rapide")))

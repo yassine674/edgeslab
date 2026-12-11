@@ -6,6 +6,7 @@
 #
 # Un constat : {code, niveau ("probleme" | "attention"), titre, detail, conseil, commande, preuves}
 # (commande : à lancer sur l'appareil, quand le conseil en demande une).
+import re
 import statistics
 
 MIO = 1024 ** 2
@@ -401,3 +402,72 @@ def depannage(en_ligne, constats, appareil, modele=None, vitesse=None, attendue=
     if not constats and en_ligne and modele and vitesse and attendue and vitesse < 0.9 * attendue:
         liste = corrections([{"code": "lent", "niveau": "attention", "titre": "Plus lent que prévu", "detail": "", "conseil": ""}], appareil, modele)
     return {"verdict": verdict, "resume": resume, "verifie": verifie, "cause": cause, "corrections": liste}
+
+
+# --- erreur d'une réponse ou d'un chargement : la cause, puis la réparation en un clic ------------------------------
+# En plus des types de corrections() :
+#   appel     requête à l'API d'EdgesLab, faite par l'interface au clic ({methode, url, corps}) ; relancer : la même
+#             question est reposée juste après
+#   relancer  reposer la même question
+#   streaming reposer la question en lisant les poids sur le disque
+def _court(modele):
+    return (modele or "").split("/")[-1].split(":")[0].removesuffix("-GGUF") or "un autre modèle"
+
+
+def remedes(message, code, appareils, modele=None, aides_de=None):
+    """Erreur (message clair, code) sur ces appareils -> {cause, corrections}. aides_de : {appareil: modèle découpé
+    qu'il aide}."""
+    texte, sortie, aides_de = (message or "").lower(), [], aides_de or {}
+
+    def ajouter(titre, pourquoi, **action):
+        sortie.append({"code": code, "titre": titre, "pourquoi": pourquoi, "action": action})
+
+    hors = [a for a in appareils if not a.get("en_ligne")]
+    for a in hors:
+        ajouter(f"Rebrancher {a['nom']}", f"{a['nom']} ne répond pas : vérifiez qu'il est allumé et relié au réseau. "
+                "EdgesLab le reconnecte tout seul dès qu'il revient.", type="conseil")
+    memoire = code == "trop_gros" or "mémoire" in texte
+    if memoire:
+        for a in appareils:
+            if not a.get("en_ligne"):
+                continue
+            aide, moteur = a.get("aide") or {}, a.get("moteur") or {}
+            if aide:
+                ajouter(f"Arrêter le modèle découpé qui occupe {a['nom']}",
+                        f"{a['nom']} prête {_mo(aide.get('memoire_octets') or 0)} à {_court(aides_de.get(a['id']))}, découpé entre "
+                        "plusieurs appareils. L'arrêter rend cette mémoire.",
+                        type="appel", methode="POST", url=f"/api/appareils/{a['id']}/moteur/arreter", relancer=True)
+            elif moteur.get("etat") == "pret" and moteur.get("modele") and moteur.get("modele") != modele:
+                ajouter(f"Décharger {_court(moteur['modele'])} de {a['nom']}",
+                        f"{_court(moteur['modele'])} est encore chargé et garde {_mo(moteur.get('memoire_octets') or 0)}.",
+                        type="appel", methode="POST", url=f"/api/appareils/{a['id']}/moteur/arreter", relancer=True)
+            ajouter(f"Libérer la mémoire de {a['nom']}",
+                    "Arrête ce qui tourne en arrière-plan sans servir au modèle et vide les caches du système. "
+                    "Réversible depuis la page de l'appareil.",
+                    type="appel", methode="POST", url=f"/api/appareils/{a['id']}/memoire/liberer", relancer=True)
+        if "streaming" in texte:
+            ajouter("Reposer la question en streaming", "Les poids sont lus sur le disque au fil de la réponse : "
+                    "lent, mais le modèle tourne même s'il ne tient pas en mémoire.", type="streaming")
+        if appareils:
+            ajouter("Voir les modèles qui tiennent", "L'Explorer n'affiche que ceux qui tiennent dans la mémoire libre.",
+                    type="lien", url=f"/modeles/catalogue?appareil={appareils[0]['id']}&tient=1")
+    elif code == "moteur" or "ne connaît pas ce type de modèle" in texte or "ne sait pas lire ce modèle" in texte:
+        for a in appareils:
+            ajouter(f"Changer le moteur de {a['nom']}", "Ce modèle est plus récent que le moteur installé. La page de l'appareil "
+                    "propose les moteurs possibles, le plus récent en premier.", type="lien", url=f"/appareils/{a['id']}")
+        if appareils:
+            ajouter("Voir les modèles que cet appareil connaît", "L'Explorer n'affiche que les modèles compatibles.",
+                    type="lien", url=f"/modeles/catalogue?appareil={appareils[0]['id']}&tient=1")
+    elif "incomplet ou abîmé" in texte and modele:
+        for a in appareils:
+            ajouter(f"Supprimer le fichier abîmé de {a['nom']}", "Il est renvoyé tout seul à la question suivante.",
+                    type="appel", methode="POST", url=f"/api/appareils/{a['id']}/supprimer_modele", corps={"modele": modele},
+                    relancer=True)
+    elif "disque" in texte:
+        for a in appareils:
+            ajouter(f"Faire de la place sur {a['nom']}", "Sa page liste les modèles installés : supprimez ceux qui ne servent plus.",
+                    type="lien", url=f"/appareils/{a['id']}")
+    elif not hors and re.search(r"coupé|réessayez|pas de réponse à temps|planté", texte):
+        ajouter("Reposer la question", "Le problème était passager : la même question repart telle quelle.", type="relancer")
+    cause = sortie[0]["pourquoi"] if sortie and sortie[0]["action"]["type"] in ("appel", "conseil") else None
+    return {"cause": cause, "corrections": sortie}

@@ -214,6 +214,9 @@ class Concentrateur:
                 "code": "ancien", "message": "ajouté avec l'ancienne version d'EdgesLab : retirez-le puis ajoutez-le à nouveau"}),
             "activite": self.activites.get(id_),
             "aide": (lien.rpc if lien and lien.rpc.get("actif") else None),
+            # version de l'agent sur l'appareil ; « a_jour » : la même que celle du PC (sinon la mise à jour est en cours)
+            "agent": {"version": (getattr(lien, "bonjour", None) or {}).get("version"),
+                      "a_jour": (getattr(lien, "bonjour", None) or {}).get("version") == self.version} if lien else None,
             # ce qui freine l'appareil en ce moment (30 dernières secondes de mesures, moteur)
             "sante": D.trier(D.sante(list(lien.mesures)[-30:], lien.moteur, acceleration) + self.derives.get(id_, [])) if lien else [],
         }

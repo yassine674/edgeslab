@@ -35,6 +35,7 @@ export type Appareil = {
   surcout_moteur?: number | null;
   sante?: Constat[];
   aide?: { actif: boolean; hote?: string; port?: number } | null;
+  agent?: { version: string | null; a_jour: boolean } | null;
   compat?: string | null;
   moteur: {
     etat: string;

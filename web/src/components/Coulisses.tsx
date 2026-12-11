@@ -109,7 +109,7 @@ export function Coulisses({ discussion, vitesse, cle }: { discussion: string; vi
                   </span>
                 )}
               </span>
-              {a && premier && <Orbe etat={etatOrbe(a, taches)} taille={12} />}
+              {a && premier && <Orbe etat={etatOrbe(a, taches)} taille={20} />}
             </li>
           );
         })}
@@ -145,7 +145,7 @@ function Equilibre({ v }: { v: Vue }) {
           const a = appareils[c.id];
           return (
             <li key={c.id} className={c.sert ? "sert" : c.exclu ? "exclu" : ""}>
-              {a ? <Orbe etat={etatOrbe(a, taches)} taille={12} /> : <span />}
+              {a ? <Orbe etat={etatOrbe(a, taches)} taille={20} /> : <span />}
               <span className="cs-qui">
                 <span className="cs-nom">{c.nom}{c.sert && <span className="cs-badge">{fr("répond", "answering")}</span>}</span>
                 <span className="tres-faible petit">
