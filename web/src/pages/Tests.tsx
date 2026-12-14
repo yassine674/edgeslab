@@ -419,7 +419,7 @@ function DetailTest({ id }: { id: string }) {
 
           {r.diagnostic && <DiagnosticTest liste={r.diagnostic} />}
 
-          {(r.memoire_octets || r.estime_octets) && <EstimeMesure r={r} couleur={a ? identite(a.id) : "var(--accent)"} />}
+          {(r.memoire_octets || r.estime_octets) && <EstimeMesure r={r} couleur={a ? identite(a.id) : "var(--el-accent)"} />}
 
           {(r.ecriture_tokens_s != null || r.score != null) && (
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 1, background: "var(--hairline)", border: "1px solid var(--hairline)", borderRadius: 12, overflow: "hidden", marginTop: 22 }}>
@@ -431,7 +431,7 @@ function DetailTest({ id }: { id: string }) {
                 [t("Mémoire mesurée"), octets(r.memoire_octets ?? r.ram_max_octets), ""],
                 [t("Énergie"), r.joules_par_token ? nombre(r.joules_par_token, 2) : "–", r.joules_par_token ? `J/token${r.source_puissance ? ` · ${sourcePuissance(r.source_puissance, langueActuelle() === "fr")}` : ""}` : langueActuelle() === "fr" ? "non mesurable" : "not measurable"],
               ].map(([titre, v, u]) => (
-                <div key={titre} style={{ background: "var(--card)", padding: "14px 16px" }}>
+                <div key={titre} style={{ background: "var(--el-card)", padding: "14px 16px" }}>
                   <div className="tres-faible petit">{titre}</div>
                   <div className="num" style={{ fontSize: 20, fontWeight: 560 }}>
                     {v} <span className="tres-faible" style={{ fontSize: 12 }}>{u}</span>
@@ -441,7 +441,7 @@ function DetailTest({ id }: { id: string }) {
             </div>
           )}
 
-          <ResultatSpecifique type={type} r={r} pts={pts} couleur={a ? identite(a.id) : "var(--accent)"} />
+          <ResultatSpecifique type={type} r={r} pts={pts} couleur={a ? identite(a.id) : "var(--el-accent)"} />
 
           {pts.length > 0 && (
             <div className="section">

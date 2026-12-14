@@ -7,7 +7,7 @@ import { Barre, MarqueAppareil, Squelette, Verdict } from "../components/commun"
 import { BarreMemoire } from "../components/graphiques";
 import { raison, t, useLangue } from "../i18n";
 import { LogoModele } from "../components/LogoModele";
-import { Rechercher } from "./Rechercher";
+import { Trouver } from "./Trouver";
 import { Executer } from "./Executer";
 import { MesModeles } from "./MesModeles";
 import { compact, entier, lien, nombre, octets, parametres, useRoute } from "../outils";
@@ -26,7 +26,7 @@ export function Modeles() {
   if (parties[1] === "rechercher" || parties[1] === "catalogue" || parties[1] === "choisir")
     return (
       <CadreModeles actif="rechercher">
-        <Rechercher />
+        <Trouver />
       </CadreModeles>
     );
   return (

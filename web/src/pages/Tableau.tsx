@@ -45,7 +45,7 @@ export function Resultats() {
 function Vide() {
   return (
     <div className="cadre" style={{ padding: "28px", display: "grid", gap: 12, justifyItems: "start", maxWidth: 620 }}>
-      <ChartSpline size={28} strokeWidth={1.6} style={{ color: "var(--accent)" }} />
+      <ChartSpline size={28} strokeWidth={1.6} style={{ color: "var(--el-accent)" }} />
       <h3 style={{ fontSize: 18 }}>{t("Aucun résultat pour l'instant")}</h3>
       <p className="faible">{t("Lancez un test sur un appareil : les résultats s'affichent ici et se comparent entre appareils.")}</p>
       <a className="btn principal" href="/benchmark" onClick={(e) => lien(e, "/benchmark")}>

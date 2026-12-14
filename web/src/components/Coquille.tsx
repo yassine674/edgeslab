@@ -1,35 +1,27 @@
-import { Boxes, Cpu, FlaskConical, House, MessageSquare, Plus, Settings, Layers } from "lucide-react";
+// Coquille d'EdgesLab dans le moule de Cherry Studio (AGPL-3.0) : leur barre latérale (src/renderer/components/Sidebar)
+// et leur zone de contenu arrondie (src/renderer/components/layout/AppShell.tsx), remplies avec nos pages et nos edges.
+import { IconeGroupe } from "./IconeEdge";
+import { Gauge, House, MessagesSquare, MonitorSmartphone, Package, Plus, Settings2 } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
+import { Button } from "@cherrystudio/ui/components/primitives/button";
+import { Sidebar } from "../cherry/Sidebar/Sidebar";
+import { SidebarTooltip } from "../cherry/Sidebar/Tooltip";
+import type { ResolvedSidebarEntry } from "../cherry/Sidebar/types";
 import { api, useEtat } from "../api";
 import { t } from "../i18n";
-import { lien, nomModele, useRoute, octets } from "../outils";
-import { BarreRam } from "./graphiques";
+import { naviguer, nomModele, octets, useRoute } from "../outils";
 import { MarqueAppareil } from "./commun";
 import { Orbe, etatOrbe, libelleOrbe } from "./Orbe";
 
-// la navigation suit ce que l'on fait : utiliser un modèle (discuter), préparer (modèles,
-// appareils), mesurer (tests, résultats)
-const NAV: { groupe?: string; liens: { chemin: string; nom: string; icone: typeof House }[] }[] = [
-  {
-    liens: [
-      { chemin: "/", nom: "Accueil", icone: House },
-      { chemin: "/discuter", nom: "Discuter", icone: MessageSquare },
-    ],
-  },
-  {
-    groupe: "Préparer",
-    liens: [
-      { chemin: "/modeles", nom: "Modèles", icone: Boxes },
-      { chemin: "/appareils", nom: "Appareils", icone: Cpu },
-    ],
-  },
-  {
-    groupe: "Mesurer",
-    liens: [
-      { chemin: "/benchmark", nom: "Benchmark", icone: FlaskConical },
-    ],
-  },
-];
+// icônes de Cherry Studio : contour au repos, pleines sur la page active
+const PAGES = [
+  { chemin: "/", nom: "Accueil", icone: House },
+  { chemin: "/discuter", nom: "Discuter", icone: MessagesSquare },
+  { chemin: "/modeles", nom: "Modèles", icone: Package },
+  { chemin: "/appareils", nom: "Appareils", icone: MonitorSmartphone },
+  { chemin: "/benchmark", nom: "Benchmark", icone: Gauge },
+] as const;
+const CLE_LARGEUR = "edgeslab.sidebar.largeur";
 
 // Barre fine en haut : « Hors ligne » quand le navigateur perd Internet, « De nouveau connecté » 3 s au retour.
 function BarreHorsLigne() {
@@ -65,85 +57,86 @@ export function Coquille({ children }: { children: ReactNode }) {
   useEffect(() => {
     api<typeof groupes>("/api/groupes").then(setGroupes, () => {});
   }, [chemin, liste.length]);
+  const [largeur, setLargeur] = useState(() => Number(localStorage.getItem(CLE_LARGEUR)) || 200);
+  const changerLargeur = (l: number) => {
+    setLargeur(l);
+    try { localStorage.setItem(CLE_LARGEUR, String(l)); } catch { /* stockage indisponible */ }
+  };
+
+  const entrees: ResolvedSidebarEntry[] = [
+    ...PAGES.map(({ chemin: c, nom, icone }) => ({
+      key: c,
+      label: t(nom),
+      renderIcon: ({ glyphSize, active }: { glyphSize: number; active?: boolean }) => { const I = icone; return <I size={glyphSize} strokeWidth={active ? 2.2 : 1.6} />; },
+      isActive: actif(c),
+      onOpen: () => naviguer(c),
+    })),
+    ...liste.map((a, i) => {
+      const e = etatOrbe(a, taches);
+      return {
+        sectionTitle: i === 0 ? t("Vos edges") : undefined,
+        description: a.activite ? (a.activite.type === "test" ? `${t("Tests")} · ${a.activite.libelle}` : libelleOrbe(e))
+          : a.moteur?.etat === "pret" ? nomModele(a.moteur.modele) : a.aide?.actif ? t("Aide d'un modèle réparti") : libelleOrbe(e),
+        suffix: <Orbe etat={e} />,
+        key: `appareil:${a.id}`,
+        label: a.nom,
+        statusLabel: a.moteur?.etat === "pret" ? nomModele(a.moteur.modele) : libelleOrbe(e),
+        renderIcon: () => (
+          <MarqueAppareil a={a} petite />
+        ),
+        isActive: parties[0] === "appareils" && parties[1] === a.id,
+        onOpen: () => naviguer(`/appareils/${a.id}`),
+      };
+    }),
+    ...groupes.map((g, i) => ({
+      key: `groupe:${g.id}`,
+      label: g.nom,
+      sectionTitle: i === 0 && !liste.length ? t("Vos edges") : undefined,
+      description: `${g.membres.length} edges${g.memoire ? ` · ${octets(g.memoire)}` : ""}`,
+      suffix: <Orbe etat={g.membres.some((m) => appareils[m]?.activite) ? "pense" : g.membres.some((m) => appareils[m]?.en_ligne) ? "repos" : "hors"} />,
+      statusLabel: `${g.membres.length} edges${g.memoire ? ` · ${octets(g.memoire)}` : ""}`,
+      renderIcon: () => <span className="inline-flex size-5 items-center justify-center text-foreground-secondary"><IconeGroupe taille={18} /></span>,
+      isActive: false,
+      onOpen: () => naviguer(`/discuter?appareil=groupe:${g.id}`),
+    })),
+  ];
+
+  const bouton = (titre: string, icone: ReactNode, aller: string, layout: string) =>
+    layout === "icon" ? (
+      <SidebarTooltip content={titre}>
+        <Button type="button" variant="ghost" size="icon" aria-label={titre} onClick={() => naviguer(aller)} className="shell-navigation-item rounded-md">
+          {icone}
+        </Button>
+      </SidebarTooltip>
+    ) : (
+      <Button type="button" variant="ghost" onClick={() => naviguer(aller)} className="shell-navigation-item h-9 w-full justify-start gap-2 rounded-lg px-2.5 text-[13px]">
+        {icone}
+        <span>{titre}</span>
+      </Button>
+    );
+
   return (
-    <div className="app">
+    <div data-ui="app.shell" className="flex h-screen w-screen flex-row overflow-hidden bg-sidebar text-foreground">
       <BarreHorsLigne />
-      <aside className="sidebar" aria-label="EdgesLab">
-        <div className="brand">
-          <span className="brand-mark" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-          <span>EdgesLab</span>
+      <Sidebar
+        width={largeur}
+        setWidth={changerLargeur}
+        entries={entrees}
+        user={{ name: "EdgesLab", avatar: "/icone.svg", onClick: () => naviguer("/") }}
+        actions={(layout) => (
+          <div className={layout === "icon" ? "flex flex-col items-center gap-1" : "flex flex-col gap-0.5 px-1.5"}>
+            {bouton(t("Ajouter un appareil"), <Plus size={16} strokeWidth={1.6} />, "/appareils?ajouter=1", layout)}
+            {bouton(t("Paramètres"), <Settings2 size={16} strokeWidth={1.6} />, "/parametres", layout)}
+          </div>
+        )}
+      />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col pt-1.5 pr-1.5 pb-1.5">
+          <main data-ui="app.content" className="main relative min-h-0 flex-1 overflow-auto rounded-[12px] border-[0.5px] border-border bg-background">
+            {children}
+          </main>
         </div>
-        <a href="/discuter" className="btn principal nouvelle-discussion" onClick={(e) => lien(e, "/discuter")}>
-          <MessageSquare size={15} /> <span>{t("Nouvelle discussion")}</span>
-        </a>
-        <nav className="nav">
-          {NAV.map(({ groupe, liens }, i) => (
-            <div key={i} className="nav-groupe">
-              {groupe && <span className="nav-titre">{t(groupe)}</span>}
-              {liens.map(({ chemin: c, nom, icone: I }) => (
-                <a key={c} href={c} className="nav-item" aria-current={actif(c) ? "page" : undefined} onClick={(e) => lien(e, c)} title={t(nom)}>
-                  <I size={16} strokeWidth={1.8} />
-                  <span>{t(nom)}</span>
-                </a>
-              ))}
-            </div>
-          ))}
-        </nav>
-        <div className="side-section">
-          <span>{t("Vos edges")}</span>
-          <a href="/appareils?ajouter=1" className="btn fantome petit icone" onClick={(e) => lien(e, "/appareils?ajouter=1")} title={t("Ajouter un appareil")} aria-label={t("Ajouter un appareil")}>
-            <Plus size={15} />
-          </a>
-        </div>
-        <div className="side-scroll">
-          {liste.length === 0 && <p className="tres-faible petit" style={{ padding: "4px 10px" }}>{t("Aucun appareil pour l'instant.")}</p>}
-          {liste.map((a) => {
-            const e = etatOrbe(a, taches);
-            const m = a.mesure;
-            return (
-              <a
-                key={a.id}
-                href={`/appareils/${a.id}`}
-                className="side-device"
-                aria-current={parties[0] === "appareils" && parties[1] === a.id ? "page" : undefined}
-                onClick={(ev) => lien(ev, `/appareils/${a.id}`)}
-              >
-                <MarqueAppareil a={a} petite />
-                <span className="nom">{a.nom}</span>
-                <Orbe etat={e} />
-                <span className="sous">
-                  {a.activite ? a.activite.type === "test" ? `${t("Tests")} · ${a.activite.libelle}` : libelleOrbe(e) : a.moteur?.etat === "pret" ? nomModele(a.moteur.modele) : a.aide?.actif ? t("Aide d'un modèle réparti") : libelleOrbe(e)}
-                </span>
-                {m && a.en_ligne && (
-                  <span style={{ gridColumn: "2 / 4" }}>
-                    <BarreRam utilisee={m.ram_utilisee} totale={m.ram_totale} />
-                    <span className="tres-faible" style={{ fontSize: 11 }}>{t("Mémoire")} {Math.round((100 * m.ram_utilisee) / Math.max(1, m.ram_totale))} %</span>
-                  </span>
-                )}
-              </a>
-            );
-          })}
-          {groupes.map((g) => (
-            <a key={g.id} href={`/discuter?appareil=groupe:${g.id}`} className="side-device" onClick={(ev) => lien(ev, `/discuter?appareil=groupe:${g.id}`)}>
-              <span className="side-groupe"><Layers size={15} strokeWidth={1.7} /></span>
-              <span className="nom">{g.nom}</span>
-              <Orbe etat={g.membres.some((m) => appareils[m]?.activite) ? "pense" : g.membres.some((m) => appareils[m]?.en_ligne) ? "repos" : "hors"} />
-              <span className="sous">{`Groupe · ${g.membres.length} edges${g.memoire ? ` · ${octets(g.memoire)}` : ""}`}</span>
-            </a>
-          ))}
-        </div>
-        <div className="side-foot">
-          <a href="/parametres" className="side-param" aria-current={chemin.startsWith("/parametres") ? "page" : undefined} onClick={(e) => lien(e, "/parametres")} title={t("Paramètres")}>
-            <Settings size={16} strokeWidth={1.8} />
-            <span>{t("Paramètres")}</span>
-          </a>
-        </div>
-      </aside>
-      <main className="main">{children}</main>
+      </div>
     </div>
   );
 }

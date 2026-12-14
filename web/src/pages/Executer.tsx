@@ -201,7 +201,7 @@ export function Executer() {
 
           {(!depot || !appareilId) && (
             <div className="info-bloc" style={{ marginTop: 20, display: "flex", gap: 10, alignItems: "flex-start" }}>
-              <Lightbulb size={16} style={{ flex: "none", marginTop: 2, color: "var(--accent)" }} />
+              <Lightbulb size={16} style={{ flex: "none", marginTop: 2, color: "var(--el-accent)" }} />
               <span>
                 {fr(
                   "Choisissez un modèle et un appareil : EdgesLab lit le matériel et la mémoire libre de l'appareil, puis propose la meilleure combinaison de réglages pour votre objectif. Vous pouvez tout modifier.",
@@ -215,7 +215,7 @@ export function Executer() {
             <>
               <section className="proposition">
                 <div className="proposition-tete">
-                  <Sparkles size={18} style={{ color: "var(--accent)" }} />
+                  <Sparkles size={18} style={{ color: "var(--el-accent)" }} />
                   <h2>{t("Proposition d'EdgesLab")}</h2>
                   {modifie && <span className="etiquette accent">{t("Modifié")}</span>}
                   <span className="segmente" role="group" aria-label={t("Objectif")} style={{ marginLeft: "auto" }}>

@@ -109,7 +109,7 @@ export function Comparaison({ tests, nomA }: { tests: any[]; nomA: (id: string) 
                       <tr key={l.nom}>
                         <td>{l.nom}</td>
                         {v.map((n, i) => (
-                          <td key={tries[i].id} className="d num" style={n != null && n === meilleur ? { fontWeight: 650, color: "var(--accent)" } : undefined}>
+                          <td key={tries[i].id} className="d num" style={n != null && n === meilleur ? { fontWeight: 650, color: "var(--el-accent)" } : undefined}>
                             {n != null ? l.texte(n) : <span className="tres-faible">{fr ? "non mesurable" : "not measurable"}</span>}
                           </td>
                         ))}

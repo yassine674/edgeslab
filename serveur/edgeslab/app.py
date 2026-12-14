@@ -73,6 +73,9 @@ def _appliquer_jeton_hf(jeton):
 async def cycle(app):
     etat.stockage = Stockage(DONNEES / "edgeslab.db")
     etat.stockage.interrompre_taches_orphelines()
+    for d in etat.stockage.discussions(limite=100000):
+        if (d.get("reglages") or {}).get("temporaire"):
+            etat.stockage.supprimer_discussion(d["id"])
     etat.evenements = Diffuseur()
     etat.cle_pc, etat.cle_publique = S.cle_pc(DONNEES)
     etat.concentrateur = Concentrateur(etat.stockage, etat.evenements, etat.cle_pc, AGENTS, __version__)
@@ -535,7 +538,7 @@ async def api_retirer_reglages(id_: str, corps: dict):
 
 # --- groupes d'edges (mode « repartir ») ----------------------------------------------------------------------------
 
-def _groupe_vue(g, modele=None, forcer=None, streaming=False, couches=None):
+def _groupe_vue(g, modele=None, forcer=None, streaming=False, couches=None, explorer=False):
     """Un groupe avec l'état de ses edges ; avec un modèle, le classement que le répartiteur appliquerait maintenant."""
     vue = {**g, "membres_detail": [], "memoire": sum(((etat.concentrateur.etat(m) or {}).get("materiel") or {}).get("ram_totale") or 0
                                                    for m in g["membres"])}
@@ -544,6 +547,7 @@ def _groupe_vue(g, modele=None, forcer=None, streaming=False, couches=None):
         detail = {c["id"]: c for c in etat.execution.candidats_groupe(g["id"], modele, forcer)}
         vue["classement"] = [c["id"] for c in sorted(detail.values(), key=lambda c: (c["rang"] is None, c["rang"] or 0))]
         vue["decoupage"] = etat.execution.bilan_decoupage(g["id"], modele, streaming, couches)
+        vue["auto"] = etat.execution.choix_auto(g["id"], modele, streaming, explorer)
     for id_ in g["membres"]:
         e = etat.concentrateur.etat(id_)
         if not e:
@@ -561,7 +565,7 @@ async def api_groupes():
 
 
 @app.get("/api/groupes/{id_}")
-async def api_groupe(id_: str, modele: str | None = None, streaming: bool = False, couches: str | None = None):
+async def api_groupe(id_: str, modele: str | None = None, streaming: bool = False, couches: str | None = None, explorer: bool = False):
     """couches : répartition choisie à la main, JSON {id d'edge: nombre de couches}."""
     g = etat.stockage.groupe(id_)
     if not g:
@@ -570,7 +574,7 @@ async def api_groupe(id_: str, modele: str | None = None, streaming: bool = Fals
         voulues = json.loads(couches) if couches else None
     except ValueError:
         raise HTTPException(422, "répartition illisible")
-    return _groupe_vue(g, modele, streaming=streaming, couches=voulues)
+    return _groupe_vue(g, modele, streaming=streaming, couches=voulues, explorer=explorer)
 
 
 @app.post("/api/groupes")
@@ -1338,6 +1342,12 @@ async def api_telecharger(corps: dict):
     return {"tache": id_}
 
 
+@app.get("/api/stock/compat")
+async def api_stock_compat(appareil: str):
+    """Menu de choix du modèle : pour chaque modèle du PC, s'il tient sur cet edge, s'il y est chargé, sa vitesse."""
+    return etat.execution.compat_stock(appareil)
+
+
 @app.get("/api/stock/brouillon")
 async def api_brouillon_disponible(modele: str):
     """Brouillon (décodage spéculatif) d'un modèle du stock : déjà là, à télécharger, ou aucun."""
@@ -1468,7 +1478,8 @@ async def api_supprimer_sur_appareil(id_: str, corps: dict):
 # --- discussions ----------------------------------------------------------------------------
 @app.get("/api/discussions")
 async def api_discussions(appareil: str | None = None):
-    return etat.stockage.discussions(appareil)
+    # discussion temporaire : jamais dans l'historique, supprimée quand on la quitte (ou au redémarrage)
+    return [d for d in etat.stockage.discussions(appareil) if not (d.get("reglages") or {}).get("temporaire")]
 
 
 @app.post("/api/discussions")
@@ -1484,7 +1495,7 @@ async def api_creer_discussion(corps: dict):
             raise HTTPException(404, "groupe introuvable")
         reglages = {**reglages, "groupe": g["id"]}
         decoupe = etat.execution.decoupage_groupe(g["id"], corps["modele"], bool(reglages.get("streaming"))) \
-            if reglages.get("mode_groupe") != "repartir" else None
+            if etat.execution.mode_groupe(reglages, corps["modele"]) != "repartir" else None
         appareil = decoupe[0] if decoupe else next(
             (c["id"] for c in etat.execution.candidats_groupe(g["id"], corps["modele"]) if not c["exclu"]), g["membres"][0])
     id_ = etat.stockage.creer_discussion(appareil, corps["modele"], reglages)

@@ -27,7 +27,7 @@ const VISUELS: Record<EtatOrbe, { orbe: OrbState; ton: Ton; vitesse: number; fig
   erreur: { orbe: "breathing", ton: "danger", vitesse: 1, fige: true },
 };
 
-const JETONS: Record<Ton, string> = { accent: "--accent", ok: "--ok", muet: "--ink-3", danger: "--danger", alerte: "--warn" };
+const JETONS: Record<Ton, string> = { accent: "--el-accent", ok: "--ok", muet: "--ink-3", danger: "--danger", alerte: "--warn" };
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 

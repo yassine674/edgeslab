@@ -1,20 +1,19 @@
-import { ArrowUp, Box, ChevronDown, Cpu, FileText, Layers, Plus, Square, Stethoscope, Trash2 } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, Trash2, WandSparkles, X, Zap, Download } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, estLLM, suivreTache, toast, useEtat, useSeries } from "../api";
-import { Barre, ChoixStreaming, Verdict, ModeleQuiTient } from "../components/commun";
+import { ModeleQuiTient } from "../components/commun";
 import { Techniques } from "../components/Techniques";
 import { ConstatsReponse } from "../components/Constats";
 import { DepannageDialogue } from "../components/Depannage";
 import { Dictee } from "../components/Dictee";
-import { MiniEcran } from "../components/Fluent";
-import { BarreRam, Trace } from "../components/graphiques";
 import { langueActuelle, t, useLangue } from "../i18n";
 import { attente, depuis, duree, entier, lien, naviguer, nombre, nomModele, octets, sourcePuissance, useRoute } from "../outils";
+import { Trace } from "../components/graphiques";
 import { DebitEnvoi } from "../components/DebitEnvoi";
-import { Coulisses } from "../components/Coulisses";
-import { Orbe, etatOrbe } from "../components/Orbe";
+import { IconeEdge, IconeGroupe } from "../components/IconeEdge";
+import { RepartitionCouches, TropGros } from "../components/AideModele";
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
 const ETAPES: Record<string, string> = {
@@ -29,9 +28,19 @@ const ETAPES: Record<string, string> = {
 function ListeDiscussions({ actif, liste }: { actif?: string; liste: any[] }) {
   const appareils = useEtat((e) => e.appareils);
   const [retirees, setRetirees] = useState<Set<string>>(new Set());
-  async function supprimer(e: React.MouseEvent, x: any) {
-    e.preventDefault();
-    e.stopPropagation();
+  const [titres, setTitres] = useState<Record<string, string>>({});
+  async function renommer(x: any, titre: string) {
+    if (!titre.trim() || titre === x.titre) return;
+    try {
+      await api(`/api/discussions/${x.id}`, { methode: "PATCH", corps: { titre: titre.trim() } });
+      setTitres((t0) => ({ ...t0, [x.id]: titre.trim() }));
+    } catch (err: any) {
+      toast(err.message, "erreur");
+    }
+  }
+  async function supprimer(e: React.MouseEvent | null, x: any) {
+    e?.preventDefault();
+    e?.stopPropagation();
     try {
       await api(`/api/discussions/${x.id}`, { methode: "DELETE" });
       setRetirees((r) => new Set([...r, x.id]));
@@ -41,79 +50,213 @@ function ListeDiscussions({ actif, liste }: { actif?: string; liste: any[] }) {
       toast(err.message, "erreur");
     }
   }
+  const [recherche, setRecherche] = useState<string | null>(null);
+  const icone = "flex size-8 items-center justify-center rounded-lg text-foreground-secondary hover:bg-accent hover:text-foreground";
+  const visibles = liste.filter((x) => !retirees.has(x.id) && (!recherche || (titres[x.id] ?? x.titre ?? "").toLowerCase().includes(recherche.toLowerCase())));
+  // rangées par date, comme Open WebUI : aujourd'hui, hier, 7 derniers jours, 30 derniers jours, plus ancien
+  const debut = new Date().setHours(0, 0, 0, 0) / 1000;
+  const periode = (t0: number) => t0 >= debut ? fr("Aujourd'hui", "Today") : t0 >= debut - 86400 ? fr("Hier", "Yesterday")
+    : t0 >= debut - 7 * 86400 ? fr("7 derniers jours", "Previous 7 days") : t0 >= debut - 30 * 86400 ? fr("30 derniers jours", "Previous 30 days") : fr("Plus ancien", "Older");
+  let derniere = "";
   return (
-    <nav className="volet-liste" style={{ borderRight: "1px solid var(--edge)", overflow: "auto", padding: "12px 8px" }} aria-label={t("Discussions")}>
-      <a className="btn petit" aria-current={!actif ? "page" : undefined} style={{ width: "100%", marginBottom: 10 }} href="/discuter" onClick={(e) => lien(e, "/discuter")}>
-        <Plus size={14} /> {t("Nouvelle discussion")}
-      </a>
-      {liste.filter((x) => !retirees.has(x.id)).map((x) => (
-        <a key={x.id} href={`/discuter/${x.id}`} className="side-device ligne-discussion" aria-current={x.id === actif ? "page" : undefined} onClick={(e) => lien(e, `/discuter/${x.id}`)} style={{ gridTemplateColumns: "1fr auto" }}>
-          <span className="nom">{x.titre || t("Nouvelle discussion")}</span>
-          <button type="button" className="btn fantome icone petit supprimer-discussion" title={fr("Supprimer", "Delete")} aria-label={fr("Supprimer la discussion", "Delete chat")} onClick={(e) => supprimer(e, x)}>
-            <Trash2 size={13} />
-          </button>
-          <span className="sous" style={{ gridColumn: "1 / -1" }}>
-            {appareils[x.appareil]?.nom ?? "–"} · {nomModele(x.modele)} · {depuis(x.modifie)}
-          </span>
+    <nav className="flex w-[250px] shrink-0 flex-col overflow-auto border-r-[0.5px] border-border px-2 pt-2" aria-label={t("Discussions")}>
+      <div className="flex h-10 shrink-0 items-center gap-0.5 pr-0.5 pl-2.5">
+        <span className="flex-1 text-sm font-semibold">{t("Discussions")}</span>
+        <button type="button" className={`${icone} ${recherche !== null ? "bg-accent" : ""}`} title={fr("Rechercher", "Search")} aria-label={fr("Rechercher", "Search")} onClick={() => setRecherche(recherche === null ? "" : null)}>
+          <Search size={17} strokeWidth={1.7} />
+        </button>
+        <a className={icone} href="/discuter" title={t("Nouvelle discussion")} aria-label={t("Nouvelle discussion")} onClick={(e) => lien(e, "/discuter")}>
+          <SquarePen size={17} strokeWidth={1.7} />
         </a>
-      ))}
+      </div>
+      {recherche !== null && (
+        <input autoFocus value={recherche} onChange={(e) => setRecherche(e.target.value)} onKeyDown={(e) => e.key === "Escape" && setRecherche(null)}
+          placeholder={fr("Rechercher une discussion", "Search chats")} className="mx-1 mt-1 mb-1 h-8 shrink-0 rounded-lg bg-accent/60 px-2.5 text-[13px] outline-none placeholder:text-muted-foreground" />
+      )}
+      {visibles.map((x) => {
+        const p = periode(x.modifie);
+        const titre = p !== derniere ? (derniere = p) : null;
+        return (
+          <div key={x.id} className="contents">
+            {titre && <div className="shrink-0 px-2.5 pt-3 pb-1 text-[11.5px] text-muted-foreground">{titre}</div>}
+            <LigneDiscussion x={{ ...x, titre: titres[x.id] ?? x.titre }} actif={x.id === actif} detail={`${appareils[x.appareil]?.nom ?? "–"} · ${nomModele(x.modele)} · ${depuis(x.modifie)}`}
+              supprimer={(e) => supprimer(e, x)} renommer={(titre) => renommer(x, titre)} />
+          </div>
+        );
+      })}
+      {recherche && !visibles.length && <p className="px-2.5 pt-2 text-[12.5px] text-muted-foreground">{fr("Aucune discussion ne correspond.", "No chat matches.")}</p>}
     </nav>
   );
 }
 
-// Choix du modèle : une liste avec recherche, la taille et l'auteur de chaque modèle, au lieu du menu natif
-function ChoixModele({ modeles, valeur, onChange }: { modeles: any[]; valeur: string; onChange: (v: string) => void }) {
-  const [ouvert, setOuvert] = useState(false);
-  const [filtre, setFiltre] = useState("");
-  const boite = useRef<HTMLDivElement>(null);
+// Une discussion de l'historique : « ⋯ » au survol ouvre Renommer / Supprimer
+function LigneDiscussion({ x, actif, detail, supprimer, renommer }: { x: any; actif: boolean; detail: string; supprimer: (e: React.MouseEvent | null) => void; renommer: (t: string) => void }) {
+  const [menu, setMenu] = useState(false);
+  const [edition, setEdition] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
   useEffect(() => {
-    if (!ouvert) return;
-    const fermer = (e: MouseEvent) => !boite.current?.contains(e.target as Node) && setOuvert(false);
-    const echap = (e: KeyboardEvent) => e.key === "Escape" && setOuvert(false);
+    if (!menu) return;
+    const fermer = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setMenu(false); };
     document.addEventListener("mousedown", fermer);
-    document.addEventListener("keydown", echap);
-    return () => { document.removeEventListener("mousedown", fermer); document.removeEventListener("keydown", echap); };
-  }, [ouvert]);
-  const visibles = modeles.filter((m) => !filtre || m.id.toLowerCase().includes(filtre.toLowerCase()));
-  const choisi = modeles.find((m) => m.id === valeur);
+    return () => document.removeEventListener("mousedown", fermer);
+  }, [menu]);
+  const titre = x.titre || t("Nouvelle discussion");
+  if (edition)
+    return (
+      <input autoFocus defaultValue={titre} aria-label={fr("Nouveau titre", "New title")}
+        className="h-8 shrink-0 rounded-lg bg-background px-2.5 text-[13px] outline-none ring-1 ring-border"
+        onBlur={(e) => { renommer(e.target.value); setEdition(false); }}
+        onKeyDown={(e) => { if (e.key === "Enter") (e.target as HTMLInputElement).blur(); if (e.key === "Escape") setEdition(false); }} />
+    );
+  const item = "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[13px] hover:bg-accent";
   return (
-    <div className="choix-modele" ref={boite}>
-      <button type="button" className="pastille-choix" aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
-        <Box size={14} />
-        <span>{choisi ? nomModele(choisi.id) : fr("Choisir un modèle", "Pick a model")}</span>
-        <ChevronDown size={13} />
-      </button>
-      {ouvert && (
-        <div className="choix-modele-menu" role="listbox">
-          <input autoFocus className="champ" placeholder={fr("Chercher un modèle…", "Search a model…")} value={filtre} onChange={(e) => setFiltre(e.target.value)} />
-          <ul>
-            {visibles.map((m) => (
-              <li key={m.id}>
-                <button type="button" role="option" aria-selected={m.id === valeur} onClick={() => { onChange(m.id); setOuvert(false); setFiltre(""); }}>
-                  <span className="cm-nom">{nomModele(m.id)}</span>
-                  <span className="cm-detail">{m.depot?.split("/")[0]} · {m.format} · {octets(m.taille_octets)}</span>
-                </button>
-              </li>
-            ))}
-            {visibles.length === 0 && <li className="cm-vide">{fr("Aucun modèle téléchargé ne correspond.", "No downloaded model matches.")} <a href="/modeles/rechercher" onClick={(e) => lien(e, "/modeles/rechercher")}>{fr("En chercher un", "Find one")}</a></li>}
-          </ul>
+    <div ref={ref} className="relative shrink-0">
+      <a href={`/discuter/${x.id}`} aria-current={actif ? "page" : undefined} onClick={(e) => lien(e, `/discuter/${x.id}`)} title={detail}
+        className={`group flex h-8 items-center gap-1 rounded-lg pr-1 pl-2.5 text-[13px] ${actif || menu ? "bg-accent text-foreground" : "text-foreground-secondary hover:bg-accent/60"}`}>
+        <span className="flex-1 truncate">{titre}</span>
+        <button type="button" aria-label={fr("Options", "Options")} aria-expanded={menu}
+          className={`size-6 items-center justify-center rounded-md text-muted-foreground hover:text-foreground ${menu ? "flex" : "hidden group-hover:flex"}`}
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); setMenu(!menu); }}>
+          <Ellipsis size={15} />
+        </button>
+      </a>
+      {menu && (
+        <div role="menu" className="absolute top-9 right-0 z-30 w-40 rounded-lg border-[0.5px] border-border bg-popover p-1 shadow-lg">
+          <button role="menuitem" className={item} onClick={() => { setMenu(false); setEdition(true); }}><Pencil size={14} /> {fr("Renommer", "Rename")}</button>
+          <button role="menuitem" className={`${item} text-destructive`} onClick={() => { setMenu(false); supprimer(null); }}><Trash2 size={14} /> {fr("Supprimer", "Delete")}</button>
         </div>
       )}
     </div>
   );
 }
 
-// Choix d'un modèle ou d'un appareil sous la barre de saisie : une pastille qui montre le choix actuel, par-dessus un
-// <select> natif transparent (clavier, lecteurs d'écran et mobile fonctionnent sans menu à réécrire).
-function Pastille({ icone, valeur, etiquette, enligne, children, onChange }: { icone: ReactNode; valeur: string; etiquette: string; enligne?: boolean; children: ReactNode; onChange: (v: string) => void }) {
+// petit menu déroulant commun : se ferme au clic dehors ou avec Échap
+function useMenu() {
+  const [ouvert, setOuvert] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!ouvert) return;
+    const fermer = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOuvert(false); };
+    const echap = (e: KeyboardEvent) => e.key === "Escape" && setOuvert(false);
+    document.addEventListener("mousedown", fermer);
+    document.addEventListener("keydown", echap);
+    return () => { document.removeEventListener("mousedown", fermer); document.removeEventListener("keydown", echap); };
+  }, [ouvert]);
+  return { ouvert, setOuvert, ref };
+}
+
+function Avatar({ nom, taille = 28 }: { nom: string; taille?: number }) {
+  const n = nomModele(nom).replace(/[^a-zA-Z0-9]/g, "");
   return (
-    <label className="pastille-choix">
-      {icone}
-      {enligne !== undefined && <i className={`point ${enligne ? "ok" : "off"}`} />}
-      <span>{etiquette}</span>
-      <ChevronDown size={13} />
-      <select value={valeur} aria-label={etiquette} onChange={(e) => onChange(e.target.value)}>{children}</select>
-    </label>
+    <span className="flex shrink-0 items-center justify-center rounded-full border-[0.5px] border-border bg-background-subtle font-semibold text-foreground-secondary" style={{ width: taille, height: taille, fontSize: taille * 0.39 }}>
+      {n.slice(0, 1).toUpperCase()}{n.slice(1, 2).toLowerCase()}
+    </span>
+  );
+}
+
+// Choix du modèle (en-tête) : ceux déjà sur l'edge d'abord, puis ceux du PC ; à droite, chargé / vitesse / ne tient pas
+function MenuModeles({ modeles, valeur, onChange, compat, edge }: { modeles: any[]; valeur: string; onChange: (v: string) => void; compat: Record<string, any> | null; edge: string }) {
+  const { ouvert, setOuvert, ref } = useMenu();
+  const [filtre, setFiltre] = useState("");
+  const choisi = modeles.find((m) => m.id === valeur);
+  const visibles = modeles.filter((m) => !filtre || m.id.toLowerCase().includes(filtre.toLowerCase()));
+  const surEdge = visibles.filter((m) => compat?.[m.id]?.sur_edge || compat?.[m.id]?.charge);
+  const surPc = visibles.filter((m) => !surEdge.includes(m));
+  const ligne = (m: any) => {
+    const c = compat?.[m.id];
+    const nom = nomModele(m.id);
+    return (
+      <button key={m.id} type="button" role="option" aria-selected={m.id === valeur} onClick={() => { onChange(m.id); setOuvert(false); setFiltre(""); }}
+        className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left ${m.id === valeur ? "bg-accent" : "hover:bg-accent/60"}`}>
+        <Avatar nom={m.id} />
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[13.5px] font-medium">{nom}{m.format && !nom.includes(m.format) && <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">{m.format}</span>}</span>
+          <span className="block truncate text-[11.5px] text-muted-foreground">{m.depot?.split("/")[0]} · {octets(m.taille_octets)}</span>
+        </span>
+        {!c ? null : c.charge ? <span className="rounded-full bg-green-500/12 px-2 py-px text-[11px] text-green-700 dark:text-green-400">{fr("chargé", "loaded")}</span>
+          : !c.tient ? <span className="text-[11.5px] text-destructive">{fr("ne tient pas", "does not fit")}</span>
+          : c.vitesse ? <span className="text-[12px] text-muted-foreground" title={c.mesuree ? fr("mesuré", "measured") : fr("estimé", "estimated")}>{c.mesuree ? "" : "≈ "}{nombre(c.vitesse, 1)} t/s</span> : null}
+        <span className="w-4 shrink-0">{m.id === valeur && <Check size={15} />}</span>
+      </button>
+    );
+  };
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[16px] font-medium hover:bg-accent" aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
+        <span>{choisi ? nomModele(choisi.id) : fr("Choisir un modèle", "Pick a model")}</span>
+        {choisi?.format && !nomModele(choisi.id).includes(choisi.format) && <span className="text-[14px] font-normal text-muted-foreground">{choisi.format}</span>}
+        <ChevronDown size={16} className="text-muted-foreground" />
+      </button>
+      {ouvert && (
+        <div role="listbox" className="absolute top-11 left-0 z-40 flex max-h-[70vh] w-[440px] flex-col rounded-xl border-[0.5px] border-border bg-popover p-1.5 shadow-xl">
+          <label className="mb-1 flex shrink-0 items-center gap-2 border-b-[0.5px] border-border px-2.5 pt-1 pb-2.5 text-muted-foreground">
+            <Search size={16} strokeWidth={1.7} />
+            <input autoFocus value={filtre} onChange={(e) => setFiltre(e.target.value)} placeholder={fr("Chercher un modèle", "Search a model")}
+              style={{ outline: "none", border: 0, boxShadow: "none" }} className="min-w-0 flex-1 bg-transparent text-[14px] text-foreground placeholder:text-muted-foreground" />
+          </label>
+          <div className="min-h-0 overflow-auto">
+            {surEdge.length > 0 && <><div className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-muted-foreground">{fr(`Sur ${edge}`, `On ${edge}`)}</div>{surEdge.map(ligne)}</>}
+            {surPc.length > 0 && <><div className="px-2.5 pt-2 pb-1 text-[11.5px] text-muted-foreground">{surEdge.length ? fr("Sur le PC, envoyé au premier message", "On the PC, sent with the first message") : fr("Sur le PC", "On the PC")}</div>{surPc.map(ligne)}</>}
+            {!visibles.length && <p className="px-2.5 py-2 text-[12.5px] text-muted-foreground">{fr("Aucun modèle téléchargé ne correspond.", "No downloaded model matches.")}</p>}
+          </div>
+          <a href="/modeles/rechercher" onClick={(e) => lien(e, "/modeles/rechercher")} className="mt-1 flex shrink-0 items-center gap-2 rounded-lg border-t-[0.5px] border-border px-2.5 pt-2.5 pb-1.5 text-[13px] text-foreground-secondary hover:text-foreground hover:no-underline">
+            <Download size={16} strokeWidth={1.7} />{fr("Chercher d'autres modèles", "Find more models")}
+          </a>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Choix de l'edge ou du groupe (barre de saisie) : état de chaque edge pour le modèle choisi
+function MenuAppareils({ appareils, groupes, valeur, onChange, modele, compat }: { appareils: any[]; groupes: any[]; valeur: string; onChange: (v: string) => void; modele: string; compat: Record<string, any> | null }) {
+  const { ouvert, setOuvert, ref } = useMenu();
+  const groupe = valeur.startsWith("groupe:") ? groupes.find((g) => g.id === valeur.slice(7)) : null;
+  const a = appareils.find((x) => x.id === valeur);
+  const prefixe = modele.replace("/", "--").replace(":", "--");
+  const etat = (x: any) => {
+    if (!x.en_ligne) return { ok: false, texte: t("Hors connexion") };
+    if (x.moteur?.etat === "pret" && x.moteur.modele === modele) return { ok: true, texte: fr("modèle chargé", "model loaded") };
+    const libre = x.mesure?.ram_disponible;
+    const present = (x.modeles_locaux ?? []).some((m: any) => m.chemin?.startsWith(prefixe));
+    return { ok: true, texte: `${present ? fr("modèle présent", "model on the edge") : fr("modèle à envoyer", "model to send")}${libre ? ` · ${octets(libre)} ${fr("libres", "free")}` : ""}` };
+  };
+  const ligne = (v: string, icone: ReactNode, nom: string, sous: string, ok: boolean, enLigne: boolean) => (
+    <button key={v} type="button" role="option" aria-selected={valeur === v} onClick={() => { onChange(v); setOuvert(false); }}
+      className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left ${valeur === v ? "bg-accent" : "hover:bg-accent/60"}`}>
+      <span className="text-foreground-secondary">{icone}</span>
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1.5 text-[13.5px]">{nom}<span className={`size-1.5 rounded-full ${enLigne ? "bg-green-500" : "bg-foreground-tertiary/50"}`} /></span>
+        <span className={`block truncate text-[11.5px] ${ok ? "text-muted-foreground" : "text-destructive"}`}>{sous}</span>
+      </span>
+      <span className="w-4 shrink-0">{valeur === v && <Check size={15} />}</span>
+    </button>
+  );
+  const enLigne = groupe ? groupe.membres_detail?.some((m: any) => m.en_ligne) : !!a?.en_ligne;
+  return (
+    <div ref={ref} className="relative">
+      <button type="button" aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)} className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] hover:bg-accent">
+        {groupe ? <IconeGroupe taille={16} className="text-foreground-secondary" /> : <IconeEdge taille={16} className="text-foreground-secondary" />}
+        <span>{groupe?.nom ?? a?.nom ?? fr("Choisir un edge", "Pick an edge")}</span>
+        <span className={`size-1.5 rounded-full ${enLigne ? "bg-green-500" : "bg-foreground-tertiary/50"}`} />
+        <ChevronDown size={14} className="text-muted-foreground" />
+      </button>
+      {ouvert && (
+        <div role="listbox" className="absolute bottom-10 left-0 z-40 max-h-[60vh] w-[320px] overflow-auto rounded-xl border-[0.5px] border-border bg-popover p-1.5 shadow-xl">
+          <div className="px-2.5 pt-1 pb-1 text-[11.5px] text-muted-foreground">{fr("Edges", "Edges")}</div>
+          {appareils.map((x) => {
+            const e = etat(x);
+            const c = x.id === a?.id ? compat?.[modele] : null;
+            const texte = c && !c.tient && x.en_ligne ? fr("le modèle ne tient pas dans sa mémoire", "the model does not fit in its memory") : e.texte;
+            return ligne(x.id, <IconeEdge taille={16} />, x.nom, texte, e.ok && !(c && !c.tient), !!x.en_ligne);
+          })}
+          {groupes.length > 0 && <div className="mx-2 my-1 h-px bg-border" />}
+          {groupes.length > 0 && <div className="px-2.5 pt-1 pb-1 text-[11.5px] text-muted-foreground">{fr("Groupes", "Groups")}</div>}
+          {groupes.map((g) => ligne(`groupe:${g.id}`, <IconeGroupe taille={16} />, g.nom, `${g.membres.length} edges · ${fr("Auto, découpage ou load balancing", "Auto, split or load balancing")}`, true, (g.membres_detail ?? []).some((m: any) => m.en_ligne) || g.membres.some((id: string) => appareils.find((x) => x.id === id)?.en_ligne)))}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -133,14 +276,18 @@ function NouvelleDiscussion() {
   const [apercu, setApercu] = useState<any>(null);
   const [envoi, setEnvoi] = useState(false);
   const [texte, setTexte] = useState("");
+  const [temporaire, setTemporaire] = useState(false);
+  const { ouvert: plus, setOuvert: setPlus, ref: refPlus } = useMenu();
+  const [compat, setCompat] = useState<Record<string, any> | null>(null);
   const [groupes, setGroupes] = useState<any[]>([]);
   // « groupe:ID » = un groupe d'edges : un seul appareil, le modèle découpé entre eux (ou, au choix, les requêtes réparties)
   const groupe = appareil.startsWith("groupe:") ? groupes.find((g) => g.id === appareil.slice(7)) : null;
   const cible = groupe ? groupe.membres[0] ?? "" : appareil;
   const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
   const choisi = stock.find((m) => m.id === modele);
-  const [modeGroupe, setModeGroupe] = useState<"decouper" | "repartir">("decouper");
+  const [modeGroupe, setModeGroupe] = useState<"auto" | "decouper" | "repartir">("auto");
   const [bilan, setBilan] = useState<any>(null);
+  const [autoGroupe, setAutoGroupe] = useState<any>(null);
   // trop gros pour la mémoire : l'utilisateur accepte (ou non) que les poids soient lus sur le disque
   const [streaming, setStreaming] = useState(false);
   // techniques : décodage spéculatif (brouillon du modèle), couches choisies à la main dans un groupe
@@ -157,6 +304,7 @@ function NouvelleDiscussion() {
       api<any>(`/api/groupes/${groupe.id}?modele=${encodeURIComponent(choisi.id)}&streaming=${streaming}${voulues}`).then((g) => {
         if (!actuel) return;
         setBilan(g.decoupage ?? null);
+        setAutoGroupe(g.auto ?? null);
         const p = g.decoupage?.streaming ?? g.decoupage?.plan;
         if (p && !couches) setOrdre(p.appareils.map((x: any) => x.id));
       }, () => {});
@@ -182,6 +330,11 @@ function NouvelleDiscussion() {
       .catch(() => setApercu(null));
   }, [modele, cible, !!groupe]);
 
+  useEffect(() => {
+    setCompat(null);
+    if (!cible) return;
+    api<Record<string, any>>(`/api/stock/compat?appareil=${encodeURIComponent(cible)}`).then(setCompat, () => setCompat(null));
+  }, [cible, stock.length]);
   const p = apercu?.proposition;
   const a = appareils[cible];
   const enLigne = groupe ? groupe.membres_detail.some((m: any) => m.en_ligne) : !!a?.en_ligne;
@@ -191,15 +344,15 @@ function NouvelleDiscussion() {
   const stGroupe = groupe && modeGroupe === "decouper" && bilan && !bilan.ids && !image ? bilan.streaming : null;
   const tient = image || !!p || !apercu || (!!stSeul && streaming);
   const pret = !!texte.trim() && !!choisi && !!appareil && enLigne && tient && (!stGroupe || streaming) && brouillonOk && !envoi;
-  const planGroupe = groupe && modeGroupe === "decouper" ? (stGroupe ?? bilan?.plan ?? null) : null;
 
   async function commencer() {
     if (!pret || !choisi) return;
     setEnvoi(true);
     try {
       const enStreaming = streaming && (groupe ? !!stGroupe : !!stSeul);
-      const reglages: Record<string, any> = groupe && modeGroupe === "repartir" ? { mode_groupe: "repartir" } : enStreaming ? { streaming: true } : {};
+      const reglages: Record<string, any> = groupe && modeGroupe !== "decouper" ? { mode_groupe: modeGroupe } : enStreaming ? { streaming: true } : {};
       if (speculatif) reglages.speculatif = true;
+      if (temporaire) reglages.temporaire = true;
       if (groupe && modeGroupe === "decouper" && couches && ordre.length === couches.length)
         reglages.couches_choisies = Object.fromEntries(ordre.map((id, i) => [id, couches[i]]));
       const d = await api<any>("/api/discussions", { corps: groupe ? { groupe: groupe.id, modele: choisi.id, reglages } : { appareil, modele: choisi.id, reglages } });
@@ -212,148 +365,148 @@ function NouvelleDiscussion() {
     }
   }
 
-  const nomCible = groupe ? groupe.nom : a?.nom ?? fr("Choisir un appareil", "Pick a device");
   const lien_optimiser = choisi && cible && !groupe ? `/modeles/optimiser?depot=${encodeURIComponent(choisi.depot)}&appareil=${appareil}` : null;
+  const icone = "flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground";
+  const suggestions: [string, string][] = image
+    ? [[fr("Un paysage", "A landscape"), fr("Un lac de montagne au lever du soleil, style aquarelle", "A mountain lake at sunrise, watercolor style")],
+       [fr("Un objet", "An object"), fr("Une tasse de café posée sur un bureau en bois", "A coffee cup on a wooden desk")]]
+    : [[fr("Expliquer un concept", "Explain a concept"), fr("Qu'est-ce que la quantification d'un modèle ?", "What is model quantization?")],
+       [fr("Résumer un texte", "Summarize a text"), fr("Résume ce paragraphe en trois points :", "Summarize this paragraph in three points:")],
+       [fr("Écrire du code", "Write code"), fr("Écris une fonction Python qui lit un fichier CSV", "Write a Python function that reads a CSV file")]];
+  // ligne d'état sous le nom du modèle : où il tourne, s'il tient, sa vitesse
+  const etat = !enLigne ? (groupe ? fr("Aucun edge du groupe n'est en ligne", "No edge in the group is online") : fr(`${a?.nom ?? "L'appareil"} est hors ligne`, `${a?.nom ?? "The device"} is offline`))
+    : groupe ? fr(`sur ${groupe.nom} · ${groupe.membres.length} edges`, `on ${groupe.nom} · ${groupe.membres.length} edges`)
+    : p ? `${fr("tient sur", "fits on")} ${a?.nom} · ${octets(p.estimation.total)} · ${fr("contexte", "context")} ${entier(p.contexte)}${p.vitesse_estimee ? ` · ≈ ${nombre(p.vitesse_estimee, 1)} t/s` : ""}`
+    : apercu && !image ? fr(`ne tient pas dans la mémoire de ${a?.nom}`, `does not fit in ${a?.nom}'s memory`) : a?.nom ?? "";
+  const tropGrosNd = !refus && enLigne && !image && !!choisi && ((!groupe && !!apercu && !p) || !!stGroupe) && !streaming;
+  const etatOk = enLigne && (!!p || !!groupe || image);
   return (
-    <>
-      <Barre titre={t("Discuter")} />
-      <div className="page volets discussion" style={{ ["--cols" as any]: "230px minmax(0, 1fr)" }}>
-        <ListeDiscussions liste={liste} />
-        <div className="nd">
+    <div className="flex h-full min-h-0 w-full text-foreground">
+      <ListeDiscussions liste={liste} />
+      <section className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-3">
+          {textes.length > 0 ? <MenuModeles modeles={textes} valeur={modele} onChange={setModele} compat={compat} edge={appareils[cible]?.nom ?? ""} /> : <span />}
+          <button type="button" className={`flex size-9 items-center justify-center rounded-lg hover:bg-accent ${temporaire ? "bg-accent text-foreground" : "text-foreground-secondary"}`} aria-pressed={temporaire}
+            title={fr("Discussion temporaire : elle n'apparaît pas dans l'historique et disparaît quand vous la quittez", "Temporary chat: not saved in history, deleted when you leave it")}
+            onClick={() => setTemporaire(!temporaire)}>
+            <MessageCircleDashed size={19} strokeWidth={1.7} />
+          </button>
+        </header>
+        <div className="flex-1 overflow-auto">
           {textes.length === 0 ? (
-            <div className="nd-centre">
-              <h2 className="nd-titre">{fr("Aucun modèle sur le PC", "No model on the PC")}</h2>
-              <p className="tres-faible" style={{ margin: 0, maxWidth: 420, textAlign: "center" }}>
-                {fr("Choisissez-en un : il sera envoyé à l'appareil au premier message.", "Pick one: it is sent to the device with the first message.")}
-              </p>
-              <span style={{ display: "flex", gap: 8, flexWrap: "wrap", justifyContent: "center" }}>
-                <a className="btn principal" href="/modeles/rechercher" onClick={(e) => lien(e, "/modeles/rechercher")}>{t("Rechercher un modèle")}</a>
-              </span>
+            <div className="mx-auto flex max-w-md flex-col items-center gap-3 pt-[22vh] text-center">
+              <h1 className="text-2xl font-semibold">{fr("Aucun modèle sur le PC", "No model on the PC")}</h1>
+              <p className="text-sm text-muted-foreground">{fr("Choisissez-en un : il sera envoyé à l'appareil au premier message.", "Pick one: it is sent to the device with the first message.")}</p>
+              <a className="btn principal" href="/modeles/rechercher" onClick={(e) => lien(e, "/modeles/rechercher")}>{t("Rechercher un modèle")}</a>
             </div>
           ) : (
-            <div className="nd-centre">
-              <h2 className="nd-titre">{fr("Que voulez-vous demander ?", "What do you want to ask?")}</h2>
-              <form className="nd-compositeur" onSubmit={(e) => { e.preventDefault(); commencer(); }}>
-                <textarea
-                  autoFocus
-                  className="nd-saisie"
+            <div className="mx-auto flex w-full max-w-[760px] flex-col items-center px-6 pt-[16vh] pb-10">
+              {temporaire ? (
+                <>
+                  <div className="mb-3.5 flex size-14 items-center justify-center rounded-full border-[0.5px] border-border bg-background-subtle text-foreground-secondary"><MessageCircleDashed size={24} strokeWidth={1.6} /></div>
+                  <h1 className="text-[26px] font-semibold">{fr("Discussion temporaire", "Temporary chat")}</h1>
+                  <div className="mt-2 mb-7 text-[13px] text-muted-foreground">{fr("Elle n'apparaîtra pas dans l'historique et sera supprimée quand vous la quitterez.", "It won't appear in history and is deleted when you leave it.")}</div>
+                </>
+              ) : (
+                <>
+                  <div className="mb-3.5 flex size-14 items-center justify-center rounded-full border-[0.5px] border-border bg-background-subtle text-[19px] font-semibold text-foreground-secondary">
+                    {nomModele(modele).replace(/[^a-zA-Z0-9]/g, "").slice(0, 1).toUpperCase()}{nomModele(modele).replace(/[^a-zA-Z0-9]/g, "").slice(1, 2).toLowerCase()}
+                  </div>
+                  <h1 className="text-[26px] font-semibold">{nomModele(modele)}</h1>
+                  <div className="mt-2 mb-7 flex items-center gap-2 text-[13px] text-muted-foreground">
+                    <span className={`size-1.5 rounded-full ${etatOk ? "bg-green-500" : enLigne ? "bg-destructive" : "bg-foreground-tertiary/50"}`} />
+                    {etat}
+                    {lien_optimiser && p && <a className="underline-offset-2 hover:underline" href={lien_optimiser} onClick={(e) => lien(e, lien_optimiser)}>· {t("Réglages")}</a>}
+                  </div>
+                </>
+              )}
+              {!refus && enLigne && !image && choisi && ((!groupe && apercu && !p) || stGroupe) && (
+                <div className="w-full">
+                  <TropGros taille={choisi.taille_octets} cible={groupe ? groupe.nom : a?.nom ?? ""}
+                    libre={groupe ? null : a?.mesure?.ram_disponible}
+                    st={groupe ? (stGroupe ? { tokens_s: stGroupe.vitesse?.tokens_s, premier_mot_s: stGroupe.premier_mot_s, lent: (stGroupe.vitesse?.tokens_s ?? 0) < 1, calibre: stGroupe.calibre } : null) : stSeul}
+                    streaming={streaming} basculer={setStreaming}
+                    groupe={!groupe ? groupes.find((g) => g.membres.includes(appareil))?.nom : null}
+                    choisirGroupe={!groupe && groupes.find((g) => g.membres.includes(appareil)) ? () => { setAppareil(`groupe:${groupes.find((g) => g.membres.includes(appareil))!.id}`); setModeGroupe("decouper"); } : undefined}
+                    versions={`/modeles/fiche?depot=${encodeURIComponent(choisi.depot)}`} autre="/modeles" />
+                </div>
+              )}
+              <form className="relative w-full rounded-3xl border-[0.5px] border-border bg-composer-surface shadow-sm" onSubmit={(e) => { e.preventDefault(); commencer(); }}>
+                <textarea autoFocus style={{ outline: "none", boxShadow: "none", border: 0 }}
+                  className="block max-h-[200px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15px] outline-none placeholder:text-muted-foreground"
                   rows={Math.min(8, Math.max(2, texte.split("\n").length))}
-                  placeholder={choisi?.categorie === "generation" ? fr("Décrivez l'image à créer", "Describe the image to create") : t("Écrivez un message")}
-                  value={texte}
-                  onChange={(e) => setTexte(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && !e.shiftKey) {
-                      e.preventDefault();
-                      commencer();
-                    }
-                  }}
-                  aria-label={t("Écrivez un message")}
-                />
-                <div className="nd-pied">
-                  <ChoixModele modeles={textes} valeur={modele} onChange={setModele} />
-                  <Pastille icone={groupe ? <Layers size={14} /> : <Cpu size={14} />} valeur={appareil} etiquette={nomCible} enligne={enLigne} onChange={setAppareil}>
-                    {approuves.map((x) => <option key={x.id} value={x.id}>{x.nom}{x.en_ligne ? "" : ` (${t("Hors connexion")})`}</option>)}
-                    {groupes.length > 0 && (
-                      <optgroup label={fr("Groupes d'edges", "Edge groups")}>
-                        {groupes.map((g) => <option key={g.id} value={`groupe:${g.id}`}>{g.nom} · {g.membres.length} edges</option>)}
-                      </optgroup>
-                    )}
-                  </Pastille>
-                  <span style={{ flex: 1 }} />
-                  <Dictee appareil={cible} enLigne={enLigne} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
-                  <button className="btn principal icone" aria-label={t("Envoyer")} title={t("Envoyer")} disabled={!pret}>
-                    {envoi ? <span className="point travail" /> : <ArrowUp size={15} />}
-                  </button>
+                  placeholder={image ? fr("Décrivez l'image à créer", "Describe the image to create") : fr("Envoyer un message", "Send a message")}
+                  value={texte} onChange={(e) => setTexte(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); commencer(); } }}
+                  aria-label={t("Écrivez un message")} />
+                <div className="flex items-center justify-between px-3 pb-3">
+                  <div className="flex min-w-0 items-center gap-1">
+                    <div className="relative" ref={refPlus}>
+                      <button type="button" className={icone} aria-label={fr("Techniques", "Techniques")} title={fr("Techniques pour aller plus vite", "Techniques to go faster")} aria-expanded={plus} onClick={() => setPlus(!plus)}>
+                        <Plus size={18} strokeWidth={1.6} />
+                      </button>
+                      {plus && choisi && (
+                        <div className="absolute bottom-10 left-0 z-30 max-h-[60vh] w-[380px] overflow-auto rounded-xl border-[0.5px] border-border bg-popover p-1.5 shadow-xl">
+                          {!image && enLigne ? (
+                            <Techniques modele={choisi} speculatif={speculatif} setSpeculatif={setSpeculatif} brouillonPret={setBrouillonOk}
+                              plan={null} />
+                          ) : <p className="p-3 text-[13px] text-muted-foreground">{fr("Aucune technique pour ce modèle ici.", "No technique for this model here.")}</p>}
+                        </div>
+                      )}
+                    </div>
+                    <MenuAppareils appareils={approuves} groupes={groupes} valeur={appareil} onChange={setAppareil} modele={modele} compat={compat} />
+                  </div>
+                  <div className="flex items-center gap-1">
+                    <Dictee appareil={cible} enLigne={enLigne} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
+                    <button className="flex size-8 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-30" aria-label={t("Envoyer")} title={t("Envoyer")} disabled={!pret}>
+                      {envoi ? <span className="point travail" /> : <ArrowUp size={17} strokeWidth={2.4} />}
+                    </button>
+                  </div>
                 </div>
               </form>
-              <p className="nd-note petit tres-faible">
-                {!enLigne ? (groupe ? fr("Aucun edge du groupe n'est en ligne.", "No edge in the group is online.") : fr("L'appareil est hors ligne.", "The device is offline."))
-                  : stSeul ? null
-                  : refus ? (
-                    <span className="erreur-texte">
-                      {fr(`Trop gros pour la mémoire de ${a?.nom ?? "l'appareil"}, et son fichier (${octets(refus.requis)}) dépasse la place libre de son disque (${octets(refus.libre)}).`,
-                        `Too big for ${a?.nom ?? "the device"}'s memory, and its file (${octets(refus.requis)}) exceeds its free disk space (${octets(refus.libre)}).`)}{" "}
-                      <ModeleQuiTient cible={appareil} />
-                    </span>
-                  )
-                  : apercu && !p && !image ? <span className="erreur-texte">{fr("Ce modèle ne tient pas dans la mémoire de cet appareil.", "This model does not fit in this device's memory.")} <ModeleQuiTient cible={appareil} /></span>
-                  : groupe ? null
-                  : p ? (
-                    <>
-                      {fr("Réglages automatiques", "Automatic settings")} · {fr("contexte", "context")} {p.contexte} · {fr("environ", "about")} {octets(p.estimation.total)} {fr("de mémoire", "of memory")}
-                      {p.vitesse_estimee ? ` · ≈ ${nombre(p.vitesse_estimee, 1)} tokens/s` : ""} <Verdict v={p.verdict} />
-                      {lien_optimiser && <> · <a href={lien_optimiser} onClick={(e) => lien(e, lien_optimiser)}>{t("Changer les réglages")}</a></>}
-                    </>
-                  ) : null}
-              </p>
-              {stSeul && enLigne && <ChoixStreaming st={stSeul} cible={a?.nom ?? ""} actif={streaming} basculer={setStreaming} />}
-              {groupe && enLigne && choisi?.categorie !== "generation" && (
-                <div className="gd">
-                  <div className="segments" role="group" aria-label={fr("Utilisation du groupe", "Group usage")}>
-                    <button type="button" aria-pressed={modeGroupe === "decouper"} onClick={() => setModeGroupe("decouper")}>{fr("Un seul modèle découpé", "One model, split")}</button>
-                    <button type="button" aria-pressed={modeGroupe === "repartir"} onClick={() => setModeGroupe("repartir")}>{fr("Un modèle par edge", "One model per edge")}</button>
-                  </div>
-                  {modeGroupe === "repartir" ? (
-                    <p>{fr("Chaque réponse part sur un seul edge, celui qui a la file la plus courte.", "Each answer runs on a single edge, the one with the shortest queue.")}</p>
-                  ) : !bilan ? (
-                    <p>{fr("Calcul de la répartition des couches…", "Computing the layer split…")}</p>
-                  ) : stGroupe ? (
-                    <ChoixStreaming
-                      st={{ tokens_s: stGroupe.vitesse?.tokens_s, premier_mot_s: stGroupe.premier_mot_s, lent: (stGroupe.vitesse?.tokens_s ?? 0) < 1, calibre: stGroupe.calibre }}
-                      cible={groupe.nom}
-                      actif={streaming}
-                      basculer={setStreaming}
-                      lignes={
-                        <>
-                          <ul>
-                            {stGroupe.appareils.map((x: any) => (
-                              <li key={x.id}>
-                                <b>{x.nom}</b>
-                                <span className="num">
-                                  {x.streaming
-                                    ? fr(`${x.couches} / ${stGroupe.couches} couches lues sur son disque`, `${x.couches} / ${stGroupe.couches} layers read from its disk`)
-                                    : x.couches
-                                      ? fr(`${x.couches} couche${x.couches > 1 ? "s" : ""} en mémoire`, `${x.couches} layer${x.couches > 1 ? "s" : ""} in memory`)
-                                      : fr("aucune couche : mémoire trop petite", "no layer: memory too small")}
-                                </span>
-                              </li>
-                            ))}
-                          </ul>
-                          {(bilan.annonces_streaming ?? []).slice(1).map((x: string) => <p key={x} className="tres-faible">{x}</p>)}
-                        </>
-                      }
-                    />
+              {groupe && enLigne && !image && (
+                <div className="mt-3 flex items-center gap-1 self-start rounded-full bg-accent/50 p-0.5 text-[12.5px]" role="group" aria-label={fr("Utilisation du groupe", "Group usage")}>
+                  {([["auto", "Auto"], ["decouper", fr("Découpage en couches", "Layer split")], ["repartir", "Load balancing"]] as const).map(([v, n]) => (
+                    <button key={v} type="button" aria-pressed={modeGroupe === v} onClick={() => setModeGroupe(v)}
+                      className={`rounded-full px-3 py-1 ${modeGroupe === v ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{n}</button>
+                  ))}
+                </div>
+              )}
+              {refus && (
+                <p className="mt-3 self-start text-[13px] text-destructive">
+                  {fr(`Trop gros pour la mémoire de ${a?.nom ?? "l'appareil"}, et son fichier (${octets(refus.requis)}) dépasse la place libre de son disque (${octets(refus.libre)}).`,
+                    `Too big for ${a?.nom ?? "the device"}'s memory, and its file (${octets(refus.requis)}) exceeds its free disk space (${octets(refus.libre)}).`)}{" "}
+                  <ModeleQuiTient cible={appareil} />
+                </p>
+              )}
+              {groupe && enLigne && !image && modeGroupe === "decouper" && bilan && !stGroupe && (
+                <div className="mt-3 w-full">
+                  {bilan.plan?.appareils?.length > 1 ? (
+                    <RepartitionCouches plan={bilan.plan} couches={couches} changer={setCouches} annonces={bilan.annonces ?? []}
+                      mesure={!couches && autoGroupe?.decoupe?.source === "mesuree" ? autoGroupe.decoupe.tokens_s : null}
+                      seul={compat?.[modele] ? { nom: appareils[cible]?.nom ?? "", tokens_s: compat[modele].vitesse, mesuree: compat[modele].mesuree } : null} />
                   ) : (
-                    <>
-                      {bilan.plan && (
-                        <ul>
-                          {bilan.plan.appareils.map((x: any) => (
-                            <li key={x.id}><b>{x.nom}</b><span className="num">{x.couches} / {bilan.plan.couches} {fr("couches", "layers")}</span><span className="num">≈ {octets(x.memoire)} / {octets(x.utilisable)}</span></li>
-                          ))}
-                        </ul>
-                      )}
-                      {bilan.annonces.map((x: string) => <p key={x} className="gd-alerte">{x}</p>)}
-                      {!bilan.ids && <p className="gd-alerte">{fr("Le découpage n'est pas possible : le modèle tournera sur un seul edge.", "Splitting is not possible: the model will run on a single edge.")}</p>}
-                    </>
+                    [...(bilan.annonces ?? []), ...(!bilan.ids ? [fr("Le découpage n'est pas possible : le modèle tournera sur un seul edge.", "Splitting is not possible: the model will run on a single edge.")] : [])]
+                      .map((x: string) => <p key={x} className="text-[12.5px] text-destructive">{x}</p>)
                   )}
                 </div>
               )}
-              {choisi && !image && enLigne && (
-                <Techniques
-                  modele={choisi}
-                  speculatif={speculatif}
-                  setSpeculatif={setSpeculatif}
-                  brouillonPret={setBrouillonOk}
-                  plan={planGroupe}
-                  couches={planGroupe ? couches : undefined}
-                  setCouches={planGroupe ? setCouches : undefined}
-                />
+              {!texte && !tropGrosNd && (
+                <div className="mt-7 w-full">
+                  <div className="flex items-center gap-1.5 px-2.5 pb-1.5 text-[12.5px] text-muted-foreground"><Zap size={14} strokeWidth={1.7} />{fr("Suggestions", "Suggestions")}</div>
+                  {suggestions.map(([titre, phrase]) => (
+                    <button key={titre} type="button" onClick={() => setTexte(phrase)} className="block w-full rounded-xl px-2.5 py-2 text-left hover:bg-accent/60">
+                      <span className="block text-[14px] font-medium">{titre}</span>
+                      <span className="block text-[13px] text-muted-foreground">{phrase}</span>
+                    </button>
+                  ))}
+                </div>
               )}
             </div>
           )}
         </div>
-      </div>
-    </>
+      </section>
+    </div>
   );
 }
 
@@ -375,6 +528,16 @@ function DiscussionOuverte({ id }: { id: string }) {
   const [tache, setTache] = useState<string | null>(null);
   const [tropGros, setTropGros] = useState<string | null>(null);
   const bas = useRef<HTMLDivElement>(null);
+  const [panneau, setPanneau] = useState(() => localStorage.getItem("edgeslab.panneau") === "1");
+  // discussion temporaire : supprimée dès qu'on la quitte (autre discussion, autre page ou onglet fermé)
+  const temp = useRef(false);
+  temp.current = !!d?.reglages?.temporaire;
+  useEffect(() => {
+    const quitter = () => { if (temp.current) fetch(`/api/discussions/${id}`, { method: "DELETE", keepalive: true }); };
+    window.addEventListener("pagehide", quitter);
+    return () => { window.removeEventListener("pagehide", quitter); quitter(); };
+  }, [id]);
+  const basculerPanneau = (v: boolean) => { setPanneau(v); try { localStorage.setItem("edgeslab.panneau", v ? "1" : "0"); } catch { /* stockage indisponible */ } };
 
   const charger = async () => {
     const x = await api(`/api/discussions/${id}`);
@@ -469,55 +632,59 @@ function DiscussionOuverte({ id }: { id: string }) {
     }
   }
 
-  if (!d) return <Barre titre="…" />;
+  if (!d) return <div className="h-full" />;
   const a = appareils[d.appareil];
   const derniere = [...d.messages].reverse().find((m: any) => m.role === "assistant" && m.mesures);
   const vitesseLive = flux && flux.n > 2 ? (flux.n - 1) / ((performance.now() - flux.debut) / 1000) : null;
+  const fiche = stock.find((m) => m.id === d.modele);
+  const relancer = async () => {
+    try {
+      const r = await api(`/api/discussions/${id}/messages`, { corps: { relancer: true } });
+      await charger();
+      suivre(r.tache);
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  };
+  const bouton = "flex size-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
 
+  const temporaire = !!d.reglages?.temporaire;
   return (
-    <>
-      <Barre
-        titre={d.titre || t("Nouvelle discussion")}
-        actions={
-          <>
-            {d.reglages?.groupe && <SelecteurEdge d={d} apres={charger} actif={!tache} />}
-            <span className="tres-faible petit">{nomModele(d.modele)}</span>
-            <button
-              className="btn fantome petit icone"
-              aria-label={t("Effacer")}
-              title={t("Effacer")}
-              onClick={async () => {
-                await api(`/api/discussions/${id}`, { methode: "DELETE" });
-                naviguer("/discuter");
-              }}
-            >
-              <Trash2 size={14} />
-            </button>
-          </>
-        }
-      />
-      <div className="page volets discussion" style={{ ["--cols" as any]: "230px minmax(0, 1fr) 290px" }}>
-        <ListeDiscussions actif={id} liste={liste} />
+    <div className="flex h-full min-h-0 w-full text-foreground">
+      <ListeDiscussions actif={id} liste={liste} />
 
-        <div style={{ display: "grid", gridTemplateRows: "1fr auto", minHeight: 0 }}>
-          <div style={{ overflow: "auto" }}>
-            <div style={{ maxWidth: 760, margin: "0 auto", padding: "28px 24px 24px", display: "grid", gap: 22 }}>
-              {d.messages.length === 0 && !flux && (
-                <div className="cadre" style={{ padding: 24, display: "grid", gap: 10, justifyItems: "start" }}>
-                  {a && <MiniEcran a={a} />}
-                  <h3 style={{ fontSize: 18 }}>{nomModele(d.modele)}</h3>
-                  <p>
-                    {langueActuelle() === "fr"
-                      ? `Le premier message envoie le modèle à ${a?.nom ?? "l'appareil"} si besoin, démarre llama.cpp avec les réglages choisis, puis mesure chaque réponse.`
-                      : `The first message sends the model to ${a?.nom ?? "the device"} if needed, starts llama.cpp with the chosen settings, then measures every answer.`}
-                  </p>
-                </div>
-              )}
-              {d.messages.map((m: any) => (
-                <Message key={m.id} m={m} appareil={d.appareil} modele={d.modele} />
-              ))}
-              {flux && (
-                <div style={{ display: "grid", gap: 8 }}>
+      <section className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-4">
+          <span className="flex min-w-0 items-center gap-2 text-sm text-foreground-secondary">
+            {temporaire && <span className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent px-2.5 py-1 text-[12px] text-foreground"><MessageCircleDashed size={14} strokeWidth={1.8} />{fr("Temporaire", "Temporary")}</span>}
+            <span className="truncate">{d.titre || t("Nouvelle discussion")}</span>
+          </span>
+          <div className="flex items-center gap-0.5">
+            <button className={`${bouton} ${panneau ? "bg-accent text-foreground" : ""}`} title={fr("Détails de l'inférence", "Inference details")} aria-pressed={panneau} onClick={() => basculerPanneau(!panneau)}>
+              {panneau ? <PanelRightClose size={16} strokeWidth={1.6} /> : <PanelRightOpen size={16} strokeWidth={1.6} />}
+            </button>
+          </div>
+        </header>
+
+        <div className="flex-1 overflow-auto">
+          <div className="mx-auto flex w-full max-w-[760px] flex-col gap-7 px-6 pt-4 pb-8">
+            {d.messages.length === 0 && !flux && (
+              <div className="pt-16 text-center">
+                <div className="text-lg font-medium">{nomModele(d.modele)}</div>
+                <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+                  {fr(`Le premier message envoie le modèle à ${a?.nom ?? "l'appareil"} si besoin, démarre llama.cpp, puis mesure chaque réponse.`,
+                    `The first message sends the model to ${a?.nom ?? "the device"} if needed, starts llama.cpp, then measures every answer.`)}
+                </p>
+              </div>
+            )}
+            {d.messages.map((m: any, i: number) => (
+              <Message key={m.id} m={m} appareil={d.appareil} modele={d.modele} format={fiche?.format}
+                derniere={i === d.messages.length - 1 && !tache} relancer={relancer} />
+            ))}
+            {flux && (
+              <div className="flex gap-3.5">
+                <Monogramme modele={d.modele} />
+                <div className="grid min-w-0 flex-1 gap-2">
                   {flux.edge && (
                     <div className="petit faible">
                       {flux.edge.reprise ? fr("Reprise sur", "Resumed on") : fr("Edge choisi", "Chosen edge")} : <b>{flux.edge.nom}</b>
@@ -554,7 +721,8 @@ function DiscussionOuverte({ id }: { id: string }) {
                     </div>
                   )}
                 </div>
-              )}
+              </div>
+            )}
               {tropGros && (
                 <div className="erreur-bloc" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
                   {tropGros}
@@ -567,22 +735,28 @@ function DiscussionOuverte({ id }: { id: string }) {
                 </div>
               )}
               <div ref={bas} />
-            </div>
           </div>
-          <div style={{ padding: "0 24px 20px" }}>
-            <form
-              className="compositeur"
-              onSubmit={(e) => {
-                e.preventDefault();
-                envoyer();
-              }}
-            >
+        </div>
+
+        <div className="mx-auto w-full max-w-[760px] px-6 pb-4">
+          <form className="rounded-3xl border-[0.5px] border-border bg-composer-surface shadow-sm" onSubmit={(e) => { e.preventDefault(); envoyer(); }}>
+            <textarea
+              className="block max-h-[200px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15px] outline-none placeholder:text-muted-foreground"
+              rows={Math.min(8, Math.max(1, texte.split("\n").length))}
+              placeholder={estImage ? fr("Décrivez l'image à créer", "Describe the image to create") : fr("Envoyer un message", "Send a message")}
+              value={texte}
+              onChange={(e) => setTexte(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); envoyer(); } }}
+              aria-label={t("Écrivez un message")}
+            />
+            <div className="flex items-center justify-between px-3 pb-3">
+              <div className="flex min-w-0 items-center gap-1">
               <div style={{ position: "relative" }}>
-                <button type="button" className="btn fantome icone" aria-label={fr("Ajouter", "Add")} aria-expanded={plus} title={fr("Ajouter", "Add")} onClick={() => setPlus(!plus)}>
-                  <Plus size={16} />
+                <button type="button" className="flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent" aria-label={fr("Ajouter", "Add")} aria-expanded={plus} title={fr("Ajouter", "Add")} onClick={() => setPlus(!plus)}>
+                  <Plus size={18} strokeWidth={1.6} />
                 </button>
                 {plus && (
-                  <div className="cadre" role="dialog" style={{ position: "absolute", bottom: "calc(100% + 8px)", left: 0, width: 280, padding: 14, display: "grid", gap: 10, zIndex: 20, background: "var(--card)" }}>
+                  <div className="cadre" role="dialog" style={{ position: "absolute", bottom: "calc(100% + 8px)", left: 0, width: 280, padding: 14, display: "grid", gap: 10, zIndex: 20, background: "var(--el-card)" }}>
                     <div className="tres-faible" style={{ display: "flex", gap: 10, alignItems: "center" }}>
                       <FileText size={16} />
                       <span>
@@ -612,209 +786,565 @@ function DiscussionOuverte({ id }: { id: string }) {
                   </div>
                 )}
               </div>
-              <textarea
-                className="champ"
-                style={{ border: 0, background: "transparent", resize: "none", minHeight: 44, maxHeight: 200, padding: "10px 10px", boxShadow: "none", height: "auto" }}
-                rows={Math.min(8, Math.max(1, texte.split("\n").length))}
-                placeholder={stock.find((m) => m.id === d.modele)?.categorie === "generation" ? fr("Décrivez l'image à créer", "Describe the image to create") : t("Écrivez un message")}
-                value={texte}
-                onChange={(e) => setTexte(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    envoyer();
-                  }
-                }}
-                aria-label={t("Écrivez un message")}
-              />
-              <Dictee appareil={d.appareil} enLigne={!!a?.en_ligne && !tache} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
-              {tache ? (
-                <button type="button" className="btn icone" aria-label={t("Arrêter")} title={t("Arrêter")} onClick={() => api(`/api/taches/${tache}/annuler`, { corps: {} })}>
-                  <Square size={13} />
-                </button>
-              ) : (
-                <button className="btn principal icone" aria-label={t("Envoyer")} title={t("Envoyer")} disabled={!texte.trim() || !a?.en_ligne}>
-                  <ArrowUp size={15} />
-                </button>
-              )}
-            </form>
-          </div>
+                <span className="flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-[13px]" title={fiche?.depot}>
+                  <span className="truncate font-medium">{nomModele(d.modele)}</span>
+                  {fiche?.format && !nomModele(d.modele).includes(fiche.format) && <span className="text-[11px] text-muted-foreground">{fiche.format}</span>}
+                </span>
+                {d.reglages?.groupe ? <ChoixCible d={d} apres={charger} actif={!tache} /> : a && (
+                  <a href={`/appareils/${a.id}`} onClick={(e) => lien(e, `/appareils/${a.id}`)} className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-foreground hover:bg-accent">
+                    <IconeEdge taille={16} className="text-foreground-secondary" />
+                    <span>{a.nom}</span>
+                    <span className={`size-1.5 rounded-full ${a.en_ligne ? "bg-green-500" : "bg-foreground-tertiary/50"}`} />
+                  </a>
+                )}
+              </div>
+              <div className="flex items-center gap-1">
+                <Dictee appareil={d.appareil} enLigne={!!a?.en_ligne && !tache} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
+                {tache ? (
+                  <button type="button" className="flex size-8 items-center justify-center rounded-full bg-foreground text-background" aria-label={t("Arrêter")} title={t("Arrêter")} onClick={() => api(`/api/taches/${tache}/annuler`, { corps: {} })}>
+                    <Square size={12} fill="currentColor" />
+                  </button>
+                ) : (
+                  <button className="flex size-8 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-30" aria-label={t("Envoyer")} title={t("Envoyer")} disabled={!texte.trim() || !a?.en_ligne}>
+                    <ArrowUp size={17} strokeWidth={2.4} />
+                  </button>
+                )}
+              </div>
+            </div>
+          </form>
         </div>
+      </section>
 
-        <aside style={{ borderLeft: "1px solid var(--edge)", background: "var(--card)", overflow: "auto" }}>
-          {a && <PanneauDirect a={a} d={d} vitesseLive={vitesseLive} derniere={derniere} />}
-        </aside>
-      </div>
-    </>
+      {panneau && a && <PanneauInference a={a} d={d} fiche={fiche} vitesseLive={vitesseLive} derniere={derniere} fermer={() => basculerPanneau(false)} />}
+    </div>
   );
 }
 
-// Discussion servie par un groupe : « Auto » laisse le répartiteur choisir à chaque réponse, sinon on force un edge.
-function SelecteurEdge({ d, apres, actif }: { d: any; apres: () => void; actif: boolean }) {
+// Discussion servie par un groupe : un edge précis, le découpage en couches, ou le load balancing (un edge par réponse).
+// Chaque choix dit d'avance s'il est possible : mémoire insuffisante, modèle à envoyer puis charger, déjà chargé.
+function ChoixCible({ d, apres, actif }: { d: any; apres: () => void; actif: boolean }) {
   const [g, setG] = useState<any>(null);
+  const [ouvert, setOuvert] = useState(false);
+  const appareils = useEtat((e) => e.appareils);
+  const stock = useEtat((e) => e.stock);
+  const ref = useRef<HTMLDivElement>(null);
+  const fr = (u: string, w: string) => (langueActuelle() === "fr" ? u : w);
   const n = d.messages.length;
   useEffect(() => {
-    api<any>(`/api/groupes/${d.reglages.groupe}?modele=${encodeURIComponent(d.modele)}`).then(setG).catch(() => setG(null));
-  }, [d.reglages.groupe, d.modele, n]);
-  if (!g) return null;
-  // "" = découpé ; "auto" = un edge par réponse ; sinon l'edge imposé
-  const valeur = d.reglages.mode_groupe === "repartir" ? d.reglages.forcer || "auto" : "";
+    api<any>(`/api/groupes/${d.reglages.groupe}?modele=${encodeURIComponent(d.modele)}&explorer=${!!d.reglages.explorer}`).then(setG).catch(() => setG(null));
+  }, [d.reglages.groupe, d.modele, n, ouvert, d.reglages.explorer]);
+  const explorer = (oui: boolean) => {
+    const { explorer: _e, ...reste } = d.reglages;
+    api(`/api/discussions/${d.id}`, { methode: "PATCH", corps: { reglages: oui ? { ...reste, mode_groupe: "auto", explorer: true } : reste } }).then(apres, (e) => toast(e.message, "erreur"));
+  };
+  // exploration finie : toutes les options possibles ont une vitesse mesurée
+  useEffect(() => { if (d.reglages.explorer && g?.auto && !g.auto.a_explorer) explorer(false); }, [g]);
+  useEffect(() => {
+    if (!ouvert) return;
+    const fermer = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) setOuvert(false); };
+    document.addEventListener("mousedown", fermer);
+    return () => document.removeEventListener("mousedown", fermer);
+  }, [ouvert]);
+  const valeur = d.reglages.mode_groupe === "auto" ? "plus" : d.reglages.mode_groupe === "repartir" ? d.reglages.forcer || "auto" : "";
   const regler = (v: string) => {
+    setOuvert(false);
     const { forcer: _x, mode_groupe: _m, aides: _a, couches: _c, ...reste } = d.reglages;
-    const reglages = v ? { ...reste, mode_groupe: "repartir", ...(v !== "auto" ? { forcer: v } : {}) } : reste;
+    const reglages = v === "plus" ? { ...reste, mode_groupe: "auto" } : v ? { ...reste, mode_groupe: "repartir", ...(v !== "auto" ? { forcer: v } : {}) } : reste;
     api(`/api/discussions/${d.id}`, { methode: "PATCH", corps: { reglages } }).then(apres, (e) => toast(e.message, "erreur"));
   };
-  const etiquette = (m: any) => `${m.nom}${m.en_ligne ? "" : ` (${t("Hors connexion")})`}${m.file ? ` · ${m.file} ${langueActuelle() === "fr" ? "en cours" : "running"}` : ""}`;
-  return (
-    <label className="petit faible" style={{ display: "flex", alignItems: "center", gap: 8, whiteSpace: "nowrap" }} title={langueActuelle() === "fr" ? "Edge qui répond : le répartiteur du groupe, ou un edge forcé" : "Edge that answers: the group's balancer, or a forced edge"}>
-      {g.nom}
-      <select className="champ" value={valeur} disabled={!actif} onChange={(e) => regler(e.target.value)} style={{ height: 28, fontSize: 12.5, paddingTop: 0, paddingBottom: 0 }}>
-        <option value="">{langueActuelle() === "fr" ? "Découpé entre les edges" : "Split across edges"}</option>
-        <option value="auto">{langueActuelle() === "fr" ? "Un edge par réponse (auto)" : "One edge per answer (auto)"}</option>
-        {g.membres_detail.map((m: any) => (
-          <option key={m.id} value={m.id}>{etiquette(m)}</option>
-        ))}
-      </select>
-    </label>
+  const taille = stock.find((m) => m.id === d.modele)?.taille_octets;
+  const cheminModele = d.modele.replace("/", "--").replace(":", "--");
+  const etatEdge = (m: any): { ok: boolean; texte: string } => {
+    if (!m.en_ligne) return { ok: false, texte: t("Hors connexion") };
+    if (m.exclu) return { ok: false, texte: m.exclu };
+    const a = appareils[m.id];
+    if (a?.moteur?.etat === "pret" && a.moteur.modele === d.modele) return { ok: true, texte: `${fr("modèle chargé", "model loaded")}${m.vitesse ? ` · ≈ ${nombre(m.vitesse, 1)} t/s` : ""}` };
+    const present = (a?.modeles_locaux ?? []).some((x: any) => x.chemin?.startsWith(cheminModele));
+    return { ok: true, texte: `${present ? fr("présent, à charger : quelques secondes", "on the edge, to load: a few seconds") : fr(`à envoyer${taille ? ` (${octets(taille)})` : ""} puis charger`, `to send${taille ? ` (${octets(taille)})` : ""} then load`)}${m.vitesse ? ` · ≈ ${nombre(m.vitesse, 1)} t/s` : ""}` };
+  };
+  const dec = g?.decoupage;
+  const decoupePossible = (dec?.ids?.length ?? 0) > 1;
+  const au = g?.auto;
+  const choixAuto = au ? (au.mode === "repartir" ? au.seul?.nom ?? "" : fr("découpage", "split")) : "";
+  const pris = au ? (au.mode === "repartir" ? au.seul : au.decoupe) : null;
+  const vitesseAuto = pris?.tokens_s;
+  const sourceAuto = pris?.source === "mesuree" ? fr("mesuré", "measured") : fr("estimé", "estimated");
+  const etiquette = valeur === "plus" ? `Auto${choixAuto ? ` · ${choixAuto}` : ""}` : valeur === "" ? fr("Découpage", "Split") : valeur === "auto" ? "Load balancing" : appareils[valeur]?.nom ?? valeur;
+  const ligne = (v: string, titre: ReactNode, sous: ReactNode, ok: boolean, icone: ReactNode) => (
+    <button key={v} type="button" role="menuitemradio" aria-checked={valeur === v} disabled={!ok || !actif} onClick={() => regler(v)}
+      className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left ${valeur === v ? "bg-accent" : "hover:bg-accent/60"} disabled:cursor-not-allowed disabled:opacity-60`}>
+      <span className="mt-0.5 text-foreground-secondary">{icone}</span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[13px]">{titre}</span>
+        <span className={`block text-[11.5px] ${ok ? "text-muted-foreground" : "text-destructive"}`}>{sous}</span>
+      </span>
+      {valeur === v && <Check size={14} className="mt-1" />}
+    </button>
   );
-}
-
-function Message({ m, appareil, modele }: { m: any; appareil?: string; modele?: string }) {
-  const [depannage, setDepannage] = useState(false);
-  if (m.role === "user")
-    return (
-      <div style={{ justifySelf: "end", maxWidth: "85%", background: "var(--raised)", borderRadius: 14, padding: "9px 14px", whiteSpace: "pre-wrap" }}>{m.contenu}</div>
-    );
-  const x = m.mesures ?? {};
   return (
-    <div style={{ display: "grid", gap: 8 }}>
-      {x.raisonnement && (
-        <details className="petit tres-faible">
-          <summary style={{ cursor: "pointer" }}>{langueActuelle() === "fr" ? "Raisonnement" : "Reasoning"}</summary>
-          <div style={{ whiteSpace: "pre-wrap", borderLeft: "1px solid var(--hairline-strong)", paddingLeft: 12, marginTop: 6 }}>{x.raisonnement}</div>
-        </details>
-      )}
-      {x.image && (
-        <figure style={{ margin: 0, display: "grid", gap: 6, justifyItems: "start" }}>
-          <img src={`/api/images/${x.image}.png`} alt={x.prompt ?? ""} style={{ maxWidth: "min(100%, 420px)", borderRadius: 12, border: "1px solid var(--hairline)" }} />
-          <figcaption className="petit tres-faible num">
-            {x.etapes} {langueActuelle() === "fr" ? "étapes" : "steps"} · {langueActuelle() === "fr" ? "graine" : "seed"} {x.graine}
-            {x.duree_s != null && ` · ${nombre(x.duree_s, 1)} s`}
-            {x.memoire_max_octets ? ` · RAM ${octets(x.memoire_max_octets)}` : ""}
-            {" · "}<a href={`/api/images/${x.image}.png`} download={`image-${x.image}.png`}>{langueActuelle() === "fr" ? "Télécharger" : "Download"}</a>
-          </figcaption>
-        </figure>
-      )}
-      {m.contenu && (
-        <div className="markdown">
-          <Markdown remarkPlugins={[remarkGfm]}>{m.contenu}</Markdown>
+    <div ref={ref} className="relative">
+      <button type="button" aria-haspopup="menu" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}
+        className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-foreground hover:bg-accent">
+        {valeur === "plus" ? <Sparkles size={15} strokeWidth={1.6} className="text-foreground-secondary" /> : valeur === "" ? <Layers size={15} strokeWidth={1.6} className="text-foreground-secondary" /> : valeur === "auto" ? <Shuffle size={15} strokeWidth={1.6} className="text-foreground-secondary" /> : <IconeEdge taille={16} className="text-foreground-secondary" />}
+        <span>{etiquette}</span>
+        <ChevronDown size={14} className="text-muted-foreground" />
+      </button>
+      {ouvert && g && (
+        <div role="menu" className="absolute bottom-10 left-0 z-30 w-[330px] rounded-xl border-[0.5px] border-border bg-popover p-1.5 shadow-xl">
+          {ligne("plus", fr("Auto (le plus rapide)", "Auto (fastest)"),
+            au ? `${fr("maintenant", "now")} : ${au.mode === "repartir" ? `${au.seul?.nom}${fr(" seul", " alone")}` : fr("découpage en couches", "layer split")}${vitesseAuto ? ` · ${nombre(vitesseAuto, 1)} t/s (${sourceAuto})` : ""}` : fr("aucun edge disponible", "no edge available"),
+            !!au && (!!au.seul || !!au.decoupe), <Sparkles size={16} strokeWidth={1.6} />)}
+          {au?.a_explorer && (d.reglages.explorer ? (
+            <div className="flex items-center gap-2 px-2.5 pb-1.5 pl-9 text-[11.5px] text-muted-foreground">
+              <span>{fr("Exploration en cours : la prochaine réponse mesure une option pas encore testée.", "Exploring: the next answer measures an untested option.")}</span>
+              <button type="button" className="shrink-0 underline hover:text-foreground" onClick={() => explorer(false)}>{fr("Arrêter", "Stop")}</button>
+            </div>
+          ) : (
+            <button type="button" disabled={!actif} onClick={() => { setOuvert(false); explorer(true); }}
+              className="ml-9 mb-1.5 rounded-md px-2 py-1 text-[11.5px] text-foreground-secondary hover:bg-accent disabled:opacity-60">
+              {fr("Tester les options jamais mesurées (la réponse peut être plus lente)", "Test never-measured options (the answer may be slower)")}
+            </button>
+          ))}
+          <div className="my-1 h-px bg-border" />
+          <div className="px-2.5 pt-1.5 pb-1 text-[11px] text-muted-foreground">{fr(`Un edge de ${g.nom}`, `One edge of ${g.nom}`)}</div>
+          {g.membres_detail.map((m: any) => { const e = etatEdge(m); return ligne(m.id, m.nom, e.texte, e.ok, <IconeEdge taille={16} />); })}
+          <div className="my-1 h-px bg-border" />
+          <div className="px-2.5 pt-1 pb-1 text-[11px] text-muted-foreground">{fr("Plusieurs edges", "Several edges")}</div>
+          {ligne("", fr("Découpage en couches", "Layer split"),
+            decoupePossible ? `${dec.ids.map((id: string, i: number) => `${appareils[id]?.nom ?? id} ${dec.couches?.[i] ?? ""}`).join(" + ")} ${fr("couches", "layers")}` : (dec?.annonces?.[0] ?? fr("pas assez d'edges disponibles", "not enough edges available")),
+            decoupePossible, <Layers size={16} strokeWidth={1.6} />)}
+          {ligne("auto", "Load balancing", fr("chaque réponse va à l'edge qui finira le plus tôt", "each answer goes to the edge that will finish first"),
+            g.membres_detail.some((m: any) => etatEdge(m).ok), <Shuffle size={16} strokeWidth={1.6} />)}
         </div>
-      )}
-      {x.interrompu && (
-        <p className="petit tres-faible" style={{ margin: 0 }}>
-          {langueActuelle() === "fr"
-            ? `Réponse interrompue${x.appareil?.nom ? ` sur ${x.appareil.nom}` : ""} : ${x.interrompu}. Écrivez « continue » pour la suite.`
-            : `Answer interrupted${x.appareil?.nom ? ` on ${x.appareil.nom}` : ""}: ${x.interrompu}. Write "continue" for the rest.`}
-        </p>
-      )}
-      {x.ecriture_tokens_s != null && (
-        <div className="petit tres-faible num" style={{ display: "flex", gap: 14, flexWrap: "wrap" }}>
-          <span title={t("Écriture")}>{nombre(x.ecriture_tokens_s, 1)} tok/s</span>
-          <span title={t("Lecture")}>{t("Lecture")} {nombre(x.prefill_tokens_s, 0)} tok/s</span>
-          <span title={t("Premier mot")}>{t("Premier mot")} {duree(x.ttft_s)}</span>
-          <span>{entier(x.tokens_generes)} tokens</span>
-          {x.appareil && <span>{langueActuelle() === "fr" ? "sur" : "on"} {x.appareil.nom}</span>}
-          {x.ram_max_octets && <span>RAM {octets(x.ram_max_octets)}</span>}
-          {x.joules_par_token && <span title={sourcePuissance(x.source_puissance, langueActuelle() === "fr")}>{nombre(x.joules_par_token, 2)} J/token</span>}
-        </div>
-      )}
-      <ConstatsReponse liste={x.diagnostic} causes={x.causes} appareil={x.appareil?.id ?? appareil} />
-      {x.ecriture_tokens_s != null && (x.appareil?.id ?? appareil) && (
-        <button className="btn fantome petit" style={{ justifySelf: "start" }} onClick={() => setDepannage(true)}>
-          <Stethoscope size={13} /> {langueActuelle() === "fr" ? "Pourquoi c'est lent ?" : "Why is it slow?"}
-        </button>
-      )}
-      {depannage && (
-        <DepannageDialogue onFermer={() => setDepannage(false)} appareil={(x.appareil?.id ?? appareil)!} nom={x.appareil?.nom ?? ""}
-          constats={x.diagnostic ?? []} modele={modele} vitesse={x.ecriture_tokens_s} attendue={x.vitesse_attendue ?? x.causes?.gain?.vers} />
       )}
     </div>
   );
 }
 
-function PanneauDirect({ a, d, vitesseLive, derniere }: { a: any; d: any; vitesseLive: number | null; derniere: any }) {
-  const serie = useSeries(a.id);
+// avatar sobre de l'assistant : deux lettres du nom du modèle
+function Monogramme({ modele }: { modele?: string }) {
+  const n = nomModele(modele ?? "").replace(/[^a-zA-Z0-9]/g, "");
+  return (
+    <div className="flex size-7 shrink-0 items-center justify-center rounded-full border-[0.5px] border-border bg-background-subtle text-[11px] font-semibold text-foreground-secondary">
+      {n.slice(0, 1).toUpperCase()}{n.slice(1, 2).toLowerCase()}
+    </div>
+  );
+}
+
+function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; appareil?: string; modele?: string; format?: string; derniere: boolean; relancer: () => void }) {
+  const [depannage, setDepannage] = useState(false);
+  const [copie, setCopie] = useState(false);
+  const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
+  if (m.role === "user")
+    return <div className="max-w-[85%] self-end whitespace-pre-wrap rounded-3xl bg-muted/50 px-5 py-2.5 text-[15px]">{m.contenu}</div>;
+  const x = m.mesures ?? {};
+  const action = "flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+  const val = (v: ReactNode) => <b className="font-medium text-foreground-secondary">{v}</b>;
+  const cible = x.appareil?.id ?? appareil;
+  return (
+    <div className="flex gap-3.5">
+      <Monogramme modele={modele} />
+      <div className="grid min-w-0 flex-1 gap-2">
+        <div className="flex items-baseline gap-2 pt-0.5">
+          <span className="text-[14px] font-medium">{nomModele(modele ?? "")}</span>
+          <span className="text-[11px] text-muted-foreground">{[format && !nomModele(modele ?? "").includes(format) ? format : null, x.appareil?.nom].filter(Boolean).join(" · ")}</span>
+        </div>
+        {x.raisonnement && (
+          <details className="text-[13px] text-muted-foreground">
+            <summary className="cursor-pointer">{fr("Raisonnement", "Reasoning")}</summary>
+            <div className="mt-1.5 whitespace-pre-wrap border-l border-border pl-3">{x.raisonnement}</div>
+          </details>
+        )}
+        {x.image && (
+          <figure className="m-0 grid justify-items-start gap-1.5">
+            <img src={`/api/images/${x.image}.png`} alt={x.prompt ?? ""} className="max-w-[min(100%,420px)] rounded-xl border-[0.5px] border-border" />
+            <figcaption className="text-xs text-muted-foreground tabular-nums">
+              {x.etapes} {fr("étapes", "steps")} · {fr("graine", "seed")} {x.graine}
+              {x.duree_s != null && ` · ${nombre(x.duree_s, 1)} s`}
+              {x.memoire_max_octets ? ` · RAM ${octets(x.memoire_max_octets)}` : ""}
+              {" · "}<a href={`/api/images/${x.image}.png`} download={`image-${x.image}.png`}>{fr("Télécharger", "Download")}</a>
+            </figcaption>
+          </figure>
+        )}
+        {m.contenu && <div className="markdown"><Markdown remarkPlugins={[remarkGfm]}>{m.contenu}</Markdown></div>}
+        {x.interrompu && (
+          <p className="m-0 text-[13px] text-muted-foreground">
+            {fr(`Réponse interrompue${x.appareil?.nom ? ` sur ${x.appareil.nom}` : ""} : ${x.interrompu}. Écrivez « continue » pour la suite.`,
+              `Answer interrupted${x.appareil?.nom ? ` on ${x.appareil.nom}` : ""}: ${x.interrompu}. Write "continue" for the rest.`)}
+          </p>
+        )}
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <div className="-ml-1.5 flex items-center">
+            {m.contenu && (
+              <button className={action} title={copie ? fr("Copié", "Copied") : fr("Copier", "Copy")}
+                onClick={() => navigator.clipboard?.writeText(m.contenu).then(() => { setCopie(true); setTimeout(() => setCopie(false), 1500); })}>
+                {copie ? <Check size={15} /> : <Copy size={15} />}
+              </button>
+            )}
+            {derniere && <button className={action} title={fr("Régénérer", "Regenerate")} onClick={relancer}><RefreshCw size={15} /></button>}
+            {x.ecriture_tokens_s != null && cible && (
+              <button className="ml-1 flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => setDepannage(true)}>
+                <WandSparkles size={14} /> {fr("Optimiser", "Optimize")}
+              </button>
+            )}
+          </div>
+          {x.ecriture_tokens_s != null && (
+            <div className="flex flex-wrap items-center gap-x-3 text-[12px] tabular-nums text-muted-foreground">
+              <span>{val(nombre(x.ecriture_tokens_s, 1))} tokens/s</span>
+              {x.ttft_s != null && <span>TTFT {val(duree(x.ttft_s))}</span>}
+              {x.tokens_generes != null && <span>{val(entier(x.tokens_generes))} tokens</span>}
+              {x.duree_s != null && <span>{val(duree(x.duree_s))}</span>}
+              {x.ram_max_octets && <span>RAM {val(octets(x.ram_max_octets))}</span>}
+              {x.joules_par_token && <span title={sourcePuissance(x.source_puissance, langueActuelle() === "fr")}>{val(nombre(x.joules_par_token, 2))} J/token</span>}
+            </div>
+          )}
+        </div>
+        <ConstatsReponse liste={x.diagnostic} causes={x.causes} appareil={cible} />
+        {depannage && (
+          <DepannageDialogue onFermer={() => setDepannage(false)} appareil={cible!} nom={x.appareil?.nom ?? ""}
+            constats={x.diagnostic ?? []} modele={modele} vitesse={x.ecriture_tokens_s} attendue={x.vitesse_attendue ?? x.causes?.gain?.vers} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// panneau droit façon Cherry : ouvert seulement au clic sur le bouton de l'en-tête
+function Groupe({ titre, children }: { titre: string; children: ReactNode }) {
+  return (
+    <div className="px-3 pb-4">
+      <div className="px-1 pb-2 text-[12px] font-medium text-foreground-secondary">{titre}</div>
+      <div className="divide-y-[0.5px] divide-border overflow-hidden rounded-xl bg-background-subtle">{children}</div>
+    </div>
+  );
+}
+function Rang({ k, v, sous }: { k: string; v: ReactNode; sous?: ReactNode }) {
+  return (
+    <div className="flex min-h-10 items-center justify-between gap-3 px-3.5 py-2 text-[13px]">
+      <div className="min-w-0"><div className="truncate">{k}</div>{sous && <div className="truncate text-[11px] text-muted-foreground">{sous}</div>}</div>
+      <div className="shrink-0 text-right tabular-nums text-foreground-secondary">{v}</div>
+    </div>
+  );
+}
+
+// Répartition des couches, lue toutes les 2 à 4 s sur le serveur : recalculée depuis le matériel actuel des edges
+// (ou depuis le moteur lancé), jamais figée sur le premier réglage. Une couleur par edge, teinte pleine = GPU,
+// claire = processeur, hachurée = lue sur le disque.
+const TEINTES = ["#5b8cff", "#1fa37f", "#a970ff", "#e08a2c"];
+function useCoulisses(discussion: string, vivant: boolean, cle: string) {
+  const [v, setV] = useState<any>(null);
+  useEffect(() => {
+    let fini = false;
+    const lire = () => api<any>(`/api/discussions/${discussion}/coulisses`).then((x) => !fini && setV(x), () => {});
+    lire();
+    const minuteur = setInterval(() => document.visibilityState === "visible" && lire(), vivant ? 2000 : 4000);
+    return () => { fini = true; clearInterval(minuteur); };
+  }, [discussion, cle, vivant]);
+  return v;
+}
+function fondCouche(teinte: string, lieu: string) {
+  if (lieu === "disque") return `repeating-linear-gradient(135deg, ${teinte} 0 2px, color-mix(in srgb, ${teinte} 25%, transparent) 2px 4px)`;
+  if (lieu === "gpu") return teinte;
+  return `color-mix(in srgb, ${teinte} 45%, transparent)`;
+}
+const NOM_LIEU: Record<string, [string, string]> = { gpu: ["GPU", "GPU"], cpu: ["processeur", "CPU"], memoire: ["processeur", "CPU"], aide: ["processeur", "CPU"], disque: ["disque", "disk"] };
+// une couleur fixe par edge, la même dans toutes les vues
+function useTeinte() {
+  const tous = Object.keys(useEtat((e) => e.appareils)).sort();
+  return (id: string) => TEINTES[Math.max(0, tous.indexOf(id)) % TEINTES.length];
+}
+// vive : mesuré sur l'edge chaque seconde (agent, mincore) : couches en mémoire et couches que le moteur vient de lire.
+// Les couches lues forment la « fenêtre » qui glisse sur le modèle pendant une réponse lue sur le disque.
+function GrilleCouches({ v, vive }: { v: any; vive?: { ram?: number[]; lues?: number[] } }) {
+  const fr = (u: string, w: string) => (langueActuelle() === "fr" ? u : w);
+  const lues = new Set(vive?.lues ?? []);
+  const fenetre = vive?.lues?.length ? [Math.min(...vive.lues), Math.max(...vive.lues)] : null;
+  // agent 1.9.7 : liste d'octets encodée en base64 par Go ; les suivants envoient des nombres
+  const ram: number[] | undefined = typeof vive?.ram === "string" ? Array.from(atob(vive.ram as unknown as string), (c) => c.charCodeAt(0)) : vive?.ram;
+  const disque = !!ram && ram.some((x) => x < 90);       // tout n'est pas en mémoire : le modèle est lu sur le disque
+  const teinte = useTeinte();
+  const ids: string[] = [...new Set<string>(v.segments.map((s: any) => s.id))];
+  const cellules = v.segments.flatMap((s: any) => Array.from({ length: s.couches }, () => s));
+  const parEdge = ids.map((id) => {
+    const segs = v.segments.filter((s: any) => s.id === id);
+    return { id, nom: segs[0].nom, teinte: teinte(id), segs, total: segs.reduce((n: number, s: any) => n + s.couches, 0), ms: segs.find((s: any) => s.ms != null)?.ms };
+  });
+  return (
+    <div className="px-3.5 py-3.5">
+      <div className="grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${Math.min(16, v.total)}, minmax(0, 1fr))` }}
+        role="img" aria-label={parEdge.map((e) => `${e.nom} : ${e.total}`).join(", ")}>
+        {cellules.map((s: any, i: number) => (
+          <div key={i} title={`${fr("Couche", "Layer")} ${i + 1} · ${s.nom} · ${NOM_LIEU[s.lieu]?.[langueActuelle() === "fr" ? 0 : 1] ?? s.lieu}${ram?.[i] != null ? ` · ${ram[i]} % ${fr("en mémoire", "in memory")}` : ""}`}
+            className={`h-4 rounded-[3px] transition-[opacity,outline-color] duration-300 ${v.charge && !s.prevu ? "" : "opacity-60"}`}
+            style={{ background: fondCouche(teinte(s.id), s.lieu), opacity: disque && ram?.[i] != null ? 0.25 + 0.75 * (ram[i] / 100) : undefined,
+              outline: lues.has(i) ? "2px solid var(--color-foreground)" : "2px solid transparent", outlineOffset: 1 }} />
+        ))}
+      </div>
+      <div className="mt-3 grid gap-1.5">
+        {parEdge.map((e) => (
+          <div key={e.id} className="flex items-center gap-2 text-[12.5px]">
+            <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: e.teinte }} />
+            <span className="font-medium">{e.nom}</span>
+            <span className="flex-1 truncate text-muted-foreground">
+              {e.segs.map((s: any) => `${s.couches} ${NOM_LIEU[s.lieu]?.[langueActuelle() === "fr" ? 0 : 1] ?? s.lieu}`).join(" + ")}
+            </span>
+            {e.ms != null && <span className="tabular-nums text-muted-foreground">{nombre(e.ms, 0)} ms</span>}
+          </div>
+        ))}
+      </div>
+      {disque && (
+        <div className="mt-2.5 flex items-center gap-2 text-[12px]">
+          <span className="size-3 rounded-[3px] outline-2 outline-offset-1 outline-foreground" style={{ outlineStyle: "solid" }} />
+          {fenetre ? fr(`Couches ${fenetre[0] + 1} à ${fenetre[1] + 1} en lecture sur le disque`, `Layers ${fenetre[0] + 1} to ${fenetre[1] + 1} being read from disk`)
+            : fr("En attente : aucune couche lue en ce moment", "Idle: no layer being read right now")}
+          <span className="ml-auto text-muted-foreground">{fr("clair = sur le disque", "faded = on disk")}</span>
+        </div>
+      )}
+      <div className="mt-2.5 text-[11px] text-muted-foreground">
+        {v.charge ? fr("Moteur lancé : répartition réelle.", "Engine running: actual split.") : fr("Pas encore chargé : plan calculé sur le matériel actuel.", "Not loaded yet: plan computed from current hardware.")}
+      </div>
+    </div>
+  );
+}
+
+// Répartiteur d'un groupe : qui peut répondre, qui répond, pourquoi les autres sont écartés
+function RepartitionRequetes({ cs }: { cs: any }) {
+  const fr = (u: string, w: string) => (langueActuelle() === "fr" ? u : w);
+  const liste = [...(cs.equilibre ?? [])].sort((x: any, y: any) => Number(!!x.exclu) - Number(!!y.exclu) || (x.rang ?? 99) - (y.rang ?? 99));
+  return (
+    <Groupe titre="Load balancing">
+      <div className="flex items-center justify-between px-3.5 py-2.5 text-[12px]">
+        <span className="text-muted-foreground">{fr("Mode", "Mode")}</span>
+        <span className="rounded-md bg-background px-2 py-0.5 font-medium shadow-[0_0_0_0.5px_var(--color-border)]">
+          Load balancing
+        </span>
+      </div>
+      {liste.map((c: any) => (
+        <div key={c.id} className={`flex items-center gap-3 px-3.5 py-2.5 ${c.exclu ? "opacity-55" : ""}`}>
+          <IconeEdge taille={18} className={c.sert ? "text-foreground" : "text-foreground-secondary"} />
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-1.5 text-[13px]">
+              <span className={c.sert ? "font-medium" : ""}>{c.nom}</span>
+              <span className={`size-1.5 rounded-full ${c.en_ligne ? "bg-green-500" : "bg-foreground-tertiary/50"}`} />
+              {c.sert && <span className="rounded bg-foreground px-1.5 text-[10.5px] text-background">{fr("répond", "answering")}</span>}
+              {cs.forcer === c.id && !c.sert && <span className="rounded border-[0.5px] border-border px-1.5 text-[10.5px]">{fr("imposé", "forced")}</span>}
+            </div>
+            <div className="truncate text-[11.5px] text-muted-foreground">
+              {c.exclu ? c.exclu : [c.charge ? fr("modèle chargé", "model loaded") : fr("devra charger le modèle", "must load the model"), c.vitesse ? `≈ ${nombre(c.vitesse, 1)} t/s` : null].filter(Boolean).join(" · ")}
+            </div>
+          </div>
+          {!c.exclu && (
+            <span className="text-right text-[11.5px] tabular-nums text-muted-foreground">
+              {c.file ? `${entier(c.file)} ${fr("en file", "queued")}` : fr("libre", "free")}
+            </span>
+          )}
+        </div>
+      ))}
+      <div className="px-3.5 py-2.5 text-[11px] leading-4 text-muted-foreground">
+        {fr("Chaque réponse part vers l'edge qui finira le plus tôt : file la plus courte, modèle déjà chargé, puis le plus rapide.", "Each answer goes to the edge that will finish first: shortest queue, model already loaded, then fastest.")}
+      </div>
+    </Groupe>
+  );
+}
+
+// petite ligne de monitoring : libellé, valeur, courbe des 90 dernières mesures
+function Jauge({ k, v, valeurs, max }: { k: string; v: ReactNode; valeurs: number[]; max: number }) {
+  return (
+    <div className="grid grid-cols-[1fr_auto] items-center gap-x-3 px-3.5 py-2 text-[13px]">
+      <span>{k}</span>
+      <span className="tabular-nums text-foreground-secondary">{v}</span>
+      <div className="col-span-2 mt-1 text-foreground/70"><Trace valeurs={valeurs} max={max} couleur="currentColor" largeur={272} hauteur={22} /></div>
+    </div>
+  );
+}
+
+function PanneauInference({ a: a0, d, fiche, vitesseLive, derniere, fermer }: { a: any; d: any; fiche: any; vitesseLive: number | null; derniere: any; fermer: () => void }) {
+  const appareils = useEtat((e) => e.appareils);
+  const cs = useCoulisses(d.id, !!vitesseLive, `${d.appareil}|${JSON.stringify(d.reglages ?? {})}|${derniere?.id ?? ""}|${a0.en_ligne}`);
+  // l'edge qui sert vraiment : imposé dans un groupe, choisi par le répartiteur, ou celui de la discussion
+  const a = (cs?.cible && appareils[cs.cible]) || a0;
+  const serie = useSeries(a.id).slice(-90);
   const m = a.mesure;
   const r = d.reglages ?? {};
-  const taches = useEtat((e) => e.taches);
   const x = derniere?.mesures ?? {};
-  const ligne = (titre: string, valeur: React.ReactNode) => (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 10, padding: "7px 0", borderTop: "1px solid var(--hairline)", fontSize: 13 }}>
-      <span className="tres-faible">{titre}</span>
-      <span className="num">{valeur}</span>
-    </div>
-  );
+  const arch = fiche?.architecture ?? {};
+  const mo = a.moteur?.etat === "pret" && a.moteur.modele === d.modele ? a.moteur : null;
+  const fr = (u: string, v: string) => (langueActuelle() === "fr" ? u : v);
+  const vitesse = vitesseLive ?? x.ecriture_tokens_s;
+  const [onglet, setOnglet] = useState<"inference" | "parametres">("inference");
+  const decoupe = cs?.total && cs.segments?.length ? cs : null;
+  const refus = cs?.mode === "equilibre" ? cs.equilibre?.find((c: any) => c.id === cs.cible)?.exclu : null;
+  const ici = decoupe ? decoupe.segments.filter((s: any) => s.id === a.id) : [];
+  const gpuIci = ici.filter((s: any) => s.lieu === "gpu").reduce((n: number, s: any) => n + s.couches, 0);
+  const totalIci = ici.reduce((n: number, s: any) => n + s.couches, 0);
+  const ailleurs = decoupe ? decoupe.total - totalIci : 0;
+  const autres = decoupe ? decoupe.segments.filter((z: any) => z.id !== a.id) : [];
+  const teinte = useTeinte();
+  const lieu = (l: string) => (l === "gpu" ? "GPU" : l === "disque" ? fr("disque", "disk") : fr("processeur", "CPU"));
+  const sert = cs?.mode === "equilibre" ? cs.equilibre?.find((c: any) => c.sert) : null;
+  const vEquilibre = cs?.mode === "equilibre" ? cs.equilibre?.find((c: any) => c.id === cs.cible)?.vitesse : null;
+  const prevu = decoupe?.prevu ?? (vEquilibre ? { tokens_s: vEquilibre, calcul_ms: 1000 / vEquilibre } : null);
+  const reponses = d.messages.filter((z: any) => z.mesures?.ecriture_tokens_s != null).map((z: any) => z.mesures);
+  const tampons = mo?.tampons;
+  const totalTampons = tampons ? (tampons.poids ?? 0) + (tampons.cache_kv ?? 0) + (tampons.calcul ?? 0) + (tampons.sortie ?? 0) : 0;
+  const pct = (v: number) => `${entier(v)} %`;
   return (
-    <div style={{ padding: 16, display: "grid", gap: 18 }}>
-      <a href={`/appareils/${a.id}`} onClick={(e) => lien(e, `/appareils/${a.id}`)} style={{ display: "grid", gap: 10, justifyItems: "start", color: "var(--ink)" }}>
-        <MiniEcran a={a} />
-        <div>
-          <div className="gras" style={{ display: "flex", alignItems: "center", gap: 6 }}>{a.nom}<Orbe etat={etatOrbe(a, taches)} taille={20} /></div>
-          <div className="tres-faible petit">{a.fiche.nom_carte}</div>
+    <aside className="flex w-[340px] shrink-0 flex-col overflow-auto border-l-[0.5px] border-border">
+      <div className="sticky top-0 z-10 flex h-12 shrink-0 items-center justify-between bg-background px-4">
+        <div className="flex rounded-lg bg-background-subtle p-0.5 text-[12.5px]" role="tablist">
+          {(["inference", "parametres"] as const).map((o) => (
+            <button key={o} role="tab" aria-selected={onglet === o} onClick={() => setOnglet(o)}
+              className={`rounded-md px-3 py-1 ${onglet === o ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+              {o === "inference" ? fr("Inférence", "Inference") : fr("Paramètres", "Settings")}
+            </button>
+          ))}
         </div>
-      </a>
-
-      <Coulisses discussion={d.id} vitesse={vitesseLive} cle={`${d.appareil}|${JSON.stringify(r)}|${derniere?.id ?? ""}`} />
-
-      <div>
-        <div className="tres-faible petit">{t("Écriture")}</div>
-        <div className="num" style={{ fontSize: 30, fontWeight: 560, letterSpacing: "-0.02em", lineHeight: 1.15 }}>
-          {vitesseLive ? nombre(vitesseLive, 1) : x.ecriture_tokens_s ? nombre(x.ecriture_tokens_s, 1) : "–"}
-          <span className="tres-faible" style={{ fontSize: 13, marginLeft: 6 }}>tokens/s</span>
-        </div>
-        <div className="tres-faible petit">{vitesseLive ? (langueActuelle() === "fr" ? "en direct" : "live") : t("Mesuré")}</div>
+        <button className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" aria-label={t("Fermer")} onClick={fermer}><X size={15} /></button>
       </div>
 
-      {m && a.en_ligne && (
-        <div style={{ display: "grid", gap: 8 }}>
-          <div style={{ display: "flex", justifyContent: "space-between" }}>
-            <span className="tres-faible petit">{t("Mémoire")}</span>
-            <span className="num petit">
-              {octets(m.ram_utilisee)} / {octets(m.ram_totale)}
-            </span>
-          </div>
-          <BarreRam utilisee={m.ram_utilisee} totale={m.ram_totale} />
-          <Trace valeurs={serie.slice(-90).map((s) => s.ram_utilisee)} max={m.ram_totale} couleur="var(--ink-2)" largeur={256} hauteur={30} />
-          <div style={{ display: "flex", justifyContent: "space-between", marginTop: 6 }}>
-            <span className="tres-faible petit">{t("Processeur")}</span>
-            <span className="num petit">{entier(m.cpu_pct)} %</span>
-          </div>
-          <Trace valeurs={serie.slice(-90).map((s) => s.cpu_pct)} max={100} largeur={256} hauteur={30} />
-          {m.temp_c != null && (
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span className="tres-faible petit">{t("Température")}</span>
-              <span className="num petit">{nombre(m.temp_c, 1)} °C</span>
+      {onglet === "inference" && (<>
+        <Groupe titre={fr("En cours", "Running")}>
+          <Rang k={nomModele(d.modele).replace(fiche?.format ?? "\u0000", "").trim()} sous={[arch.architecture, arch.nb_param ? `${nombre(arch.nb_param / 1e9, 1)}B` : null].filter(Boolean).join(" · ")} v={fiche?.format ?? "–"} />
+          {refus && (
+            <div className="px-3.5 py-2.5 text-[12px] text-destructive">
+              {a.nom} : {refus}.{sert && sert.id !== a.id ? ` ${fr(`C'est ${sert.nom} qui répondra.`, `${sert.nom} will answer instead.`)}` : ""}
             </div>
           )}
-          {m.puissance_w != null && (
-            <div style={{ display: "flex", justifyContent: "space-between" }}>
-              <span className="tres-faible petit">{t("Puissance")}</span>
-              <span className="num petit">{nombre(m.puissance_w, 2)} W</span>
-            </div>
-          )}
-        </div>
-      )}
+          {(prevu?.tokens_s || x.ecriture_tokens_s) ? (() => {
+            const msPrevu = prevu ? (prevu.calcul_ms ?? 0) + (prevu.reseau_ms ?? 0) + (prevu.disque_ms ?? 0) : 0;
+            const vReel = vitesseLive ?? x.ecriture_tokens_s;
+            const col = (u: ReactNode, w: ReactNode) => (
+              <span className="grid grid-cols-2 gap-4 text-right"><span className="text-muted-foreground">{u}</span><span className="font-medium text-foreground">{w}</span></span>
+            );
+            return (<>
+              <Rang k="" v={col(fr("estimé", "estimated"), vitesseLive ? fr("en direct", "live") : fr("mesuré", "measured"))} />
+              <Rang k={fr("Vitesse de génération", "Generation speed")} v={col(prevu?.tokens_s ? `${nombre(prevu.tokens_s, 1)} t/s` : "–", vReel ? `${nombre(vReel, 1)} t/s` : "–")} />
+              <Rang k={fr("Temps par token", "Time per token")}
+                sous={prevu ? [prevu.calcul_ms ? `${fr("calcul", "compute")} ${nombre(prevu.calcul_ms, 0)} ms` : null, prevu.reseau_ms ? `${fr("réseau", "network")} ${nombre(prevu.reseau_ms, 0)} ms` : null, prevu.disque_ms ? `${fr("disque", "disk")} ${nombre(prevu.disque_ms, 0)} ms` : null].filter(Boolean).join(" · ") : undefined}
+                v={col(msPrevu ? `${nombre(msPrevu, 0)} ms` : "–", vReel ? `${nombre(1000 / vReel, 0)} ms` : "–")} />
+            </>);
+          })() : null}
+        </Groupe>
 
-      <div>
-        <div className="tres-faible petit" style={{ marginBottom: 4 }}>{t("Réglages")}</div>
-        {ligne(t("Contexte"), entier(r.contexte))}
-        {ligne(t("Cache KV"), r.type_k ?? "–")}
-        {ligne(t("Threads"), r.threads ?? "–")}
-        {ligne(t("Couches sur le GPU"), r.couches_gpu ?? "–")}
-        {ligne(t("Micro-lot"), r.micro_lot ?? "–")}
-        {a.moteur?.etat === "pret" && a.moteur.modele === d.modele && ligne(t("Mémoire mesurée"), octets(a.moteur.memoire_octets))}
-        {x.chargement_s != null && ligne(t("Chargement"), duree(x.chargement_s))}
-      </div>
-    </div>
+        {/* répartition des couches entre les edges : où tourne l'inférence */}
+        {decoupe && <Groupe titre={`${fr("Répartition des couches", "Layer split")} · ${decoupe.total}`}><GrilleCouches v={decoupe} vive={mo ? { ram: m?.couches_ram, lues: m?.couches_lues } : undefined} /></Groupe>}
+        {cs?.mode === "equilibre" && !cs.forcer && <RepartitionRequetes cs={cs} />}
+        <Groupe titre={fr("Edge en direct", "Live edge")}>
+          {m && a.en_ligne ? (<>
+            <Jauge k={t("Processeur")} v={`${pct(m.cpu_pct)}${m.freq_mhz ? ` · ${entier(m.freq_mhz)} MHz` : ""}`} valeurs={serie.map((z) => z.cpu_pct)} max={100} />
+            {m.gpu_pct != null && <Jauge k="GPU" v={pct(m.gpu_pct)} valeurs={serie.map((z: any) => z.gpu_pct ?? 0)} max={100} />}
+            <Jauge k={t("Mémoire")} v={`${octets(m.ram_utilisee)} / ${octets(m.ram_totale)}`} valeurs={serie.map((z) => z.ram_utilisee)} max={m.ram_totale} />
+            {m.temp_c != null && <Jauge k={t("Température")} v={`${nombre(m.temp_c, 0)} °C${m.temp_gpu_c != null ? ` · GPU ${nombre(m.temp_gpu_c, 0)} °C` : ""}`} valeurs={serie.map((z: any) => z.temp_c ?? 0)} max={90} />}
+            {m.puissance_w != null && <Jauge k={t("Puissance")} v={`${nombre(m.puissance_w, 2)} W`} valeurs={serie.map((z: any) => z.puissance_w ?? 0)} max={Math.max(5, ...serie.map((z: any) => z.puissance_w ?? 0))} />}
+            {m.swap_utilise ? <Rang k="Swap" v={octets(m.swap_utilise)} /> : null}
+          </>) : (
+            <div className="px-3.5 py-3 text-[12.5px] text-muted-foreground">{fr("L'edge est hors connexion : pas de mesures en direct.", "The edge is offline: no live readings.")}</div>
+          )}
+        </Groupe>
+
+        {derniere && (
+          <Groupe titre={fr("Dernière réponse", "Last answer")}>
+            <div className="px-3.5 pt-3 pb-2.5">
+              <div className="flex items-baseline justify-between">
+                <span className="text-2xl font-semibold tabular-nums">{vitesse ? nombre(vitesse, 1) : "–"}<span className="ml-1.5 text-[12px] font-normal text-muted-foreground">tokens/s</span></span>
+                <span className="text-[11.5px] text-muted-foreground">{vitesseLive ? fr("en direct", "live") : x.vitesse_attendue ? `${fr("attendu", "expected")} ${nombre(x.vitesse_attendue, 1)}` : t("Mesuré")}</span>
+              </div>
+            </div>
+            {x.ttft_s != null && <Rang k="TTFT" v={duree(x.ttft_s)} />}
+            {x.tokens_prompt != null && <Rang k="Prompt" sous={x.en_cache ? `${entier(x.en_cache)} ${fr("en cache", "cached")}` : undefined} v={`${entier(x.tokens_prompt)} tokens · ${nombre(x.prefill_tokens_s, 1)} t/s`} />}
+            {x.tokens_generes != null && <Rang k={fr("Génération", "Generation")} v={`${entier(x.tokens_generes)} tokens${x.ecriture_ms ? ` · ${duree(x.ecriture_ms / 1000)}` : ""}`} />}
+            {x.duree_s != null && <Rang k={fr("Durée totale", "Total time")} v={duree(x.duree_s)} />}
+            {(x.ram_max_octets || x.temp_max_c != null) && <Rang k={fr("Pics", "Peaks")} v={[x.ram_max_octets ? `RAM ${octets(x.ram_max_octets)}` : null, x.temp_max_c != null ? `${entier(x.temp_max_c)} °C` : null].filter(Boolean).join(" · ")} />}
+            {x.cpu_moyen_pct != null && <Rang k={fr("Charge moyenne", "Average load")} v={`CPU ${pct(x.cpu_moyen_pct)} · GPU ${pct(x.gpu_moyen_pct ?? 0)}`} />}
+            {x.joules_par_token && <Rang k={fr("Énergie", "Energy")} v={`${nombre(x.joules_par_token, 2)} J/token`} />}
+          </Groupe>
+        )}
+
+        {reponses.length > 1 && (
+          <Groupe titre={fr(`Sur la discussion · ${reponses.length} réponses`, `This chat · ${reponses.length} answers`)}>
+            <Jauge k={fr("Vitesse par réponse", "Speed per answer")} v={`${nombre(Math.min(...reponses.map((z: any) => z.ecriture_tokens_s)), 1)}–${nombre(Math.max(...reponses.map((z: any) => z.ecriture_tokens_s)), 1)} t/s`}
+              valeurs={reponses.map((z: any) => z.ecriture_tokens_s)} max={Math.max(...reponses.map((z: any) => z.ecriture_tokens_s)) * 1.1} />
+            <Rang k={fr("Tokens générés", "Tokens generated")} v={entier(reponses.reduce((n: number, z: any) => n + (z.tokens_generes ?? 0), 0))} />
+          </Groupe>
+        )}
+      </>)}
+
+      {onglet === "parametres" && (<>
+        {mo && tampons ? (
+          <Groupe titre={fr("Mémoire du moteur", "Engine memory")}>
+            <div className="px-3.5 pt-3 pb-3">
+              <div className="flex items-baseline justify-between">
+                <span className="text-xl font-semibold tabular-nums">{octets(totalTampons)}</span>
+                <span className="text-[12px] text-muted-foreground">{fr("rapporté par llama.cpp", "reported by llama.cpp")}</span>
+              </div>
+              <div className="mt-2 flex h-1.5 gap-[2px] overflow-hidden rounded-full bg-muted">
+                {[["poids", "bg-foreground"], ["cache_kv", "bg-foreground/55"], ["calcul", "bg-foreground/30"]].map(([c, cl]) => (
+                  <div key={c} className={`rounded-full ${cl}`} style={{ width: `${(100 * (tampons[c] ?? 0)) / totalTampons}%` }} />
+                ))}
+              </div>
+            </div>
+            <Rang k={fr("Poids", "Weights")} v={octets(tampons.poids ?? 0)} />
+            <Rang k="KV cache" sous={`${r.type_k ?? "f16"} / ${r.type_v ?? r.type_k ?? "f16"}`} v={octets(tampons.cache_kv ?? 0)} />
+            <Rang k={fr("Tampon de calcul", "Compute buffer")} v={octets(tampons.calcul ?? 0)} />
+            <Rang k={fr("Mesurée sur l'edge", "Measured on the edge")} sous={fr("mémoire réelle du processus llama.cpp", "actual llama.cpp process memory")} v={octets(mo.memoire_octets ?? m?.moteur_rss ?? 0)} />
+            {mo.distants && Object.keys(mo.distants).length > 0 && <Rang k={fr("Sur d'autres edges", "On other edges")} v={octets(Object.values(mo.distants as Record<string, any>).reduce((n, z) => n + (z.poids ?? 0) + (z.cache_kv ?? 0) + (z.calcul ?? 0), 0))} />}
+          </Groupe>
+        ) : (
+          <Groupe titre={fr("Mémoire du moteur", "Engine memory")}>
+            <Rang k={fr("Pas encore chargé", "Not loaded yet")} sous={fr("les tampons s'affichent au prochain message", "buffers appear with the next message")} v="–" />
+            {fiche?.taille_octets ? <Rang k={fr("Poids (fichier)", "Weights (file)")} v={octets(fiche.taille_octets)} /> : null}
+          </Groupe>
+        )}
+        {decoupe ? (
+          <Groupe titre={`${fr("Couches sur", "Layers on")} ${a.nom} · ${decoupe.total}`}>
+            <div className="px-3.5 py-3.5">
+              <div className="grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${Math.min(16, decoupe.total)}, minmax(0, 1fr))` }}>
+                {Array.from({ length: totalIci }, (_, i) => (
+                  <div key={i} title={`${fr("Couche", "Layer")} ${i + 1}`} className={`h-4 rounded-[3px] ${i < gpuIci ? "bg-foreground" : "bg-foreground/20"}`} />
+                ))}
+                {autres.flatMap((z: any) => Array.from({ length: z.couches }, (_, i) => (
+                  <div key={`${z.id}${z.lieu}${i}`} title={`${z.nom} · ${lieu(z.lieu)}`} className="h-4 rounded-[3px]" style={{ background: fondCouche(teinte(z.id), z.lieu) }} />
+                )))}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11.5px] text-muted-foreground">
+                <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] bg-foreground" />GPU · {gpuIci}</span>
+                <span className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px] bg-foreground/20" />{fr("Processeur", "CPU")} · {totalIci - gpuIci}</span>
+                {autres.map((z: any) => (
+                  <span key={z.id + z.lieu} className="flex items-center gap-1.5"><span className="size-2.5 rounded-[3px]" style={{ background: fondCouche(teinte(z.id), z.lieu) }} />{z.nom} {lieu(z.lieu)} · {z.couches}</span>
+                ))}
+              </div>
+            </div>
+            {gpuIci === 0 && <Rang k="GPU" v={<span className="text-[11.5px]">{a.acceleration === "cpu" ? fr("pas de GPU utilisable", "no usable GPU") : ailleurs > 0 ? fr("découpé : version processeur", "split: CPU build") : fr("non utilisé", "unused")}</span>} />}
+          </Groupe>
+        ) : null}
+        <Groupe titre="llama.cpp">
+          <Rang k={t("Contexte")} v={`${entier(r.contexte)}${arch.context_max ? ` / ${entier(arch.context_max)}` : ""}`} />
+          <Rang k="KV cache" v={`${r.type_k ?? "f16"} / ${r.type_v ?? r.type_k ?? "f16"}`} />
+          <Rang k="Flash attention" v={r.flash ? fr("activé", "on") : fr("désactivé", "off")} />
+          <Rang k="Threads" v={r.threads ?? "–"} />
+          <Rang k={t("Micro-lot")} v={r.micro_lot ?? "–"} />
+          {r.streaming && <Rang k={fr("Poids lus sur le disque", "Weights from disk")} v={fr("oui", "yes")} />}
+          {mo?.chargement_s != null && <Rang k={fr("Chargement", "Load")} v={duree(mo.chargement_s)} />}
+          {mo?.variante && <Rang k={fr("Version", "Build")} v={<span className="text-[11.5px]">{mo.variante}</span>} />}
+        </Groupe>
+
+
+        <Groupe titre={fr("Modèle", "Model")}>
+          <Rang k={fr("Dépôt", "Repository")} v={<span className="text-[11.5px]">{fiche?.depot ?? "–"}</span>} />
+          <Rang k="Architecture" v={arch.architecture ?? "–"} />
+          {arch.nb_param && <Rang k={fr("Paramètres", "Parameters")} v={`${nombre(arch.nb_param / 1e9, 2)} B`} />}
+          {arch.num_kv_heads && <Rang k="KV heads · head dim" v={`${arch.num_kv_heads} · ${arch.head_dim ?? "–"}`} />}
+          {fiche?.taille_octets ? <Rang k={fr("Fichier", "File")} v={`${fiche.format} · ${octets(fiche.taille_octets)}`} /> : null}
+        </Groupe>
+
+        <Groupe titre={fr("Matériel", "Hardware")}>
+          <Rang k={a.fiche?.nom_carte ?? a.nom} sous={a.fiche?.type_memoire} v={a.fiche?.bande_passante_go_s ? `${nombre(a.fiche.bande_passante_go_s, 1)} Go/s` : "–"} />
+          {m?.coeurs_total && <Rang k={fr("Cœurs", "Cores")} sous={m.gouverneur} v={`${m.coeurs_actifs ?? m.coeurs_total} / ${m.coeurs_total}${m.freq_max_mhz ? ` · ${entier(m.freq_max_mhz)} MHz` : ""}`} />}
+          {m?.ram_totale && <Rang k={t("Mémoire")} v={octets(m.ram_totale)} />}
+          {m?.disque_libre && <Rang k={fr("Disque libre", "Free disk")} v={octets(m.disque_libre)} />}
+        </Groupe>
+
+      </>)}
+    </aside>
   );
 }

@@ -169,13 +169,14 @@ class Execution:
             attendus.append(b)
         return all(a in locaux for a in attendus)
 
-    async def envoyer(self, ctx, appareil_id, modele_id, mode="auto", projecteur=True):
+    async def envoyer(self, ctx, appareil_id, modele_id, mode="auto", projecteur=True, brouillon=False):
         """Met le modèle sur l'appareil. mode « auto » : l'appareil le télécharge lui-même depuis Hugging Face s'il
         a Internet, sinon le PC le pousse par SSH depuis son stock (reprise si coupure). « ssh » force le PC."""
         modele = self.stockage.modele(modele_id)
         if not modele:
             raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
-        if self.present(appareil_id, modele, projecteur=projecteur):
+        # brouillon (décodage spéculatif) : compté dans « déjà présent », sinon le modèle seul suffisait à ne rien envoyer
+        if self.present(appareil_id, modele, brouillon=brouillon, projecteur=projecteur):
             self.stockage.installer(appareil_id, modele_id)
             return {"deja": True}
         fichiers = [(i, chemin_sur_appareil(modele, i), self.stock.chemin(modele, i)) for i in range(len(modele["fichiers"]))]
@@ -359,7 +360,10 @@ class Execution:
         images = not reglages.get("streaming")
         if not self.present(appareil_id, modele, brouillon=speculatif, projecteur=images):
             await ctx.evenement({"type": "etape", "etape": "envoi"})
-            await self.envoyer(ctx, appareil_id, modele_id, projecteur=images)
+            await self.envoyer(ctx, appareil_id, modele_id, projecteur=images, brouillon=speculatif)
+        if speculatif and not self.present(appareil_id, modele, brouillon=True, projecteur=False):
+            raise ErreurAppareil("le brouillon du décodage spéculatif n'est pas sur le PC : activez-le de nouveau dans "
+                                 "Techniques pour le télécharger, ou désactivez le décodage spéculatif", "brouillon")
         # un découpage déjà chargé n'est pas recalculé : la mémoire libre bouge d'un message à l'autre, le plan avec
         # elle, et chaque écart d'une couche rechargeait tout le modèle
         demandes = sorted(a for a in (reglages.get("aides") or []) if a != appareil_id)
@@ -879,7 +883,7 @@ class Execution:
         modele = self.stockage.modele(d["modele"]) or {}
         L = (modele.get("architecture") or {}).get("num_layers")
         groupe = reglages.get("groupe")
-        mode = "equilibre" if groupe and reglages.get("mode_groupe") == "repartir" else "decoupe" if groupe or reglages.get("aides") else "seul"
+        mode = "equilibre" if groupe and self.mode_groupe(reglages, d["modele"]) == "repartir" else "decoupe" if groupe or reglages.get("aides") else "seul"
         principal = d.get("appareil")
         lien = self.c.liens.get(principal)
         moteur = (lien.moteur if lien else None) or {}
@@ -908,41 +912,134 @@ class Execution:
                 aide = x["role"] == "aide"
                 actif = ((getattr(self.c.liens.get(x["id"]), "rpc", None) or {}).get("actif") if aide else charge) if vivant else False
                 segments.append({"id": x["id"], "nom": x["nom"], "couches": x["couches"], "actif": bool(actif), "prevu": not vivant,
-                                 "lieu": "disque" if x.get("streaming") else "aide" if aide else "memoire", "ms": etapes.get(x["id"])})
+                                 # découpé : llama.cpp tourne en version processeur (RPC), le GPU de l'edge principal ne sert pas
+                                 "lieu": "disque" if x.get("streaming") else "gpu" if aide and (self.c.etat(x["id"]) or {}).get("acceleration") not in (None, "cpu") else "cpu",
+                                 "aide": aide, "ms": etapes.get(x["id"])})
             L = plan.get("couches") or L
         elif L and mode != "equilibre":
-            e = self.c.etat(principal) or {}
-            accel = e.get("acceleration") or "cpu"
-            ngl = moteur.get("couches_gpu") if charge else None
-            disque = self.streaming.get(principal, {}).get("modele") == d["modele"]
-            if not charge:        # pas encore chargé : les réglages que le prochain chargement appliquera
-                try:
-                    prevus = self.reglages_complets(principal, modele, {k: v for k, v in reglages.items() if k != "aides"})
-                    ngl, disque = prevus.get("couches_gpu"), bool(prevus.get("streaming"))
-                except Exception:  # noqa: BLE001 - le modèle ne tient pas, appareil inconnu : réglage inconnu
-                    ngl = reglages.get("couches_gpu")
-            if isinstance(ngl, (list, tuple)):   # [chargées, total] lu dans le journal de llama.cpp
-                ngl = ngl[0]
-            gpu = 0 if accel == "cpu" or ngl is None else max(0, min(int(ngl), L))
-            if disque:
-                segments.append({"id": principal, "nom": nom(principal), "couches": L, "actif": charge, "lieu": "disque"})
-            else:
-                if gpu:
-                    segments.append({"id": principal, "nom": nom(principal), "couches": gpu, "actif": charge, "lieu": "gpu"})
-                if L - gpu:
-                    segments.append({"id": principal, "nom": nom(principal), "couches": L - gpu, "actif": charge, "lieu": "cpu"})
+            segments, _ = self._segments_seul(principal, d, modele, reglages, L)
         equilibre = []
-        if mode == "equilibre":
+        cible = principal
+        if mode == "equilibre" and L:
+            cible = reglages.get("forcer") or principal
+            segments, charge = self._segments_seul(cible, d, modele, reglages, L)
             try:
                 for c in self.candidats_groupe(groupe, d["modele"], reglages.get("forcer")):
                     equilibre.append({k: c.get(k) for k in ("id", "nom", "en_ligne", "file", "rang", "exclu", "charge", "vitesse")}
                                      | {"sert": c["id"] == principal})
             except ErreurAppareil:
                 pass
-        return {"mode": mode, "total": L, "charge": charge, "travail": travail, "segments": segments, "equilibre": equilibre,
+        return {"mode": mode, "auto": reglages.get("mode_groupe") == "auto", "cible": cible, "total": L, "charge": charge, "travail": travail, "segments": segments, "equilibre": equilibre,
                 "forcer": reglages.get("forcer"),
                 "prevu": {"tokens_s": vitesse.get("tokens_s"), "calcul_ms": vitesse.get("calcul_ms"), "reseau_ms": vitesse.get("reseau_ms"),
                           "disque_ms": vitesse.get("disque_ms")} if vitesse else None}
+
+    def _segments_seul(self, principal, d, modele, reglages, L):
+        """Couches d'un modèle qui tourne sur un seul edge : GPU / processeur / disque, depuis le moteur lancé s'il
+        porte ce modèle, sinon depuis les réglages que le prochain chargement appliquera sur le matériel actuel."""
+        lien = self.c.liens.get(principal)
+        moteur = (lien.moteur if lien else None) or {}
+        charge = moteur.get("etat") == "pret" and moteur.get("modele") == d["modele"]
+        nom = lambda i: (self.c.etat(i) or {}).get("nom") or i  # noqa: E731
+        segments = []
+        e = self.c.etat(principal) or {}
+        accel = e.get("acceleration") or "cpu"
+        # moteur découpé (--rpc) : « -ngl » compte les couches envoyées aux autres edges, pas le GPU local
+        ngl = (0 if "--rpc" in (moteur.get("args") or []) else moteur.get("couches_gpu")) if charge else None
+        disque = self.streaming.get(principal, {}).get("modele") == d["modele"]
+        if not charge:        # pas encore chargé : les réglages que le prochain chargement appliquera
+            try:
+                prevus = self.reglages_complets(principal, modele, {k: v for k, v in reglages.items() if k != "aides"})
+                ngl, disque = prevus.get("couches_gpu"), bool(prevus.get("streaming"))
+            except Exception:  # noqa: BLE001 - le modèle ne tient pas, appareil inconnu : réglage inconnu
+                ngl = reglages.get("couches_gpu")
+        if isinstance(ngl, (list, tuple)):   # [chargées, total] lu dans le journal de llama.cpp
+            ngl = ngl[0]
+        gpu = 0 if accel == "cpu" or ngl is None else max(0, min(int(ngl), L))
+        if disque:
+            segments.append({"id": principal, "nom": nom(principal), "couches": L, "actif": charge, "lieu": "disque"})
+        else:
+            if gpu:
+                segments.append({"id": principal, "nom": nom(principal), "couches": gpu, "actif": charge, "lieu": "gpu"})
+            if L - gpu:
+                segments.append({"id": principal, "nom": nom(principal), "couches": L - gpu, "actif": charge, "lieu": "cpu"})
+        return segments, charge
+
+    def mode_groupe(self, reglages, modele_id):
+        """Mode réel d'une discussion de groupe : « repartir » (un edge par réponse) ou « decouper ».
+        En « auto », prend le plus rapide : le meilleur edge seul (modèle chargé, file d'attente, vitesse estimée)
+        contre le découpage du modèle entre les edges du groupe."""
+        m = reglages.get("mode_groupe")
+        if m != "auto":
+            return "repartir" if m == "repartir" else "decouper"
+        return self.choix_auto(reglages.get("groupe"), modele_id, bool(reglages.get("streaming")), bool(reglages.get("explorer")))["mode"]
+
+    def choix_auto(self, groupe_id, modele_id, streaming=False, explorer=False):
+        """Compare un edge seul et le découpage ; renvoie {mode, seul: {id, nom, tokens_s}, decoupe: {tokens_s}}."""
+        seul = decoupe = None
+        try:
+            c = next((c for c in self.candidats_groupe(groupe_id, modele_id) if not c["exclu"]), None)
+            if c:
+                seul = {"id": c["id"], "nom": c["nom"], "tokens_s": c.get("vitesse") or 0}
+        except ErreurAppareil:
+            pass
+        try:
+            b = self.bilan_decoupage(groupe_id, modele_id, streaming)
+            if b.get("ids"):
+                decoupe = {"tokens_s": ((b.get("plan") or {}).get("vitesse") or {}).get("tokens_s") or 0}
+        except Exception:  # noqa: BLE001 - découpage impossible : reste l'edge seul
+            pass
+        # une vitesse mesurée sur les dernières réponses vaut mieux que l'estimation (le découpage est souvent surestimé)
+        if seul:
+            seul |= self._vitesse_mesuree(seul["id"], modele_id, reparti=False) or {"source": "estimee"}
+        if decoupe:
+            decoupe |= self._vitesse_mesuree(b["ids"][0], modele_id, reparti=True) or {"source": "estimee"}
+        # exploration demandée : une option possible jamais mesurée passe d'abord, pour avoir sa vraie vitesse
+        if explorer and decoupe and decoupe["source"] == "estimee":
+            mode = "decouper"
+        elif explorer and seul and seul["source"] == "estimee":
+            mode = "repartir"
+        elif seul and (not decoupe or seul["tokens_s"] >= decoupe["tokens_s"]):
+            mode = "repartir"
+        else:
+            mode = "decouper" if decoupe else "repartir"
+        return {"mode": mode, "seul": seul, "decoupe": decoupe,
+                "a_explorer": any(o and o["source"] == "estimee" for o in (seul, decoupe))}
+
+    def _vitesse_mesuree(self, appareil, modele_id, reparti):
+        """Médiane des 5 dernières vitesses mesurées (hors mesures dégradées) de ce modèle sur cet edge,
+        seul ou en découpage ; None sans mesure."""
+        v = [r["ecriture"] for r in self.stockage.vitesses(appareil, 50, modele_id)
+             if r["ecriture"] and not r["degrade"] and bool(r["reparti"]) == reparti][:5]
+        if not v:
+            return None
+        v = sorted(v)
+        return {"tokens_s": v[len(v) // 2], "source": "mesuree", "n": len(v)}
+
+    def compat_stock(self, appareil_id):
+        """Pour chaque modèle du stock du PC, sur cet edge : tient-il en mémoire, est-il chargé ou déjà sur l'edge,
+        et sa vitesse (mesurée sur les dernières réponses, sinon estimée). Sert au menu de choix du modèle."""
+        e = self.c.etat(appareil_id) or {}
+        lien = self.c.liens.get(appareil_id)
+        moteur = (lien.moteur if lien else None) or {}
+        locaux = [x.get("chemin") or "" for x in e.get("modeles_locaux") or []]
+        sortie = {}
+        for m in self.stockage.modeles():
+            try:
+                self.reglages_complets(appareil_id, m, {})
+                tient = True
+            except Exception:  # noqa: BLE001 - trop gros, edge inconnu : ne tient pas
+                tient = False
+            prefixe = m["id"].replace("/", "--").replace(":", "--")
+            mesuree = self._vitesse_mesuree(appareil_id, m["id"], reparti=False)
+            vitesse = mesuree["tokens_s"] if mesuree else E.vitesse_estimee(
+                m["taille_octets"], (e.get("fiche") or {}).get("bande_passante_go_s"),
+                e.get("rendement") or O.RENDEMENT_DEFAUT.get(e.get("acceleration"), 0.45), m["format"],
+                (e.get("moteur_choisi") or {}).get("compat")) if tient else None
+            sortie[m["id"]] = {"tient": tient, "charge": moteur.get("etat") == "pret" and moteur.get("modele") == m["id"],
+                               "sur_edge": any(c.startswith(prefixe) for c in locaux),
+                               "vitesse": vitesse, "mesuree": bool(mesuree)}
+        return sortie
 
     def candidats_groupe(self, groupe_id, modele_id, forcer=None):
         """Edges du groupe classés pour servir une requête avec ce modèle (voir repartiteur.py)."""
@@ -1082,7 +1179,7 @@ class Execution:
                 raise ErreurAppareil("aucun message sans réponse à relancer", "introuvable")
             contenu = dernier["contenu"]
         groupe_id = (d["reglages"] or {}).get("groupe")
-        decouper = groupe_id and (d["reglages"] or {}).get("mode_groupe") != "repartir"
+        decouper = groupe_id and self.mode_groupe(d["reglages"] or {}, d["modele"]) != "repartir"
         choisies = (d["reglages"] or {}).get("couches_choisies") if decouper else None
         couches_voulues = None
         if choisies:

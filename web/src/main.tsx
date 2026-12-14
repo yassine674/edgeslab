@@ -1,8 +1,10 @@
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
+import "./cherry/cherry.css";
 import { demarrer, useEtat } from "./api";
 import { Coquille } from "./components/Coquille";
+import { Ouverture } from "./components/Ouverture";
 import { Toasts } from "./components/commun";
 import { t, useLangue } from "./i18n";
 import { naviguer, useRoute } from "./outils";
@@ -14,7 +16,15 @@ import { Modeles } from "./pages/Modeles";
 import { Benchmark } from "./pages/Benchmark";
 import { Tests } from "./pages/Tests";
 
+// les composants repris de Cherry Studio lisent le mode sombre dans la classe « dark » de <html>
+const racine = document.documentElement;
+const suivreTheme = () => racine.classList.toggle("dark", (racine.dataset.theme || "dark") === "dark");
+suivreTheme();
+new MutationObserver(suivreTheme).observe(racine, { attributes: true, attributeFilter: ["data-theme"] });
+
+
 // anciennes adresses (avant la réorganisation) -> nouvelles
+
 function Rediriger({ vers }: { vers: string }) {
   useEffect(() => naviguer(vers, true), [vers]);
   return null;
@@ -73,6 +83,7 @@ function App() {
     <Coquille>
       {pret ? <Page /> : <div className="page" />}
       <Toasts />
+      <Ouverture />
     </Coquille>
   );
 }

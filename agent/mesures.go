@@ -51,6 +51,9 @@ type Mesure struct {
 	AideRSS       int64    `json:"aide_rss,omitempty"` // serveur RPC actif : mémoire prêtée à un modèle réparti
 	// requêtes en cours lancées depuis l'interface de l'edge : le PC ne les voit pas passer, il doit les compter pour ne pas surcharger l'appareil
 	RequetesLocales int `json:"requetes_locales,omitempty"`
+	// modèle lancé : part de chaque couche en mémoire (%) et couches lues sur le disque depuis la seconde précédente
+	CouchesRAM  []int `json:"couches_ram,omitempty"`
+	CouchesLues []int `json:"couches_lues,omitempty"`
 }
 
 type Capteurs struct {

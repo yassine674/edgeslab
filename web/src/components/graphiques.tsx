@@ -220,7 +220,7 @@ export function BarreRam({ utilisee, totale }: { utilisee: number; totale: numbe
 export function Trace({
   valeurs,
   max,
-  couleur = "var(--accent)",
+  couleur = "var(--el-accent)",
   hauteur = 28,
   largeur = 120,
 }: {
@@ -323,7 +323,7 @@ export function Courbe({
             <path d={d} fill="none" stroke={s.couleur} strokeWidth="2" strokeLinejoin="round" />
             {pointsVisibles &&
               pts.map((p, i) => (
-                <circle key={i} cx={X(p.x)} cy={Y(p.y)} r="3" fill="var(--card)" stroke={s.couleur} strokeWidth="1.8">
+                <circle key={i} cx={X(p.x)} cy={Y(p.y)} r="3" fill="var(--el-card)" stroke={s.couleur} strokeWidth="1.8">
                   <title>{`${s.nom} : ${formatX(p.x)} ${unitX} → ${formatY(p.y)} ${unitY}`}</title>
                 </circle>
               ))}

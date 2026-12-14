@@ -567,3 +567,11 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - Fait : Explorer pour un appareil : verdict immédiat d'après le nombre de paramètres, trop gros écartés côté PC (pages suivantes lues si besoin), tri par téléchargements quand on tape, voix/image/embeddings retirés pour discuter, nombres de paramètres GGUF aberrants ignorés.
 - Fait (1.9.6) : partage d'écran de la Pi sur l'écran HDMI (wayvnc prenait le connecteur DSI vide) ; application de bureau : liens externes et « ouvrir une fenêtre » dans le navigateur du PC, micro autorisé (dictée Whisper) ; discussions : bouton Nouvelle discussion en tête, suppression, sélecteur de modèle avec recherche.
 - À voir : quantification Q4 depuis Exécuter (étapes à reproduire) ; droits du bureau graphique de la Pi (relancer l'installation avec sudo).
+
+## Revue 47 — Recherche au moule Cherry Studio (2026-12-13)
+- [x] Kit `@cherrystudio/ui` (AGPL-3.0) copié dans `web/vendor/cherry-ui`, Tailwind 4 branché, thème sombre via la classe `dark`.
+- [x] Onglet Rechercher = page Marketplace de Cherry (`pages/Trouver.tsx`) : usages, appareils en pastilles, cartes avec vrais logos, fiche en fenêtre.
+- [ ] Coquille Cherry (barre d onglets, barre d icônes, colonne) pour toute l app.
+- [ ] Catalogue local instantané + verdict 4 niveaux + score recalé sur nos mesures.
+- [ ] Ajouter LICENSE AGPL-3.0 au dépôt.
+- [ ] Refonte de TOUTE l app au moule Cherry : coquille, Accueil, Discuter, Appareils, Benchmark, Paramètres.

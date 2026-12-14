@@ -1,0 +1,14 @@
+/* Entrée Tailwind du thème Cherry Studio (repris de src/renderer/assets/styles/tailwind.css, AGPL-3.0). */
+@layer properties, theme, base, components, utilities, app;
+
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '../../vendor/cherry-ui/src/styles/theme.css';
+@import '../../vendor/cherry-ui/src/styles/product.css';
+
+@source '../../vendor/cherry-ui/src/**/*.{ts,tsx}';
+@source './**/*.{ts,tsx}';
+@source '../pages/**/*.tsx';
+@source '../components/**/*.tsx';
+@source not '../../vendor/cherry-ui/src/**/__tests__/**';
+@custom-variant dark (&:is(.dark *));

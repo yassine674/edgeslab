@@ -11,7 +11,8 @@
     "skipLibCheck": true,
     "noEmit": true,
     "allowImportingTsExtensions": false,
-    "types": []
+    "types": [],
+    "paths": { "@cherrystudio/ui": ["./src/cherry/ui.ts"], "@cherrystudio/ui/*": ["./vendor/cherry-ui/src/*"], "@renderer/*": ["./src/cherry/shims/*"] }
   },
   "include": ["src"]
 }

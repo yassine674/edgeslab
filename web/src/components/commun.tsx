@@ -1,18 +1,22 @@
-import { CircuitBoard, Cpu, Laptop, Monitor, Smartphone, Server } from "lucide-react";
+import { IconeEdge } from "./IconeEdge";
+import { Laptop, Monitor, Smartphone, Server } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { Appareil } from "../api";
 import { useToasts } from "../api";
 import { langueActuelle, t } from "../i18n";
-import { attente, identite, lien, nombre, vitesse } from "../outils";
+import { attente, lien, nombre, vitesse } from "../outils";
 
 export function MarqueAppareil({ a, petite = false }: { a: Pick<Appareil, "id" | "fiche"> & Partial<Appareil>; petite?: boolean }) {
+  // icône Solar « ssd-square » (choix n° 39) pour les edges Jetson et Raspberry Pi
   const f = a.fiche?.famille;
-  const taille = petite ? 14 : 16;
-  const Icone = f === "jetson" ? Cpu : f === "raspberry" ? CircuitBoard : f === "mac" ? Laptop : f === "telephone" ? Smartphone : f === "pc" ? Monitor : Server;
+  const taille = petite ? 20 : 28;
+  if (f === "jetson" || f === "raspberry")
+    return <span className="inline-flex shrink-0 items-center justify-center text-foreground-secondary" style={{ width: taille, height: taille }} aria-hidden="true"><IconeEdge taille={petite ? 18 : 22} /></span>;
+  const Icone = f === "mac" ? Laptop : f === "telephone" ? Smartphone : f === "pc" ? Monitor : Server;
   return (
-    <span className={`marque-appareil ${petite ? "petite" : ""}`} style={{ ["--ident" as any]: identite(a.id) }} aria-hidden="true">
-      <Icone size={taille} strokeWidth={1.8} />
+    <span className="inline-flex shrink-0 items-center justify-center text-foreground-secondary" style={{ width: taille, height: taille }} aria-hidden="true">
+      <Icone size={petite ? 17 : 22} strokeWidth={1.6} />
     </span>
   );
 }

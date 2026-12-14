@@ -3,6 +3,8 @@ import { useSyncExternalStore } from "react";
 import type { Constat } from "./components/Constats";
 
 export type Mesure = {
+  couches_ram?: number[];   // part de chaque couche du modèle lancé en mémoire (%)
+  couches_lues?: number[];  // couches lues sur le disque depuis la seconde précédente
   t: number;
   ram_totale: number;
   ram_disponible: number;

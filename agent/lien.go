@@ -33,6 +33,7 @@ type Agent struct {
 	c          *Config
 	capteurs   *Capteurs
 	moteur     *Moteur
+	couches    suiviCouches
 	rpc        *ServeurRPC // aide d'un modèle réparti sur plusieurs appareils
 	sortie     io.Writer   // connexion du PC en cours (nil si aucun PC)
 	envoi      sync.Mutex
@@ -180,9 +181,13 @@ func (a *Agent) envoyerMesures(ctx context.Context) {
 		case <-t.C:
 			a.moteur.mu.Lock()
 			pid := a.moteur.Pid
+			pret, args := a.moteur.Etat == "pret", append([]string(nil), a.moteur.Args...)
 			a.moteur.mu.Unlock()
 			m := a.capteurs.Lire(a.c.Dossier, pid)
 			m.RequetesLocales = int(a.locales.Load())
+			if pret {
+				m.CouchesRAM, m.CouchesLues = a.couches.mesurer(args, filepath.Join(a.c.Dossier, "modeles"))
+			}
 			a.rpc.mu.Lock()
 			if a.rpc.cmd != nil && a.rpc.cmd.Process != nil {
 				m.AideRSS = rss(a.rpc.cmd.Process.Pid)

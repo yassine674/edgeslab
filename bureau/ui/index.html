@@ -5,108 +5,32 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>EdgesLab</title>
     <style>
-      :root {
-        color-scheme: dark;
-        --fond: #121316;
-        --encre: #ffffff;
-        --encre-2: rgb(255 255 255 / 0.66);
-        --filet: rgb(255 255 255 / 0.1);
-        --accent: #8fa8ff;
-        --danger: #ff99a4;
-      }
-      @media (prefers-color-scheme: light) {
-        :root {
-          color-scheme: light;
-          --fond: #f5f5f6;
-          --encre: #1a1a1a;
-          --encre-2: rgb(0 0 0 / 0.62);
-          --filet: rgb(0 0 0 / 0.1);
-          --accent: #3a56d4;
-          --danger: #c42b1c;
-        }
-      }
-      html,
-      body {
-        height: 100%;
-        margin: 0;
-      }
-      body {
-        background: var(--fond);
-        color: var(--encre);
-        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
-        display: grid;
-        place-items: center;
-      }
-      main {
-        display: grid;
-        justify-items: center;
-        gap: 18px;
-        max-width: 440px;
-        padding: 24px;
-        text-align: center;
-      }
-      .marque {
-        display: grid;
-        gap: 6px;
-        width: 56px;
-      }
-      .marque i {
-        display: block;
-        height: 10px;
-        border-radius: 5px;
-        background: var(--encre);
-        animation: respire 1.6s cubic-bezier(0.23, 1, 0.32, 1) infinite alternate;
-      }
-      .marque i:nth-child(1) {
-        width: 56px;
-      }
-      .marque i:nth-child(2) {
-        width: 38px;
-        background: var(--accent);
-        animation-delay: 0.15s;
-      }
-      .marque i:nth-child(3) {
-        width: 22px;
-        opacity: 0.55;
-        animation-delay: 0.3s;
-      }
-      @keyframes respire {
-        to {
-          transform: scaleX(0.82);
-          transform-origin: left;
-        }
-      }
-      h1 {
-        margin: 6px 0 0;
-        font-size: 22px;
-        font-weight: 600;
-        letter-spacing: -0.01em;
-      }
-      #etat {
-        color: var(--encre-2);
-        font-size: 14px;
-        min-height: 20px;
-      }
-      #erreur {
-        display: none;
-        color: var(--danger);
-        font-size: 13.5px;
-        line-height: 1.5;
-        border: 1px solid var(--filet);
-        border-radius: 10px;
-        padding: 12px 14px;
-      }
-      @media (prefers-reduced-motion: reduce) {
-        .marque i {
-          animation: none;
-        }
-      }
+      html,body{height:100%;margin:0}
+      body{background:radial-gradient(circle at 50% 42%,#12204a 0%,#070b1c 70%);color:#eef0ff;font-family:system-ui,"Segoe UI",sans-serif;display:grid;place-items:center}
+      main{display:flex;flex-direction:column;align-items:center;gap:34px;max-width:520px;padding:24px;text-align:center}
+      .trait{stroke-dasharray:1 1;stroke-dashoffset:1;animation:dessin 1.3s cubic-bezier(.65,0,.35,1) forwards}
+      .point{transform-box:fill-box;transform-origin:center;transform:scale(0);animation:point .4s 1.25s cubic-bezier(.34,1.56,.64,1) forwards}
+      .mot{font-weight:800;font-size:44px;letter-spacing:.38em;padding-left:.38em;display:flex;align-items:baseline}
+      .lettre{display:inline-block;opacity:0;transform:translateY(10px);filter:blur(4px);animation:lettre .45s cubic-bezier(.23,1,.32,1) forwards}
+      .l{display:inline-block;margin-right:.38em;align-self:center;filter:drop-shadow(0 0 6px rgba(130,160,255,.45))}
+      .l-trait{stroke-dasharray:1 1;stroke-dashoffset:1;animation:dessin .75s 2.05s cubic-bezier(.65,0,.35,1) forwards}
+      #etat{color:rgb(238 240 255 / .6);font-size:14px;min-height:20px;margin-top:-10px}
+      #erreur{display:none;color:#ff99a4;font-size:13.5px;line-height:1.5;border:1px solid rgb(255 255 255 / .12);border-radius:10px;padding:12px 14px}
+      @keyframes dessin{to{stroke-dashoffset:0}}@keyframes point{to{transform:scale(1)}}@keyframes lettre{to{opacity:1;transform:none;filter:none}}
+      @media (prefers-reduced-motion:reduce){.trait,.l-trait{animation:none;stroke-dashoffset:0}.point{animation:none;transform:none}.lettre{animation:none;opacity:1;transform:none;filter:none}}
     </style>
   </head>
   <body>
     <main>
-      <div class="marque" aria-hidden="true"><i></i><i></i><i></i></div>
-      <h1>EdgesLab</h1>
+      <svg viewBox="0 0 160 120" width="300" height="225" aria-hidden="true">
+        <defs>
+          <linearGradient id="g" x1="10" y1="0" x2="150" y2="0" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#74c2f2"/><stop offset=".55" stop-color="#5a7cf0"/><stop offset="1" stop-color="#a98bdc"/></linearGradient>
+          <linearGradient id="lg" x1="0" y1="0" x2="36" y2="44" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#9fd6ff"/><stop offset=".55" stop-color="#5a7cf0"/><stop offset="1" stop-color="#a98bdc"/></linearGradient>
+        </defs>
+        <path class="trait" pathLength="1" d="M18 100 C30 70 40 42 52 31 C62 22 67 37 58 53 C50 70 56 87 70 75 C82 64 90 40 100 22 C106 11 115 18 110 35 C104 60 106 92 124 92" fill="none" stroke="url(#g)" stroke-width="15" stroke-linecap="round" stroke-linejoin="round"/>
+        <circle class="point" cx="143" cy="92" r="9" fill="#a98bdc"/>
+      </svg>
+      <h1 class="mot" aria-label="EdgesLab" style="margin:0"><span class="lettre" style="animation-delay:1.65s">E</span><span class="lettre" style="animation-delay:1.72s">D</span><span class="lettre" style="animation-delay:1.79s">G</span><span class="lettre" style="animation-delay:1.86s">E</span><span class="lettre" style="animation-delay:1.93s">S</span><span class="l"><svg viewBox="0 0 36 44" width="40" height="50" overflow="visible"><path class="l-trait" pathLength="1" d="M27 8 C25 3 19 2 17 7 C15 13 15 24 11 33 C9 38 5 41 3 38 C1 35 7 33 13 35.5 C19 38 26 40 34 36.5" fill="none" stroke="url(#lg)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="lettre" style="animation-delay:2.07s">A</span><span class="lettre" style="animation-delay:2.14s">B</span></h1>
       <div id="etat" role="status">Démarrage…</div>
       <div id="erreur" role="alert"></div>
     </main>
@@ -120,10 +44,13 @@
         const e = document.getElementById("erreur");
         e.textContent = t;
         e.style.display = "block";
-        document.querySelectorAll(".marque i").forEach((i) => (i.style.animation = "none"));
       };
+      // l'animation d'ouverture est jouée ici : la page web ne la rejoue pas (?ouverture=0)
+      const debut = Date.now();
+      const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
       window.pret = (adresse) => {
-        location.replace(adresse + "/");
+        const reste = Math.max(0, (calme ? 300 : 3300) - (Date.now() - debut));
+        setTimeout(() => location.replace(adresse + "/?ouverture=0"), reste);
       };
     </script>
   </body>

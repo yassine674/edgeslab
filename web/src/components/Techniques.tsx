@@ -1,6 +1,7 @@
 // Nouvelle discussion > Techniques : ce qu'on peut activer pour faire tourner un modèle trop gros ou trop lent.
 // Décodage spéculatif (brouillon du modèle), répartition des couches entre les edges d'un groupe, version plus légère.
 // Le streaming (poids lus sur le disque) garde son propre bloc, juste au-dessus (ChoixStreaming).
+import { ChevronLeft, ChevronRight, Feather, FileText, FlaskConical, Rabbit } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, toast, useEtat } from "../api";
 import { langueActuelle } from "../i18n";
@@ -51,85 +52,84 @@ export function Techniques({ modele, speculatif, setSpeculatif, plan, couches, s
   }
 
   const t = tache ? taches[tache] : undefined;
-  const fiche = `/modeles/fiche?depot=${encodeURIComponent(modele.depot)}`;
+  const [vue, setVue] = useState<null | "couches" | "etudiees">(null);
+  const fichier = `/modeles/fiche?depot=${encodeURIComponent(modele.depot)}`;
   const avecCouches = plan && couches !== undefined && setCouches && plan.appareils.length > 1
     && plan.appareils.some((x) => x.couches > 0);
 
+  const ligne = "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left";
+  const ico = "flex size-[30px] shrink-0 items-center justify-center rounded-lg bg-accent text-foreground-secondary";
+  const sous = "block truncate text-[11.5px] text-muted-foreground";
+  if (vue === "couches" && avecCouches)
+    return (
+      <div className="grid gap-2 p-2">
+        <button type="button" className="flex items-center gap-1 text-[12.5px] text-muted-foreground hover:text-foreground" onClick={() => setVue(null)}><ChevronLeft size={15} />{fr("Techniques", "Techniques")}</button>
+        <b className="text-[13.5px] font-medium">{fr("Répartition des couches", "Layer split")}</b>
+        <p className="text-[12px] text-muted-foreground">
+          {plan!.streaming
+            ? fr("Chaque aide garde ses couches en mémoire ; le principal lit les autres sur son disque.", "Each helper keeps its layers in memory; the main edge reads the others from its disk.")
+            : fr("Glissez les curseurs : nombre de couches porté par chaque edge.", "Drag the sliders: number of layers held by each edge.")}
+        </p>
+        <BarreRepartition plan={plan!} couches={couches ?? plan!.appareils.map((x) => x.couches)} changer={setCouches!} />
+      </div>
+    );
+  if (vue === "etudiees")
+    return (
+      <div className="grid gap-2 p-2 text-[12.5px]">
+        <button type="button" className="flex items-center gap-1 text-muted-foreground hover:text-foreground" onClick={() => setVue(null)}><ChevronLeft size={15} />{fr("Techniques", "Techniques")}</button>
+        <b className="text-[13.5px] font-medium">{fr("Techniques étudiées, pas encore applicables", "Techniques studied, not yet applicable")}</b>
+        <p><b className="font-medium">LittleBit</b> · <span className="text-muted-foreground">{fr("0,1 bit par poids, mais il faut réentraîner le modèle et des calculs que llama.cpp n'a pas.", "0.1 bit per weight, but the model must be retrained and llama.cpp lacks the kernels.")}</span></p>
+        <p><b className="font-medium">AirLLM</b> · <span className="text-muted-foreground">{fr("couche par couche depuis le disque : c'est le streaming d'EdgesLab, en mieux pour les modèles à experts.", "layer by layer from disk: that is EdgesLab's streaming, better for mixture-of-experts models.")}</span></p>
+        <p><b className="font-medium">prima.cpp, distributed-llama</b> · <span className="text-muted-foreground">{fr("moteurs trop anciens pour Qwen4.", "engines too old for Qwen4.")}</span></p>
+      </div>
+    );
+  const indispo = !b || b.etat === "aucun";
   return (
-    <section className="tq" aria-label={fr("Techniques", "Techniques")}>
-      <h3>{fr("Techniques", "Techniques")}</h3>
-
-      <div className="tq-ligne" data-actif={speculatif || undefined} data-indispo={b?.etat === "aucun" || undefined}>
-        <div className="tq-texte">
-          <b>{fr("Décodage spéculatif", "Speculative decoding")}</b>
-          <p>
-            {fr("Un petit modèle brouillon, gardé en mémoire, propose plusieurs mots ; le modèle les vérifie en un seul passage dans ses couches. En streaming, c'est une seule lecture du disque pour plusieurs mots.",
-              "A small draft model kept in memory proposes several words; the model checks them in a single pass through its layers. Streamed, that is one disk read for several words.")}
-          </p>
-          <small className="num">
+    <div className="grid" role="menu" aria-label={fr("Techniques", "Techniques")}>
+      <button type="button" role="menuitemcheckbox" aria-checked={speculatif} disabled={indispo} onClick={() => activer(!speculatif)}
+        title={fr("Un petit modèle brouillon propose plusieurs mots ; le modèle les vérifie en un seul passage dans ses couches.", "A small draft model proposes several words; the model checks them in a single pass.")}
+        className={`${ligne} hover:bg-accent/60 disabled:cursor-not-allowed disabled:opacity-50`}>
+        <span className={ico}><Rabbit size={16} strokeWidth={1.7} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-medium">{fr("Décodage spéculatif", "Speculative decoding")}</span>
+          <span className={`${sous} ${b?.gain != null && b.gain < 1 ? "!text-destructive" : ""}`}>
             {!b ? fr("Recherche du brouillon…", "Looking for a draft…")
-              : b.etat === "aucun" ? fr("Ce modèle ne publie pas de brouillon.", "This model publishes no draft.")
-              : <>
-                  {fr("Brouillon", "Draft")} {b.brouillon?.genre} · {octets(b.brouillon?.taille_octets ?? 0)}
-                  {b.etat === "present" || dansStock ? fr(" · sur le PC", " · on the PC") : fr(" · téléchargé à l'activation", " · downloaded when enabled")}
-                  {b.gain != null && b.gain >= 1 && ` · ≈ ×${b.gain.toLocaleString(langueActuelle())} ${fr("(3,2 mots par passage, mesuré)", "(3.2 words per pass, measured)")}`}
-                </>}
-          </small>
-          {b?.gain != null && b.gain < 1 && (
-            <small className="gd-alerte">
-              {fr(`Déconseillé ici : modèle à experts. Chaque mot vérifié choisit ses propres experts, le bloc lit bien plus de poids. Mesuré sur Qwen4-35B : ${Math.round((1 - b.gain) * 100)} % plus lent.`,
-                `Not advised here: mixture-of-experts model. Each checked word picks its own experts, so the block reads far more weights. Measured on Qwen4-35B: ${Math.round((1 - b.gain) * 100)} % slower.`)}
-            </small>
-          )}
-          {t && t.etat === "en_cours" && (
-            <span className="tq-progres" role="progressbar" aria-valuenow={Math.round((t.progression ?? 0) * 100)} aria-valuemin={0} aria-valuemax={100}>
-              <span style={{ width: `${Math.round((t.progression ?? 0) * 100)}%` }} />
-            </span>
-          )}
-          {t && t.etat === "erreur" && <small className="erreur-texte">{t.message}</small>}
-        </div>
-        {b && b.etat !== "aucun" && (
-          <button type="button" className="st-bascule" aria-pressed={speculatif} onClick={() => activer(!speculatif)}>
-            <span className="st-piste" aria-hidden="true"><span /></span>
-            {fr("Activer", "Enable")}
-          </button>
-        )}
+              : b.etat === "aucun" ? fr("Ce modèle ne publie pas de brouillon", "This model publishes no draft")
+              : b.gain != null && b.gain < 1 ? fr(`Déconseillé : modèle à experts, ${Math.round((1 - b.gain) * 100)} % plus lent`, `Not advised: mixture of experts, ${Math.round((1 - b.gain) * 100)} % slower`)
+              : `${fr("Brouillon", "Draft")} ${octets(b.brouillon?.taille_octets ?? 0)}${b.gain != null ? ` · ≈ ×${b.gain.toLocaleString(langueActuelle())}` : ""}${b.etat === "present" || dansStock ? "" : fr(" · téléchargé à l'activation", " · downloaded when enabled")}`}
+          </span>
+          {t && t.etat === "en_cours" && <span className="mt-1 block h-1 overflow-hidden rounded-full bg-accent"><span className="block h-full bg-foreground" style={{ width: `${Math.round((t.progression ?? 0) * 100)}%` }} /></span>}
+          {t && t.etat === "erreur" && <span className="block text-[11.5px] text-destructive">{t.message}</span>}
+        </span>
+        <span className={`relative h-[18px] w-8 shrink-0 rounded-full transition-colors ${speculatif ? "bg-foreground" : "bg-foreground/15"}`}>
+          <span className={`absolute top-0.5 size-3.5 rounded-full bg-background transition-transform ${speculatif ? "translate-x-4" : "translate-x-0.5"}`} />
+        </span>
+      </button>
+      <a role="menuitem" href={fichier} onClick={(e) => lien(e, fichier)} className={`${ligne} text-foreground hover:bg-accent/60 hover:no-underline`}
+        title={fr("Une quantification plus forte (IQ2, IQ1, Q1_0, TQ1_0 pour BitNet) lit moins d'octets par mot, au prix d'un peu de qualité.", "A stronger quantization reads fewer bytes per word, at some quality cost.")}>
+        <span className={ico}><Feather size={16} strokeWidth={1.7} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-medium">{fr("Version plus légère", "Lighter version")}</span>
+          <span className={sous}>{modele.format} · {octets(modele.taille_octets)}, {fr("voir les versions", "see versions")}</span>
+        </span>
+        <ChevronRight size={16} className="text-muted-foreground" />
+      </a>
+      <div className="mx-2 my-1 h-px bg-border" />
+      <div className={`${ligne} opacity-50`} aria-disabled="true">
+        <span className={ico}><FileText size={16} strokeWidth={1.7} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-medium">{fr("Joindre un document", "Attach a document")}</span>
+          <span className={sous}>{fr("Bientôt disponible", "Coming soon")}</span>
+        </span>
       </div>
-
-      {avecCouches && (
-        <div className="tq-ligne tq-colonne">
-          <div className="tq-texte">
-            <b>{fr("Répartition des couches", "Layer split")}</b>
-            <p>
-              {plan!.streaming
-                ? fr("Chaque aide garde ses couches en mémoire ; le principal lit les autres sur son disque. Plus les aides en portent, moins il y a à lire.",
-                  "Each helper keeps its layers in memory; the main edge reads the others from its disk. The more the helpers hold, the less there is to read.")
-                : fr("Glissez les curseurs : nombre de couches porté par chaque edge.", "Drag the sliders: number of layers held by each edge.")}
-            </p>
-          </div>
-          <BarreRepartition plan={plan!} couches={couches ?? plan!.appareils.map((x) => x.couches)} changer={setCouches!} />
-        </div>
-      )}
-
-      <div className="tq-ligne">
-        <div className="tq-texte">
-          <b>{fr("Version plus légère", "Lighter version")}</b>
-          <p>
-            {fr(`${modele.format} · ${octets(modele.taille_octets)}. Une quantification plus forte (IQ2, IQ1, Q1_0, TQ1_0 pour BitNet) lit moins d'octets par mot, au prix d'un peu de qualité.`,
-              `${modele.format} · ${octets(modele.taille_octets)}. A stronger quantization (IQ2, IQ1, Q1_0, TQ1_0 for BitNet) reads fewer bytes per word, at some quality cost.`)}
-          </p>
-        </div>
-        <a className="btn petit" href={fiche} onClick={(e) => lien(e, fiche)}>{fr("Voir les versions", "See versions")}</a>
-      </div>
-
-      <details className="tq-autres">
-        <summary>{fr("Techniques étudiées, pas encore applicables", "Techniques studied, not yet applicable")}</summary>
-        <ul>
-          <li><b>LittleBit</b> · {fr("0,1 bit par poids, mais il faut réentraîner le modèle et des calculs que llama.cpp n'a pas.", "0.1 bit per weight, but the model must be retrained and llama.cpp lacks the kernels.")}</li>
-          <li><b>AirLLM</b> · {fr("couche par couche depuis le disque : c'est le streaming ci-dessus, en mieux pour les modèles à experts.", "layer by layer from disk: that is the streaming above, better for mixture-of-experts models.")}</li>
-          <li><b>prima.cpp, distributed-llama</b> · {fr("moteurs trop anciens pour Qwen4.", "engines too old for Qwen4.")}</li>
-        </ul>
-      </details>
-    </section>
+      <button type="button" role="menuitem" onClick={() => setVue("etudiees")} className={`${ligne} hover:bg-accent/60`}>
+        <span className={ico}><FlaskConical size={16} strokeWidth={1.7} /></span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[13.5px] font-medium">{fr("Techniques étudiées", "Studied techniques")}</span>
+          <span className={sous}>{fr("Pas encore applicables", "Not yet applicable")}</span>
+        </span>
+        <ChevronRight size={16} className="text-muted-foreground" />
+      </button>
+    </div>
   );
 }
