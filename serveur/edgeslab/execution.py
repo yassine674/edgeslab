@@ -1211,6 +1211,11 @@ class Execution:
         if not d:
             raise ErreurAppareil("discussion introuvable", "introuvable")
         dernier = (d.get("messages") or [None])[-1]
+        if relancer and dernier and dernier["role"] == "assistant":
+            # Régénérer : la dernière réponse est retirée, la question qui la précède repart
+            self.stockage.supprimer_message(dernier["id"])
+            d = self.stockage.discussion(discussion_id)
+            dernier = (d.get("messages") or [None])[-1]
         if relancer:
             if not dernier or dernier["role"] != "user":
                 raise ErreurAppareil("aucun message sans réponse à relancer", "introuvable")

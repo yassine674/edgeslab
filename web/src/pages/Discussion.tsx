@@ -5,7 +5,6 @@ import remarkGfm from "remark-gfm";
 import { api, estLLM, suivreTache, toast, useEtat, useSeries } from "../api";
 import { ModeleQuiTient } from "../components/commun";
 import { Techniques } from "../components/Techniques";
-import { ConstatsReponse } from "../components/Constats";
 import { DepannageDialogue } from "../components/Depannage";
 import { Dictee } from "../components/Dictee";
 import { langueActuelle, t, useLangue } from "../i18n";
@@ -756,7 +755,7 @@ function DiscussionOuverte({ id }: { id: string }) {
         </div>
 
         <div className="mx-auto w-full max-w-[760px] px-6 pb-4">
-          <form className="rounded-3xl border-[0.5px] border-border bg-composer-surface shadow-sm" onSubmit={(e) => { e.preventDefault(); envoyer(); }}>
+          <form className="relative rounded-3xl border-[0.5px] border-border bg-composer-surface shadow-sm" onSubmit={(e) => { e.preventDefault(); envoyer(); }}>
             <textarea style={{ outline: "none", boxShadow: "none", border: 0 }}
               className="block max-h-[200px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15px] outline-none placeholder:text-muted-foreground"
               rows={Math.min(8, Math.max(1, texte.split("\n").length))}
@@ -1014,7 +1013,7 @@ function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; 
               </button>
             )}
             {derniere && <button className={action} title={fr("Régénérer", "Regenerate")} onClick={relancer}><RefreshCw size={15} /></button>}
-            {x.ecriture_tokens_s != null && cible && (
+            {x.ecriture_tokens_s != null && cible && !x.diagnostic?.length && (
               <button className="ml-1 flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => setDepannage(true)}>
                 <WandSparkles size={14} /> {fr("Optimiser", "Optimize")}
               </button>
@@ -1031,7 +1030,21 @@ function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; 
             </div>
           )}
         </div>
-        <ConstatsReponse liste={x.diagnostic} causes={x.causes} appareil={cible} />
+        {x.diagnostic?.length > 0 && (() => {
+          const c = x.causes?.racine ?? x.diagnostic[0];
+          const g = x.causes?.gain;
+          const grave = x.diagnostic.some((z: any) => z.niveau === "probleme");
+          return (
+            <div className="flex max-w-[640px] items-center gap-3 rounded-xl border-[0.5px] border-border px-3 py-2.5">
+              <span className={`flex size-[22px] shrink-0 items-center justify-center rounded-full text-[12px] font-semibold ${grave ? "bg-red-500/12 text-red-600 dark:text-red-400" : "bg-amber-500/15 text-amber-600 dark:text-amber-400"}`}>!</span>
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-medium">{c.titre}{x.diagnostic.length > 1 && <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">+{x.diagnostic.length - 1}</span>}</div>
+                <div className="text-[12px] text-muted-foreground">{[c.detail, g?.facteur && g.facteur > 1.1 ? fr(`jusqu'à ×${nombre(g.facteur, 1)} plus rapide possible`, `up to ×${nombre(g.facteur, 1)} faster possible`) : null].filter(Boolean).join(" · ")}</div>
+              </div>
+              {cible && <button className="shrink-0 rounded-full bg-foreground px-3 py-1.5 text-[12.5px] font-medium text-background" onClick={() => setDepannage(true)}>{fr("Optimiser", "Optimize")}</button>}
+            </div>
+          );
+        })()}
         {depannage && (
           <DepannageDialogue onFermer={() => setDepannage(false)} appareil={cible!} nom={x.appareil?.nom ?? ""}
             constats={x.diagnostic ?? []} modele={modele} vitesse={x.ecriture_tokens_s} attendue={x.vitesse_attendue ?? x.causes?.gain?.vers} />

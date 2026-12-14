@@ -1,7 +1,8 @@
 // Dépannage : « pourquoi c'est lent ? ». Le serveur (diagnostic.depannage) dit ce qui a été vérifié, la cause principale
 // et ce qu'on peut faire ; chaque correction est un bouton (lancer un test, ouvrir une page) ou une commande à copier.
-import { Stethoscope, X } from "lucide-react";
+import { Check, ChevronRight, X } from "lucide-react";
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, toast } from "../api";
 import { langueActuelle } from "../i18n";
 import { naviguer } from "../outils";
@@ -114,21 +115,117 @@ export function Depannage({ appareil, nom, constats, modele, vitesse, attendue, 
   );
 }
 
-// ouvert depuis une réponse de la discussion
-export function DepannageDialogue({ onFermer, ...entree }: EntreeDepannage & { onFermer: () => void }) {
-  return (
-    <div className="voile" role="dialog" aria-modal="true" aria-label={fr("Dépannage", "Troubleshooting")}>
-      <div className="dialogue" style={{ maxWidth: 1120, width: "min(1120px, 94vw)" }}>
-        <div className="dialogue-tete">
-          <h2>
-            <Stethoscope size={20} /> {fr("Pourquoi c'est lent ?", "Why is it slow?")}
-            <button className="btn fantome petit" onClick={onFermer} aria-label={fr("Fermer", "Close")}><X size={14} /></button>
-          </h2>
+// ouvert depuis une réponse de la discussion : panneau à droite, vérifications en liste puis corrections proposées
+export function DepannageDialogue({ onFermer, appareil, nom, constats, modele, vitesse, attendue }: EntreeDepannage & { onFermer: () => void }) {
+  const [rep, setRep] = useState<Rep | null>(null);
+  const [erreur, setErreur] = useState("");
+  const [vu, setVu] = useState(0);
+  const [occupe, setOccupe] = useState("");
+  useEffect(() => {
+    let annule = false;
+    api<Rep>(`/api/appareils/${appareil}/depannage`, { corps: { constats: constats ?? undefined, modele: modele ?? undefined, vitesse, attendue } })
+      .then((r) => !annule && setRep(r))
+      .catch((e) => !annule && setErreur(e.message));
+    return () => { annule = true; };
+  }, [appareil]);
+  useEffect(() => {
+    if (!rep || vu > rep.verifie.length) return;
+    const m = setTimeout(() => setVu(vu + 1), vu === 0 ? 250 : 380);
+    return () => clearTimeout(m);
+  }, [rep, vu]);
+  useEffect(() => {
+    const echap = (e: KeyboardEvent) => e.key === "Escape" && onFermer();
+    document.addEventListener("keydown", echap);
+    return () => document.removeEventListener("keydown", echap);
+  }, []);
+
+  async function agir(c: Correction) {
+    const a = c.action;
+    if (a.type === "lien" && a.url) { onFermer(); naviguer(a.url); }
+    else if (a.type === "test") {
+      setOccupe(c.code);
+      try {
+        const r = await api<{ tache: string }>("/api/tests", { corps: { type: a.test, appareil, modele: a.modele, reglages: { objectif: "equilibre" }, options: {} } });
+        onFermer();
+        naviguer(`/tests/${r.tache}`);
+      } catch (e: any) { toast(e.message, "erreur"); setOccupe(""); }
+    }
+  }
+  const nombre1 = (v: number) => v.toLocaleString(langueActuelle(), { maximumFractionDigits: 1 });
+  const total = rep?.verifie.length ?? 0;
+  const fini = !!rep && vu > total;
+  const icone = (etat: string | null) => etat === null
+    ? <span className="size-[22px] shrink-0 animate-spin rounded-full border-2 border-border border-t-foreground" />
+    : <span className={`flex size-[22px] shrink-0 items-center justify-center rounded-full ${etat === "ok" ? "bg-green-500/12 text-green-600 dark:text-green-400" : etat === "attention" ? "bg-amber-500/15 text-amber-600 dark:text-amber-400" : "bg-red-500/12 text-red-600 dark:text-red-400"}`}>
+        {etat === "ok" ? <Check size={13} strokeWidth={2.4} /> : <span className="text-[12px] font-semibold">!</span>}
+      </span>;
+  const titreSec = "px-5 pt-3.5 pb-1 text-[11.5px] uppercase tracking-wide text-muted-foreground";
+  // rendu dans <body> : posé dans la zone qui défile, WebKit dessinait sa barre de défilement par-dessus le panneau
+  return createPortal(
+    <div className="fixed inset-0 z-50 flex justify-end bg-black/25" role="dialog" aria-modal="true" aria-label={fr("Optimiser", "Optimize")} onMouseDown={(e) => e.target === e.currentTarget && onFermer()}>
+      <aside className="flex h-full w-[440px] max-w-[94vw] flex-col overflow-auto border-l-[0.5px] border-border bg-popover text-popover-foreground shadow-2xl">
+        <div className="sticky top-0 z-10 flex items-start gap-3 border-b-[0.5px] border-border bg-popover px-5 py-4">
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-semibold">{fr(`Optimiser sur ${nom}`, `Optimize on ${nom}`)}</div>
+            <div className="truncate text-[12px] text-muted-foreground tabular-nums">
+              {[modele, vitesse ? `${nombre1(vitesse)} t/s ${fr("mesuré", "measured")}` : null, attendue && vitesse && attendue > vitesse * 1.1 ? `${nombre1(attendue)} t/s ${fr("possible", "possible")}` : null].filter(Boolean).join(" · ")}
+            </div>
+          </div>
+          <button className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" onClick={onFermer} aria-label={fr("Fermer", "Close")}><X size={15} /></button>
         </div>
-        <div className="dialogue-corps">
-          <Depannage {...entree} onFermer={onFermer} />
-        </div>
-      </div>
-    </div>
+        {erreur ? <div className="px-5 py-4 text-[13px] text-destructive">{erreur}</div> : (<>
+          <div className={titreSec}>{fr("Vérifications", "Checks")}</div>
+          <div className="px-5">
+            {(rep?.verifie ?? [{ titre: fr("Connexion", "Connection"), etat: "ok", detail: "" } as any]).map((v, i) => {
+              const fait = !!rep && i < vu;
+              const val = (v.lectures ?? []).slice(0, 2).map((l: any) => l.valeur).join(" · ");
+              return (
+                <div key={i} className="border-b-[0.5px] border-border/70 py-2.5 last:border-0">
+                  <div className="flex items-center gap-2.5">
+                    {icone(fait ? v.etat : null)}
+                    <span className={`flex-1 text-[13px] ${fait && v.etat !== "ok" ? "font-medium" : ""}`}>{v.titre}</span>
+                    <span className={`max-w-[55%] truncate text-right text-[12px] tabular-nums ${fait && v.etat !== "ok" ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground"}`}>
+                      {!fait ? fr("vérification…", "checking…") : v.etat !== "ok" ? fr(...MOT[v.etat]).toLowerCase() : val}
+                    </span>
+                  </div>
+                  {fait && v.etat !== "ok" && v.detail && <div className="mt-1 ml-[32px] text-[12px] text-muted-foreground">{v.detail}</div>}
+                </div>
+              );
+            })}
+          </div>
+          {fini && rep && (<>
+            <div className={`${titreSec} mt-1 border-t-[0.5px] border-border`}>{fr("Corrections proposées", "Suggested fixes")}</div>
+            <div className="grid gap-2 px-5 pt-1 pb-5">
+              {rep.corrections.length === 0 && <div className="text-[12.5px] text-muted-foreground">{rep.verdict === "ok" ? fr("Rien d'anormal : rien à corriger.", "Nothing wrong: nothing to fix.") : rep.resume}</div>}
+              {rep.corrections.map((c, i) => (
+                <div key={c.code + i} className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-3 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium">{c.titre}</div>
+                    <div className="text-[12px] text-muted-foreground">{c.pourquoi}</div>
+                    {c.action.type === "commande" && c.action.commande && (
+                      <div className="mt-1.5 flex items-center gap-1.5"><code className="min-w-0 flex-1 truncate rounded-md bg-accent px-2 py-1 text-[11.5px]">{c.action.commande}</code><Copier texte={c.action.commande} /></div>
+                    )}
+                  </div>
+                  {(c.action.type === "lien" || c.action.type === "test") && (
+                    <button className={`shrink-0 rounded-full px-3 py-1.5 text-[12.5px] font-medium disabled:opacity-50 ${i === 0 ? "bg-foreground text-background" : "border-[0.5px] border-border hover:bg-accent"}`}
+                      disabled={!!occupe} onClick={() => agir(c)}>
+                      {c.action.type === "test" ? fr("Lancer", "Start") : fr("Ouvrir", "Open")}
+                    </button>
+                  )}
+                </div>
+              ))}
+              {modele && (
+                <button className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-3 py-2.5 text-left hover:bg-accent/50"
+                  onClick={() => { onFermer(); naviguer(`/modeles/optimiser?appareil=${appareil}`); }}>
+                  <div className="min-w-0 flex-1"><div className="text-[13px] font-medium">{fr("Réglages avancés", "Advanced settings")}</div><div className="text-[12px] text-muted-foreground">{fr("Contexte, cache KV, threads… dans Modèles › Optimiser", "Context, KV cache, threads… in Models › Optimize")}</div></div>
+                  <ChevronRight size={15} className="text-muted-foreground" />
+                </button>
+              )}
+            </div>
+          </>)}
+        </>)}
+      </aside>
+    </div>,
+    document.body,
   );
 }

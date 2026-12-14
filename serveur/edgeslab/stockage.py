@@ -309,6 +309,10 @@ class Stockage:
             c.execute("DELETE FROM discussions WHERE id=?", (id_,))
             c.execute("DELETE FROM messages WHERE discussion=?", (id_,))
 
+    def supprimer_message(self, id_):
+        with self._c() as c:
+            c.execute("DELETE FROM messages WHERE id=?", (id_,))
+
     def ajouter_message(self, discussion, role, contenu, mesures=None):
         with self._c() as c:
             cur = c.execute("INSERT INTO messages (discussion, role, contenu, mesures, cree) VALUES (?,?,?,?,?)",
