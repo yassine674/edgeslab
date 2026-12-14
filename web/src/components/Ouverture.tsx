@@ -20,14 +20,16 @@ export function Ouverture() {
     if (etat === "fini") return;
     sessionStorage.setItem("ouverture-vue", "1");
     const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const a = setTimeout(() => setEtat("sort"), calme ? 700 : 3700);
-    const b = setTimeout(() => setEtat("fini"), calme ? 1000 : 4150);
+    const a = setTimeout(() => setEtat("sort"), calme ? 700 : 4300);
+    const b = setTimeout(() => setEtat("fini"), calme ? 1000 : 4750);
     return () => (clearTimeout(a), clearTimeout(b));
   }, []);
   if (etat === "fini") return null;
   const lettres = "EDGES·AB".split("");
   return (
     <div className={`ouverture${etat === "sort" ? " ouverture-sort" : ""}`} aria-hidden="true" onClick={() => setEtat("fini")}>
+      <div className="ouv-reflet" />
+      <div style={{ position: "relative" }}>
       <svg viewBox="0 0 160 120" width="300" height="225">
         <defs>
           <linearGradient id="ouv-g" x1="10" y1="0" x2="150" y2="0" gradientUnits="userSpaceOnUse">
@@ -44,6 +46,8 @@ export function Ouverture() {
         <path className="ouv-trait" pathLength={1} d={TRAIT} fill="none" stroke="url(#ouv-g)" strokeWidth={15} strokeLinecap="round" strokeLinejoin="round" />
         <circle className="ouv-point" cx={143} cy={92} r={9} fill="#a98bdc" />
       </svg>
+      <span className="ouv-halo" />
+      </div>
       <div className="ouv-mot">
         {lettres.map((c, i) =>
           c === "·" ? (
