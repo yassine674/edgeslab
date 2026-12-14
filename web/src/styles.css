@@ -4660,3 +4660,8 @@ a.ex-bouton { text-decoration: none; }
 .ouv-reflet::before{content:"";position:absolute;top:-20%;bottom:-20%;left:-40%;width:40%;background:linear-gradient(90deg,transparent,rgba(150,180,255,.12) 30%,rgba(255,255,255,.32) 50%,rgba(200,170,255,.12) 70%,transparent);opacity:0;transform:translateX(0) skewX(-15deg);animation:ouv-reflet 1.6s 2.8s cubic-bezier(.65,0,.35,1) forwards}
 @keyframes ouv-reflet{0%{opacity:1;transform:translateX(0) skewX(-15deg)}85%{opacity:1}100%{opacity:0;transform:translateX(350%) skewX(-15deg)}}
 @media (prefers-reduced-motion:reduce){.ouv-reflet::before{animation:none}}
+
+/* panneau ouvert par-dessus la page : WebKitGTK peint les barres de défilement de la page au-dessus de tout,
+   on les masque le temps que le panneau est ouvert (le panneau, rendu hors de #root, garde la sienne) */
+html.panneau-ouvert #root *, html.panneau-ouvert #root { scrollbar-width: none; }
+html.panneau-ouvert #root *::-webkit-scrollbar, html.panneau-ouvert #root::-webkit-scrollbar { display: none; }

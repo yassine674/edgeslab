@@ -964,6 +964,7 @@ function Monogramme({ modele }: { modele?: string }) {
 
 function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; appareil?: string; modele?: string; format?: string; derniere: boolean; relancer: () => void }) {
   const [depannage, setDepannage] = useState(false);
+  const nomEdge = useEtat((e) => (cible ? e.appareils[cible]?.nom : undefined));
   const [copie, setCopie] = useState(false);
   const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
   if (m.role === "user")
@@ -1046,7 +1047,7 @@ function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; 
           );
         })()}
         {depannage && (
-          <DepannageDialogue onFermer={() => setDepannage(false)} appareil={cible!} nom={x.appareil?.nom ?? ""}
+          <DepannageDialogue onFermer={() => setDepannage(false)} appareil={cible!} nom={x.appareil?.nom ?? nomEdge ?? ""}
             constats={x.diagnostic ?? []} modele={modele} vitesse={x.ecriture_tokens_s} attendue={x.vitesse_attendue ?? x.causes?.gain?.vers} />
         )}
       </div>

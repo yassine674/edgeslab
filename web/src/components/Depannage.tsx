@@ -136,7 +136,8 @@ export function DepannageDialogue({ onFermer, appareil, nom, constats, modele, v
   useEffect(() => {
     const echap = (e: KeyboardEvent) => e.key === "Escape" && onFermer();
     document.addEventListener("keydown", echap);
-    return () => document.removeEventListener("keydown", echap);
+    document.documentElement.classList.add("panneau-ouvert");
+    return () => { document.removeEventListener("keydown", echap); document.documentElement.classList.remove("panneau-ouvert"); };
   }, []);
 
   async function agir(c: Correction) {
@@ -166,7 +167,7 @@ export function DepannageDialogue({ onFermer, appareil, nom, constats, modele, v
       <aside className="flex h-full w-[440px] max-w-[94vw] flex-col overflow-auto border-l-[0.5px] border-border bg-popover text-popover-foreground shadow-2xl">
         <div className="sticky top-0 z-10 flex items-start gap-3 border-b-[0.5px] border-border bg-popover px-5 py-4">
           <div className="min-w-0 flex-1">
-            <div className="text-[15px] font-semibold">{fr(`Optimiser sur ${nom}`, `Optimize on ${nom}`)}</div>
+            <div className="text-[15px] font-semibold">{nom ? fr(`Optimiser sur ${nom}`, `Optimize on ${nom}`) : fr("Optimiser", "Optimize")}</div>
             <div className="truncate text-[12px] text-muted-foreground tabular-nums">
               {[modele, vitesse ? `${nombre1(vitesse)} t/s ${fr("mesuré", "measured")}` : null, attendue && vitesse && attendue > vitesse * 1.1 ? `${nombre1(attendue)} t/s ${fr("possible", "possible")}` : null].filter(Boolean).join(" · ")}
             </div>
