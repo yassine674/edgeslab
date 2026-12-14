@@ -217,6 +217,11 @@ fn fermeture(app: AppHandle) {
 }
 
 fn main() {
+    // WebKitGTK sous Wayland : le rendu DMA-BUF fait clignoter l'ouverture (et a déjà planté l'appli) ; rendu classique
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
+        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
+    }
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -227,6 +232,14 @@ fn main() {
                 .inner_size(1380.0, 880.0)
                 .min_inner_size(900.0, 600.0)
                 .center()
+                .maximized(true)
+                .visible(false)
+                .on_page_load(|fenetre, charge| {
+                    // montrée une fois la première page dessinée : une seule apparition, déjà à sa taille finale
+                    if matches!(charge.event(), tauri::webview::PageLoadEvent::Finished) && !fenetre.is_visible().unwrap_or(true) {
+                        let _ = fenetre.show();
+                    }
+                })
                 .on_download(|_, evenement| {
                     match evenement {
                         DownloadEvent::Requested { url, destination } => {
@@ -273,6 +286,7 @@ fn main() {
                     let v = vue.inner();
                     if let Some(reglages) = WebViewExt::settings(&v) {
                         reglages.set_enable_media_stream(true);
+                        reglages.set_enable_webrtc(true);
                     }
                     v.connect_permission_request(|_, demande| {
                         if demande.is::<UserMediaPermissionRequest>() {

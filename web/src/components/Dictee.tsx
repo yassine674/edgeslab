@@ -1,4 +1,4 @@
-// Dictée : le micro du PC enregistre, la transcription se fait sur l'edge avec whisper.cpp.
+// Dictée : le micro du PC enregistre, la transcription se fait sur le PC avec whisper.cpp (plus rapide, l'edge reste libre).
 // Le navigateur produit directement un WAV 16 kHz mono (ce que whisper lit sans ffmpeg) :
 // échantillons bruts du micro, puis rééchantillonnage par un OfflineAudioContext.
 import { Mic, Square } from "lucide-react";
@@ -55,7 +55,7 @@ function base64(b: ArrayBuffer): string {
   return btoa(s);
 }
 
-export function Dictee({ appareil, enLigne, ajouter }: { appareil: string; enLigne: boolean; ajouter: (texte: string) => void }) {
+export function Dictee({ appareil, ajouter }: { appareil: string; enLigne: boolean; ajouter: (texte: string) => void }) {
   const stock = useEtat((e) => e.stock);
   const parole = stock.filter((m) => m.categorie === "parole").sort((a, b) => Number(b.id.includes("base")) - Number(a.id.includes("base")));
   const [etat, setEtat] = useState<"repos" | "ecoute" | "transcription">("repos");
@@ -80,8 +80,12 @@ export function Dictee({ appareil, enLigne, ajouter }: { appareil: string; enLig
       session.current = { ctx, flux, morceaux, minuterie };
       setInfo(null);
       setEtat("ecoute");
-    } catch {
-      toast(fr("Micro indisponible : autorisez-le pour EdgesLab.", "Microphone unavailable: allow it for EdgesLab."), "erreur");
+    } catch (e: any) {
+      const detail = !navigator.mediaDevices ? fr("l'accès au micro n'est pas activé dans cette fenêtre", "microphone access is not enabled in this window")
+        : e?.name === "NotFoundError" ? fr("aucun micro détecté sur le PC", "no microphone found on the PC")
+        : e?.name === "NotAllowedError" ? fr("accès refusé, autorisez le micro pour EdgesLab", "access denied, allow the microphone for EdgesLab")
+        : `${e?.name ?? ""} ${e?.message ?? ""}`.trim();
+      toast(`${fr("Micro indisponible", "Microphone unavailable")} : ${detail}`, "erreur");
     }
   }
 
@@ -101,7 +105,7 @@ export function Dictee({ appareil, enLigne, ajouter }: { appareil: string; enLig
       });
       if (r.texte) ajouter(r.texte);
       setInfo(
-        `${fr("Transcrit sur l'appareil en", "Transcribed on the device in")} ${nombre(r.duree_s, 1)} s` +
+        `${fr("Transcrit sur le PC en", "Transcribed on the PC in")} ${nombre(r.duree_s, 1)} s` +
           (r.temps_reel ? ` · ${nombre(r.temps_reel, 1)} x ${fr("le temps réel", "real time")}` : ""),
       );
     } catch (e: any) {
@@ -117,10 +121,10 @@ export function Dictee({ appareil, enLigne, ajouter }: { appareil: string; enLig
       <button
         type="button"
         className={`btn icone${etat === "ecoute" ? " principal" : " fantome"}`}
-        disabled={!enLigne || etat === "transcription"}
+        disabled={etat === "transcription"}
         onClick={() => (etat === "ecoute" ? arreter() : commencer())}
         aria-label={etat === "ecoute" ? fr("Arrêter la dictée", "Stop dictation") : fr("Dicter", "Dictate")}
-        title={etat === "transcription" ? fr("Transcription sur l'appareil", "Transcribing on the device") : etat === "ecoute" ? fr("Arrêter la dictée", "Stop dictation") : fr("Dicter (whisper.cpp sur l'appareil)", "Dictate (whisper.cpp on the device)")}
+        title={etat === "transcription" ? fr("Transcription sur le PC", "Transcribing on the PC") : etat === "ecoute" ? fr("Arrêter la dictée", "Stop dictation") : fr("Dicter (whisper.cpp sur le PC)", "Dictate (whisper.cpp on the PC)")}
       >
         {etat === "ecoute" ? <Square size={13} /> : <Mic size={15} />}
       </button>

@@ -924,12 +924,30 @@ class Execution:
             cible = reglages.get("forcer") or principal
             segments, charge = self._segments_seul(cible, d, modele, reglages, L)
             try:
-                for c in self.candidats_groupe(groupe, d["modele"], reglages.get("forcer")):
+                for c in self.candidats_groupe(groupe, d["modele"], reglages.get("forcer"), bool(reglages.get("streaming"))):
                     equilibre.append({k: c.get(k) for k in ("id", "nom", "en_ligne", "file", "rang", "exclu", "charge", "vitesse")}
                                      | {"sert": c["id"] == principal})
             except ErreurAppareil:
                 pass
-        return {"mode": mode, "auto": reglages.get("mode_groupe") == "auto", "cible": cible, "total": L, "charge": charge, "travail": travail, "segments": segments, "equilibre": equilibre,
+        if not vitesse and modele.get("taille_octets"):
+            # un seul edge : vitesse estimée par la bande passante mémoire (même calcul que le répartiteur)
+            e = self.c.etat(cible) or {}
+            ts = E.vitesse_estimee(modele["taille_octets"], (e.get("fiche") or {}).get("bande_passante_go_s"),
+                                   e.get("rendement") or O.RENDEMENT_DEFAUT.get(e.get("acceleration"), 0.45),
+                                   modele.get("format"), (e.get("moteur_choisi") or {}).get("compat"))
+            if ts:
+                vitesse = {"tokens_s": ts, "calcul_ms": 1000 / ts}
+        memoire_estimee = None
+        try:   # mémoire que l'estimateur prévoit pour ce modèle avec les réglages appliqués sur l'edge qui sert
+            rc = self.reglages_complets(cible, modele, {k: v for k, v in reglages.items() if k != "aides"})
+            e = self.c.etat(cible) or {}
+            memoire_estimee = E.estimer(modele["architecture"], modele["taille_octets"], rc["contexte"], rc.get("type_k", "f16"),
+                                        rc.get("type_v", "f16"), rc.get("micro_lot", 512), rc.get("flash", False),
+                                        e.get("acceleration") or "cpu", modele.get("projecteur_octets", 0),
+                                        (e.get("moteur_choisi") or {}).get("compat"))["total"]
+        except Exception:  # noqa: BLE001 - modèle sans architecture, appareil inconnu : pas d'estimation
+            pass
+        return {"mode": mode, "auto": reglages.get("mode_groupe") == "auto", "cible": cible, "memoire_estimee": memoire_estimee, "total": L, "charge": charge, "travail": travail, "segments": segments, "equilibre": equilibre,
                 "forcer": reglages.get("forcer"),
                 "prevu": {"tokens_s": vitesse.get("tokens_s"), "calcul_ms": vitesse.get("calcul_ms"), "reseau_ms": vitesse.get("reseau_ms"),
                           "disque_ms": vitesse.get("disque_ms")} if vitesse else None}
@@ -978,7 +996,7 @@ class Execution:
         """Compare un edge seul et le découpage ; renvoie {mode, seul: {id, nom, tokens_s}, decoupe: {tokens_s}}."""
         seul = decoupe = None
         try:
-            c = next((c for c in self.candidats_groupe(groupe_id, modele_id) if not c["exclu"]), None)
+            c = next((c for c in self.candidats_groupe(groupe_id, modele_id, None, streaming) if not c["exclu"]), None)
             if c:
                 seul = {"id": c["id"], "nom": c["nom"], "tokens_s": c.get("vitesse") or 0}
         except ErreurAppareil:
@@ -1041,7 +1059,7 @@ class Execution:
                                "vitesse": vitesse, "mesuree": bool(mesuree)}
         return sortie
 
-    def candidats_groupe(self, groupe_id, modele_id, forcer=None):
+    def candidats_groupe(self, groupe_id, modele_id, forcer=None, streaming=False):
         """Edges du groupe classés pour servir une requête avec ce modèle (voir repartiteur.py)."""
         g = self.stockage.groupe(groupe_id)
         modele = self.stockage.modele(modele_id)
@@ -1058,16 +1076,26 @@ class Execution:
                 continue
             lien = self.c.liens.get(id_)
             moteur = (lien.moteur if lien else None) or {}
+            disque = disque_possible = False
             try:
                 self.reglages_complets(id_, modele, {})
                 tient = True
             except ErreurAppareil:
                 tient = False
+                # trop gros pour sa mémoire : possible quand même en lisant les poids sur le disque (lent)
+                try:
+                    self.reglages_complets(id_, modele, {"streaming": True})
+                    disque_possible = True
+                except ErreurAppareil:
+                    pass
+                if streaming and disque_possible:
+                    tient = disque = True
             activite = self.c.activites.get(id_)
             occupe = 1 if activite and activite["type"] != "discussion" else 0     # un test en cours compte comme une requête
             # requêtes lancées depuis l'interface de l'edge elle-même : l'agent les compte, le PC ne les voit pas passer
             locales = int((e.get("mesure") or {}).get("requetes_locales") or 0)
             liste.append({"id": id_, "nom": e["nom"], "en_ligne": bool(e.get("en_ligne")), "tient": tient, "aide": id_ in aides,
+                          "disque": disque, "disque_possible": disque_possible,
                           "charge": moteur.get("etat") == "pret" and moteur.get("modele") == modele_id,
                           "file": self.file.get(id_, 0) + occupe + locales, "locales": locales,
                           "vitesse": E.vitesse_estimee(modele["taille_octets"], (e.get("fiche") or {}).get("bande_passante_go_s"),
@@ -1165,7 +1193,16 @@ class Execution:
         if not groupe_id:
             return [d["appareil"]] if d["appareil"] not in exclus else []
         r = self.stockage.discussion(d["id"])["reglages"] or {}
-        return [c["id"] for c in self.candidats_groupe(groupe_id, d["modele"], r.get("forcer")) if not c["exclu"] and c["id"] not in exclus]
+        return [c["id"] for c in self.candidats_groupe(groupe_id, d["modele"], r.get("forcer"), bool(r.get("streaming")))
+                if not c["exclu"] and c["id"] not in exclus]
+
+    def pourquoi_personne(self, groupe_id, modele_id, streaming=False):
+        """Message d'erreur quand aucun edge du groupe ne peut répondre : la raison de chacun."""
+        try:
+            raisons = [f"{c['nom']} : {c['exclu']}" for c in self.candidats_groupe(groupe_id, modele_id, None, streaming) if c["exclu"]]
+        except ErreurAppareil:
+            raisons = []
+        return "aucun edge du groupe ne peut répondre" + (f" ({' ; '.join(raisons)})" if raisons else "")
 
     def lancer_reponse(self, discussion_id, contenu, image=None, relancer=False):
         """Répond au message. relancer : redemande une réponse au dernier message, resté sans réponse (après un
@@ -1192,7 +1229,7 @@ class Execution:
             decoupe = self.decoupage_groupe(groupe_id, d["modele"], bool((d["reglages"] or {}).get("streaming"))) if decouper else None
         premier = decoupe[:1] if decoupe else self._ordre(d, groupe_id, [])      # refuse tout de suite si personne ne peut répondre
         if not premier:
-            raise ErreurAppareil("aucun edge du groupe ne peut répondre (hors ligne, trop petit ou occupé à découper un modèle)", "hors_ligne")
+            raise ErreurAppareil(self.pourquoi_personne(groupe_id, d["modele"], bool((d["reglages"] or {}).get("streaming"))), "hors_ligne")
         if not relancer:
             self.stockage.ajouter_message(discussion_id, "user", contenu, {"image": bool(image)} if image else None)
         if not d["titre"]:
@@ -1214,7 +1251,7 @@ class Execution:
                 # simultanées voient chacune la file telle que les précédentes l'ont laissée
                 ordre = [a for a in decoupe[:1] if a not in essayes] if decoupe else self._ordre(d, groupe_id, essayes)
                 if not ordre:
-                    raise ErreurAppareil("aucun edge du groupe ne peut répondre", "hors_ligne")
+                    raise ErreurAppareil(self.pourquoi_personne(groupe_id, d["modele"], bool(reglages.get("streaming"))), "hors_ligne")
                 appareil = ordre[0]
                 essayes.append(appareil)
                 self.file[appareil] = self.file.get(appareil, 0) + 1
@@ -1271,6 +1308,13 @@ class Execution:
                                 "appareil": {"id": appareil, "nom": (self.c.etat(appareil) or {}).get("nom")}})
                         raise
                     journal.warning("edge %s en échec, reprise sur un autre edge du groupe", appareil)
+                except asyncio.CancelledError:
+                    # bouton Arrêter : la génération s'arrête, ce qui est déjà écrit reste dans la discussion
+                    if ecrit[0].strip() or ecrit[1].strip():
+                        self.stockage.ajouter_message(discussion_id, "assistant", ecrit[0], {
+                            "interrompu": "arrêtée", "raisonnement": ecrit[1] or None,
+                            "appareil": {"id": appareil, "nom": (self.c.etat(appareil) or {}).get("nom")}})
+                    raise
                 finally:
                     self.file[appareil] = max(0, self.file.get(appareil, 1) - 1)
             r["mesures"]["chargement_s"] = dem.get("chargement_s")

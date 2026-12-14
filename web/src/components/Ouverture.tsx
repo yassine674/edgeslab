@@ -28,6 +28,7 @@ export function Ouverture() {
   const lettres = "EDGES·AB".split("");
   return (
     <div className={`ouverture${etat === "sort" ? " ouverture-sort" : ""}`} aria-hidden="true" onClick={() => setEtat("fini")}>
+      <div className="ouv-bloc">
       <div className="ouv-reflet" />
       <div style={{ position: "relative" }}>
       <svg viewBox="0 0 160 120" width="300" height="225">
@@ -60,6 +61,7 @@ export function Ouverture() {
             <span key={i} className="ouv-lettre" style={{ animationDelay: `${1.65 + i * 0.07}s` }}>{c}</span>
           ),
         )}
+      </div>
       </div>
     </div>
   );

@@ -48,7 +48,8 @@ def classer(candidats, forcer=None):
         if c.get("aide"):
             return "aide d'un modèle découpé"
         if not c["tient"]:
-            return "le modèle ne tient pas dans sa mémoire"
+            return ("le modèle ne tient pas dans sa mémoire (possible en lisant les poids sur le disque, lent)"
+                    if c.get("disque_possible") else "le modèle ne tient pas dans sa mémoire")
         return None
 
     sortie = []

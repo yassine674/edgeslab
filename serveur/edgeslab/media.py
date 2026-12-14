@@ -87,6 +87,51 @@ class Media:
             return await appel()
 
     # --- parole ---------------------------------------------------------------------------------
+    def _whisper_pc(self):
+        """whisper-cli pour le PC (amd64), extrait une fois de l'archive des outils dans le dossier de données
+        (le reste du conteneur est en lecture seule et /tmp ne permet pas d'exécuter)."""
+        import platform
+        import tarfile
+        cible = self.images.parent / "outils" / "whisper-cli"
+        if cible.exists():
+            return cible
+        arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(platform.machine(), platform.machine())
+        archive = self.outils / f"outils-linux-{arch}.tar.gz" if self.outils else None
+        if not archive or not archive.exists():
+            raise ErreurAppareil("whisper.cpp n'est pas disponible sur le PC", "outils")
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(archive) as t:
+            membre = t.getmember("whisper-cli")
+            with t.extractfile(membre) as f:
+                cible.write_bytes(f.read())
+        cible.chmod(0o755)
+        return cible
+
+    async def transcrire_pc(self, modele_id, audio, langue="fr"):
+        """Dictée sur le PC : plus rapide que sur un edge, et l'edge reste libre pour répondre."""
+        import asyncio
+        import os
+        import tempfile
+        modele = self.stockage.modele(modele_id)
+        if not modele or modele.get("categorie") not in CATEGORIES:
+            raise ErreurAppareil("modèle de dictée absent du stock du PC : téléchargez-le dans Paramètres > Stockage", "introuvable")
+        binaire = self._whisper_pc()
+        with tempfile.NamedTemporaryFile(suffix=".wav", dir=os.environ.get("TMPDIR", "/tmp")) as f:
+            f.write(audio)
+            f.flush()
+            debut = time.monotonic()
+            proc = await asyncio.create_subprocess_exec(
+                str(binaire), "-m", str(self.stock.chemin(modele)), "-f", f.name, "-l", langue, "-nt", "-np",
+                "-t", str(max(1, min(8, os.cpu_count() or 4))),
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+            sortie, erreur = await asyncio.wait_for(proc.communicate(), timeout=300)
+            duree = time.monotonic() - debut
+        if proc.returncode != 0:
+            raise ErreurAppareil(f"la transcription a échoué : {erreur.decode(errors='replace')[-300:]}", "outils")
+        audio_s = duree_wav(audio)
+        return {"texte": " ".join(sortie.decode(errors="replace").split()), "duree_s": duree, "audio_s": audio_s,
+                "temps_reel": (audio_s / duree) if audio_s and duree else None, "appareil": "pc", "modele": modele_id}
+
     async def transcrire(self, appareil_id, modele_id, audio, langue="fr"):
         """audio : WAV 16 kHz mono (octets). -> texte, durée, durée de l'audio, mémoire max."""
         modele = await self.preparer(_SansSuivi(), appareil_id, modele_id)

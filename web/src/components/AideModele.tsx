@@ -49,6 +49,38 @@ export function TropGros({ taille, cible, libre, st, streaming, basculer, groupe
   );
 }
 
+// Groupe : quels edges peuvent vraiment répondre avec ce modèle, et pourquoi les autres non
+export function NoteGroupe({ membres, streaming, basculer }: { membres: any[]; streaming: boolean; basculer: (v: boolean) => void }) {
+  const exclus = membres.filter((m) => m.exclu);
+  const ok = membres.filter((m) => !m.exclu && m.en_ligne);
+  const disque = membres.filter((m) => m.disque_possible && m.en_ligne);
+  if (!exclus.length && !membres.some((m) => m.disque)) return null;
+  const noms = (l: any[]) => l.map((m) => m.nom).join(", ");
+  return (
+    <div className="mx-2.5 -mb-3.5 rounded-t-[20px] border-[0.5px] border-b-0 border-border bg-background-subtle px-4 pt-2.5 pb-6 text-[13px]">
+      <div className="flex flex-wrap items-center gap-x-2">
+        <TriangleAlert size={15} strokeWidth={1.8} className={ok.length ? "text-muted-foreground" : "text-orange-600"} />
+        <span className="font-medium">
+          {ok.length
+            ? fr(`Seul${ok.length > 1 ? "s" : ""} ${noms(ok)} ${ok.length > 1 ? "répondront" : "répondra"}`, `Only ${noms(ok)} will answer`)
+            : fr("Aucun edge du groupe ne peut porter ce modèle", "No edge in the group can run this model")}
+        </span>
+      </div>
+      <ul className="mt-1.5 space-y-0.5 text-muted-foreground">
+        {exclus.map((m) => <li key={m.id}>{m.nom} : {m.exclu}</li>)}
+      </ul>
+      {disque.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Pastille icone={<HardDrive size={14} strokeWidth={1.7} />} actif={streaming} onClick={() => basculer(!streaming)}
+            sous={fr(`${noms(disque)}, lent`, `${noms(disque)}, slow`)}>
+            {fr("Lire sur le disque", "Read from disk")}
+          </Pastille>
+        </div>
+      )}
+    </div>
+  );
+}
+
 // Découpage d'un modèle entre les edges d'un groupe : une barre fine, un gris par edge, une poignée par frontière
 export function RepartitionCouches({ plan, couches, changer, annonces, seul, mesure }: {
   plan: Plan; couches: number[] | null; changer: (c: number[] | null) => void; annonces: string[]; seul?: { nom: string; tokens_s?: number | null; mesuree?: boolean } | null; mesure?: number | null;

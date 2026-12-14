@@ -13,7 +13,7 @@ import { attente, depuis, duree, entier, lien, naviguer, nombre, nomModele, octe
 import { Trace } from "../components/graphiques";
 import { DebitEnvoi } from "../components/DebitEnvoi";
 import { IconeEdge, IconeGroupe } from "../components/IconeEdge";
-import { RepartitionCouches, TropGros } from "../components/AideModele";
+import { NoteGroupe, RepartitionCouches, TropGros } from "../components/AideModele";
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
 const ETAPES: Record<string, string> = {
@@ -288,6 +288,7 @@ function NouvelleDiscussion() {
   const [modeGroupe, setModeGroupe] = useState<"auto" | "decouper" | "repartir">("auto");
   const [bilan, setBilan] = useState<any>(null);
   const [autoGroupe, setAutoGroupe] = useState<any>(null);
+  const [membresG, setMembresG] = useState<any[] | null>(null);
   // trop gros pour la mémoire : l'utilisateur accepte (ou non) que les poids soient lus sur le disque
   const [streaming, setStreaming] = useState(false);
   // techniques : décodage spéculatif (brouillon du modèle), couches choisies à la main dans un groupe
@@ -297,7 +298,7 @@ function NouvelleDiscussion() {
   useEffect(() => { setStreaming(false); setSpeculatif(false); setCouches(null); }, [modele, appareil]);
   const [ordre, setOrdre] = useState<string[]>([]);    // edges du plan, dans l'ordre des couches choisies
   useEffect(() => {
-    if (!groupe || !choisi || choisi.categorie === "generation") return setBilan(null);
+    if (!groupe || !choisi || choisi.categorie === "generation") { setMembresG(null); return setBilan(null); }
     let actuel = true;
     const voulues = couches && ordre.length === couches.length ? `&couches=${encodeURIComponent(JSON.stringify(Object.fromEntries(ordre.map((id, i) => [id, couches[i]]))))}` : "";
     const temps = setTimeout(() => {
@@ -305,6 +306,7 @@ function NouvelleDiscussion() {
         if (!actuel) return;
         setBilan(g.decoupage ?? null);
         setAutoGroupe(g.auto ?? null);
+        setMembresG(g.membres_detail ?? null);
         const p = g.decoupage?.streaming ?? g.decoupage?.plan;
         if (p && !couches) setOrdre(p.appareils.map((x: any) => x.id));
       }, () => {});
@@ -343,13 +345,17 @@ function NouvelleDiscussion() {
   const refus = !groupe && apercu && !p && !image ? apercu.refus_streaming : null;
   const stGroupe = groupe && modeGroupe === "decouper" && bilan && !bilan.ids && !image ? bilan.streaming : null;
   const tient = image || !!p || !apercu || (!!stSeul && streaming);
-  const pret = !!texte.trim() && !!choisi && !!appareil && enLigne && tient && (!stGroupe || streaming) && brouillonOk && !envoi;
+  // un edge seul répondra (réparti, ou auto sans découpage possible) : qui le peut vraiment
+  const unSeul = !!groupe && !image && modeGroupe !== "decouper" && !(modeGroupe === "auto" && bilan?.ids);
+  const noteGroupe = unSeul && membresG ? membresG : null;
+  const groupeBloque = !!noteGroupe && !noteGroupe.some((m: any) => !m.exclu && m.en_ligne);
+  const pret = !!texte.trim() && !!choisi && !!appareil && enLigne && tient && (!stGroupe || streaming) && !groupeBloque && brouillonOk && !envoi;
 
   async function commencer() {
     if (!pret || !choisi) return;
     setEnvoi(true);
     try {
-      const enStreaming = streaming && (groupe ? !!stGroupe : !!stSeul);
+      const enStreaming = streaming && (groupe ? !!stGroupe || !!noteGroupe?.some((m: any) => m.disque) : !!stSeul);
       const reglages: Record<string, any> = groupe && modeGroupe !== "decouper" ? { mode_groupe: modeGroupe } : enStreaming ? { streaming: true } : {};
       if (speculatif) reglages.speculatif = true;
       if (temporaire) reglages.temporaire = true;
@@ -378,7 +384,7 @@ function NouvelleDiscussion() {
     : groupe ? fr(`sur ${groupe.nom} · ${groupe.membres.length} edges`, `on ${groupe.nom} · ${groupe.membres.length} edges`)
     : p ? `${fr("tient sur", "fits on")} ${a?.nom} · ${octets(p.estimation.total)} · ${fr("contexte", "context")} ${entier(p.contexte)}${p.vitesse_estimee ? ` · ≈ ${nombre(p.vitesse_estimee, 1)} t/s` : ""}`
     : apercu && !image ? fr(`ne tient pas dans la mémoire de ${a?.nom}`, `does not fit in ${a?.nom}'s memory`) : a?.nom ?? "";
-  const tropGrosNd = !refus && enLigne && !image && !!choisi && ((!groupe && !!apercu && !p) || !!stGroupe) && !streaming;
+  const tropGrosNd = (!!noteGroupe && noteGroupe.some((m: any) => m.exclu || m.disque)) || !refus && enLigne && !image && !!choisi && ((!groupe && !!apercu && !p) || !!stGroupe) && !streaming;
   const etatOk = enLigne && (!!p || !!groupe || image);
   return (
     <div className="flex h-full min-h-0 w-full text-foreground">
@@ -420,6 +426,7 @@ function NouvelleDiscussion() {
                   </div>
                 </>
               )}
+              {noteGroupe && enLigne && <div className="w-full"><NoteGroupe membres={noteGroupe} streaming={streaming} basculer={setStreaming} /></div>}
               {!refus && enLigne && !image && choisi && ((!groupe && apercu && !p) || stGroupe) && (
                 <div className="w-full">
                   <TropGros taille={choisi.taille_octets} cible={groupe ? groupe.nom : a?.nom ?? ""}
@@ -587,7 +594,17 @@ function DiscussionOuverte({ id }: { id: string }) {
   }
 
   const estImage = stock.find((m) => m.id === d?.modele)?.categorie === "generation";
-  const [plus, setPlus] = useState(false);
+  const { ouvert: plus, setOuvert: setPlus, ref: refPlus } = useMenu();
+  const [groupesD, setGroupesD] = useState<any[]>([]);
+  useEffect(() => { api<any[]>("/api/groupes").then(setGroupesD).catch(() => {}); }, []);
+  async function changerCible(v: string) {
+    try {
+      await api(`/api/discussions/${id}`, { methode: "PATCH", corps: v.startsWith("groupe:") ? { groupe: v.slice(7) } : { appareil: v } });
+      await charger();
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
   const [remedes, setRemedes] = useState<any[]>([]);
   async function reparer(a: any) {
     try {
@@ -740,7 +757,7 @@ function DiscussionOuverte({ id }: { id: string }) {
 
         <div className="mx-auto w-full max-w-[760px] px-6 pb-4">
           <form className="rounded-3xl border-[0.5px] border-border bg-composer-surface shadow-sm" onSubmit={(e) => { e.preventDefault(); envoyer(); }}>
-            <textarea
+            <textarea style={{ outline: "none", boxShadow: "none", border: 0 }}
               className="block max-h-[200px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15px] outline-none placeholder:text-muted-foreground"
               rows={Math.min(8, Math.max(1, texte.split("\n").length))}
               placeholder={estImage ? fr("Décrivez l'image à créer", "Describe the image to create") : fr("Envoyer un message", "Send a message")}
@@ -751,17 +768,17 @@ function DiscussionOuverte({ id }: { id: string }) {
             />
             <div className="flex items-center justify-between px-3 pb-3">
               <div className="flex min-w-0 items-center gap-1">
-              <div style={{ position: "relative" }}>
+              <div ref={refPlus} style={{ position: "relative" }}>
                 <button type="button" className="flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent" aria-label={fr("Ajouter", "Add")} aria-expanded={plus} title={fr("Ajouter", "Add")} onClick={() => setPlus(!plus)}>
                   <Plus size={18} strokeWidth={1.6} />
                 </button>
                 {plus && (
-                  <div className="cadre" role="dialog" style={{ position: "absolute", bottom: "calc(100% + 8px)", left: 0, width: 280, padding: 14, display: "grid", gap: 10, zIndex: 20, background: "var(--el-card)" }}>
-                    <div className="tres-faible" style={{ display: "flex", gap: 10, alignItems: "center" }}>
-                      <FileText size={16} />
-                      <span>
-                        {fr("Ajouter un document", "Add a document")}
-                        <span className="petit" style={{ display: "block" }}>{fr("Pas encore disponible", "Not available yet")}</span>
+                  <div role="menu" className="absolute bottom-10 left-0 z-30 grid w-[300px] gap-1 rounded-xl border-[0.5px] border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
+                    <div className="flex items-center gap-3 rounded-lg px-2.5 py-2" aria-disabled="true">
+                      <span className="flex size-[30px] shrink-0 items-center justify-center rounded-lg bg-accent text-muted-foreground"><FileText size={16} strokeWidth={1.7} /></span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-[13.5px] font-medium text-muted-foreground">{fr("Joindre un document", "Attach a document")}</span>
+                        <span className="block text-[11.5px] text-muted-foreground">{fr("Bientôt disponible", "Coming soon")}</span>
                       </span>
                     </div>
                     {estImage && (
@@ -790,13 +807,28 @@ function DiscussionOuverte({ id }: { id: string }) {
                   <span className="truncate font-medium">{nomModele(d.modele)}</span>
                   {fiche?.format && !nomModele(d.modele).includes(fiche.format) && <span className="text-[11px] text-muted-foreground">{fiche.format}</span>}
                 </span>
-                {d.reglages?.groupe ? <ChoixCible d={d} apres={charger} actif={!tache} /> : a && (
-                  <a href={`/appareils/${a.id}`} onClick={(e) => lien(e, `/appareils/${a.id}`)} className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-foreground hover:bg-accent">
-                    <IconeEdge taille={16} className="text-foreground-secondary" />
-                    <span>{a.nom}</span>
-                    <span className={`size-1.5 rounded-full ${a.en_ligne ? "bg-green-500" : "bg-foreground-tertiary/50"}`} />
-                  </a>
-                )}
+                <MenuAppareils appareils={Object.values(appareils).filter((x: any) => x.statut === "approuve")} groupes={groupesD}
+                  valeur={d.reglages?.groupe ? `groupe:${d.reglages.groupe}` : d.appareil} onChange={(v) => { if (!tache) changerCible(v); }} modele={d.modele} compat={null} />
+                {d.reglages?.groupe && <ChoixCible d={d} apres={charger} actif={!tache} />}
+                {(() => {
+                  const mx = derniere?.mesures ?? {};
+                  const utilise = (mx.en_cache ?? 0) + (mx.tokens_prompt ?? 0) + (mx.tokens_generes ?? 0);
+                  const total = d.reglages?.contexte;
+                  if (!total || !utilise) return null;
+                  const p = Math.min(100, (100 * utilise) / total);
+                  const r = 6.5, c = 2 * Math.PI * r;
+                  return (
+                    <span className="flex h-8 items-center gap-1.5 rounded-full px-2 text-[12px] tabular-nums text-muted-foreground"
+                      title={fr(`Contexte : ${entier(utilise)} / ${entier(total)} tokens utilisés`, `Context: ${entier(utilise)} / ${entier(total)} tokens used`)}>
+                      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                        <circle cx="8" cy="8" r={r} fill="none" stroke="currentColor" strokeOpacity=".25" strokeWidth="2" />
+                        <circle cx="8" cy="8" r={r} fill="none" stroke={p > 90 ? "var(--destructive)" : "currentColor"} strokeWidth="2" strokeLinecap="round"
+                          strokeDasharray={`${(c * p) / 100} ${c}`} transform="rotate(-90 8 8)" />
+                      </svg>
+                      {entier(p)} %
+                    </span>
+                  );
+                })()}
               </div>
               <div className="flex items-center gap-1">
                 <Dictee appareil={d.appareil} enLigne={!!a?.en_ligne && !tache} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
@@ -969,7 +1001,7 @@ function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; 
         {m.contenu && <div className="markdown"><Markdown remarkPlugins={[remarkGfm]}>{m.contenu}</Markdown></div>}
         {x.interrompu && (
           <p className="m-0 text-[13px] text-muted-foreground">
-            {fr(`Réponse interrompue${x.appareil?.nom ? ` sur ${x.appareil.nom}` : ""} : ${x.interrompu}. Écrivez « continue » pour la suite.`,
+            {x.interrompu === "arrêtée" ? fr("Génération arrêtée.", "Generation stopped.") : fr(`Réponse interrompue${x.appareil?.nom ? ` sur ${x.appareil.nom}` : ""} : ${x.interrompu}. Écrivez « continue » pour la suite.`,
               `Answer interrupted${x.appareil?.nom ? ` on ${x.appareil.nom}` : ""}: ${x.interrompu}. Write "continue" for the rest.`)}
           </p>
         )}
@@ -1210,18 +1242,39 @@ function PanneauInference({ a: a0, d, fiche, vitesseLive, derniere, fermer }: { 
               {a.nom} : {refus}.{sert && sert.id !== a.id ? ` ${fr(`C'est ${sert.nom} qui répondra.`, `${sert.nom} will answer instead.`)}` : ""}
             </div>
           )}
-          {(prevu?.tokens_s || x.ecriture_tokens_s) ? (() => {
+          {(prevu?.tokens_s || x.ecriture_tokens_s || vitesseLive) ? (() => {
             const msPrevu = prevu ? (prevu.calcul_ms ?? 0) + (prevu.reseau_ms ?? 0) + (prevu.disque_ms ?? 0) : 0;
             const vReel = vitesseLive ?? x.ecriture_tokens_s;
-            const col = (u: ReactNode, w: ReactNode) => (
-              <span className="grid grid-cols-2 gap-4 text-right"><span className="text-muted-foreground">{u}</span><span className="font-medium text-foreground">{w}</span></span>
+            const vPrevu = prevu?.tokens_s ?? null;
+            const ecart = vReel && vPrevu ? Math.round((100 * (vReel - vPrevu)) / vPrevu) : null;
+            const echelle = Math.max(vReel ?? 0, vPrevu ?? 0) * 1.15 || 1;
+            const memMes = mo?.memoire_octets ?? null;
+            const memEst = cs?.memoire_estimee ?? null;
+            const detail = prevu ? [prevu.calcul_ms ? `${fr("calcul", "compute")} ${nombre(prevu.calcul_ms, 0)}` : null, prevu.reseau_ms ? `${fr("réseau", "network")} ${nombre(prevu.reseau_ms, 0)}` : null, prevu.disque_ms ? `${fr("disque", "disk")} ${nombre(prevu.disque_ms, 0)}` : null].filter(Boolean).join(" · ") : "";
+            const ligne = (k: string, est: ReactNode, mes: ReactNode, sous?: string) => (
+              <div className="grid grid-cols-[1fr_64px_64px] items-baseline gap-2 border-t-[0.5px] border-border px-3.5 py-2 text-[12.5px] tabular-nums">
+                <span className="text-muted-foreground">{k}{sous && <span className="block text-[11px] text-muted-foreground/70">{sous}</span>}</span>
+                <span className="text-right text-muted-foreground">{est}</span>
+                <span className="text-right font-medium text-foreground">{mes}</span>
+              </div>
             );
             return (<>
-              <Rang k="" v={col(fr("estimé", "estimated"), vitesseLive ? fr("en direct", "live") : fr("mesuré", "measured"))} />
-              <Rang k={fr("Vitesse de génération", "Generation speed")} v={col(prevu?.tokens_s ? `${nombre(prevu.tokens_s, 1)} t/s` : "–", vReel ? `${nombre(vReel, 1)} t/s` : "–")} />
-              <Rang k={fr("Temps par token", "Time per token")}
-                sous={prevu ? [prevu.calcul_ms ? `${fr("calcul", "compute")} ${nombre(prevu.calcul_ms, 0)} ms` : null, prevu.reseau_ms ? `${fr("réseau", "network")} ${nombre(prevu.reseau_ms, 0)} ms` : null, prevu.disque_ms ? `${fr("disque", "disk")} ${nombre(prevu.disque_ms, 0)} ms` : null].filter(Boolean).join(" · ") : undefined}
-                v={col(msPrevu ? `${nombre(msPrevu, 0)} ms` : "–", vReel ? `${nombre(1000 / vReel, 0)} ms` : "–")} />
+              <div className="px-3.5 pt-3 pb-3">
+                <div className="flex items-baseline justify-between">
+                  <span className={`text-2xl font-semibold tabular-nums ${vReel ? "" : "text-muted-foreground"}`}>{vReel ? nombre(vReel, 1) : "–"}<span className="ml-1.5 text-[12px] font-normal text-muted-foreground">t/s {vitesseLive ? fr("en direct", "live") : vReel ? fr("mesuré", "measured") : fr("pas encore mesuré", "not measured yet")}</span></span>
+                  {ecart != null && <span className="rounded-full border-[0.5px] border-border px-2 py-0.5 text-[11px] tabular-nums text-muted-foreground">{ecart > 0 ? "+" : ""}{ecart} % {fr("vs estimé", "vs estimate")}</span>}
+                </div>
+                <div className="relative mt-2.5 h-1.5 rounded-full bg-background-subtle">
+                  {vReel ? <div className="absolute inset-y-0 left-0 rounded-full bg-foreground/70 transition-[width] duration-300" style={{ width: `${(100 * vReel) / echelle}%` }} /> : null}
+                  {vPrevu ? <div className="absolute -top-1 h-3.5 w-[2px] rounded-full bg-muted-foreground" style={{ left: `calc(${(100 * vPrevu) / echelle}% - 1px)` }} title={fr("estimé", "estimated")} /> : null}
+                </div>
+                {vPrevu ? <div className="mt-1.5 text-[11px] text-muted-foreground">{fr("trait", "mark")} : {fr("estimé", "estimated")} {nombre(vPrevu, 1)} t/s</div> : null}
+              </div>
+              <div className="grid grid-cols-[1fr_64px_64px] gap-2 px-3.5 pb-1 text-[11px] text-muted-foreground"><span /><span className="text-right">{fr("estimé", "estimated")}</span><span className="text-right">{fr("mesuré", "measured")}</span></div>
+              {ligne(fr("Temps par token", "Time per token"), msPrevu ? `${nombre(msPrevu, 0)} ms` : "–", vReel ? `${nombre(1000 / vReel, 0)} ms` : "–", detail ? `${detail} ms` : undefined)}
+              {ligne(fr("Premier mot", "First token"), "–", x.ttft_s != null ? duree(x.ttft_s) : "–")}
+              {ligne(t("Mémoire"), memEst ? octets(memEst) : "–", memMes ? octets(memMes) : "–")}
+              {!vReel && <div className="border-t-[0.5px] border-border px-3.5 py-2.5 text-[11.5px] text-muted-foreground">{fr("Les mesures arrivent avec la première réponse.", "Measurements arrive with the first answer.")}</div>}
             </>);
           })() : null}
         </Groupe>
@@ -1242,7 +1295,12 @@ function PanneauInference({ a: a0, d, fiche, vitesseLive, derniere, fermer }: { 
           )}
         </Groupe>
 
-        {derniere && (
+        {!derniere && !vitesseLive && (
+          <Groupe titre={fr("Dernière réponse", "Last answer")}>
+            <div className="px-3.5 py-3 text-[12.5px] text-muted-foreground">{fr("Pas encore de réponse mesurée dans cette discussion : les mesures (vitesse, temps du premier mot, mémoire, énergie) s'affichent ici après la première réponse.", "No measured answer yet: speed, first-token time, memory and energy appear here after the first answer.")}</div>
+          </Groupe>
+        )}
+        {(derniere || vitesseLive) && (
           <Groupe titre={fr("Dernière réponse", "Last answer")}>
             <div className="px-3.5 pt-3 pb-2.5">
               <div className="flex items-baseline justify-between">

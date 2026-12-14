@@ -544,7 +544,7 @@ def _groupe_vue(g, modele=None, forcer=None, streaming=False, couches=None, expl
                                                    for m in g["membres"])}
     detail = {}
     if modele and etat.stockage.modele(modele):
-        detail = {c["id"]: c for c in etat.execution.candidats_groupe(g["id"], modele, forcer)}
+        detail = {c["id"]: c for c in etat.execution.candidats_groupe(g["id"], modele, forcer, streaming)}
         vue["classement"] = [c["id"] for c in sorted(detail.values(), key=lambda c: (c["rang"] is None, c["rang"] or 0))]
         vue["decoupage"] = etat.execution.bilan_decoupage(g["id"], modele, streaming, couches)
         vue["auto"] = etat.execution.choix_auto(g["id"], modele, streaming, explorer)
@@ -555,7 +555,8 @@ def _groupe_vue(g, modele=None, forcer=None, streaming=False, couches=None, expl
         vue["membres_detail"].append({"id": id_, "nom": e["nom"], "en_ligne": bool(e.get("en_ligne")),
                                       "modele": (e.get("moteur") or {}).get("modele") if (e.get("moteur") or {}).get("etat") == "pret" else None,
                                       "file": etat.execution.file.get(id_, 0), **({"cout": detail[id_]["cout"], "rang": detail[id_]["rang"],
-                                                                                    "exclu": detail[id_]["exclu"], "vitesse": detail[id_]["vitesse"]} if id_ in detail else {})})
+                                                                                    "exclu": detail[id_]["exclu"], "vitesse": detail[id_]["vitesse"],
+                                                                                    "disque": detail[id_]["disque"], "disque_possible": detail[id_]["disque_possible"]} if id_ in detail else {})})
     return vue
 
 
@@ -1203,7 +1204,8 @@ async def api_transcrire(corps: dict):
         raise HTTPException(422, "enregistrement illisible") from e
     if len(audio) > 20 * 1024 * 1024:
         raise HTTPException(413, "enregistrement trop long (5 minutes au plus)")
-    return await etat.media.transcrire(corps["appareil"], corps["modele"], audio, corps.get("langue") or "fr")
+    # la dictée se fait sur le PC : plus rapide, et l'edge reste libre pour répondre
+    return await etat.media.transcrire_pc(corps["modele"], audio, corps.get("langue") or "fr")
 
 
 @app.post("/api/images")
@@ -1525,6 +1527,25 @@ async def api_discussion_coulisses(id_: str):
 @app.patch("/api/discussions/{id_}")
 async def api_modifier_discussion(id_: str, corps: dict):
     champs = {k: corps[k] for k in ("titre", "reglages") if k in corps}
+    if corps.get("appareil") or corps.get("groupe"):
+        # changer d'edge (ou de groupe) en cours de discussion : la suite de la conversation part sur la nouvelle cible
+        d = etat.stockage.discussion(id_)
+        if not d:
+            raise HTTPException(404, "discussion introuvable")
+        reglages = {k: v for k, v in {**(d.get("reglages") or {}), **champs.get("reglages", {})}.items()
+                    if k not in ("groupe", "couches_choisies", "forcer")}
+        if corps.get("groupe"):
+            g = etat.stockage.groupe(corps["groupe"])
+            if not g:
+                raise HTTPException(404, "groupe introuvable")
+            reglages["groupe"] = g["id"]
+            champs["appareil"] = next((c["id"] for c in etat.execution.candidats_groupe(g["id"], d["modele"]) if not c["exclu"]),
+                                      g["membres"][0])
+        else:
+            if not etat.stockage.appareil(corps["appareil"]):
+                raise HTTPException(404, "edge introuvable")
+            champs["appareil"] = corps["appareil"]
+        champs["reglages"] = reglages
     etat.stockage.modifier_discussion(id_, **champs)
     return etat.stockage.discussion(id_)
 
