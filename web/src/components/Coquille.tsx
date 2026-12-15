@@ -1,4 +1,4 @@
-import { BarreFenetre, bureau } from "./BarreFenetre";
+import { BarreOnglets, ouvrir } from "./Onglets";
 // Coquille d'EdgesLab dans le moule de Cherry Studio (AGPL-3.0) : leur barre latérale (src/renderer/components/Sidebar)
 // et leur zone de contenu arrondie (src/renderer/components/layout/AppShell.tsx), remplies avec nos pages et nos edges.
 import { IconeGroupe } from "./IconeEdge";
@@ -10,7 +10,7 @@ import { SidebarTooltip } from "../cherry/Sidebar/Tooltip";
 import type { ResolvedSidebarEntry } from "../cherry/Sidebar/types";
 import { api, useEtat } from "../api";
 import { t } from "../i18n";
-import { naviguer, nomModele, octets, useRoute } from "../outils";
+import { nomModele, octets, useRoute } from "../outils";
 import { MarqueAppareil } from "./commun";
 import { Orbe, etatOrbe, libelleOrbe } from "./Orbe";
 
@@ -59,7 +59,11 @@ export function Coquille({ children }: { children: ReactNode }) {
     api<typeof groupes>("/api/groupes").then(setGroupes, () => {});
   }, [chemin, liste.length]);
   const [largeur, setLargeur] = useState(() => Number(localStorage.getItem(CLE_LARGEUR)) || 200);
+  const replie = largeur < 120;
+  const [largeurDepliee, setLargeurDepliee] = useState(() => (largeur >= 120 ? largeur : 200));
+  const basculer = () => changerLargeur(replie ? largeurDepliee : 50);
   const changerLargeur = (l: number) => {
+    if (l >= 120) setLargeurDepliee(l);
     setLargeur(l);
     try { localStorage.setItem(CLE_LARGEUR, String(l)); } catch { /* stockage indisponible */ }
   };
@@ -70,7 +74,7 @@ export function Coquille({ children }: { children: ReactNode }) {
       label: t(nom),
       renderIcon: ({ glyphSize, active }: { glyphSize: number; active?: boolean }) => { const I = icone; return <I size={glyphSize} strokeWidth={active ? 2.2 : 1.6} />; },
       isActive: actif(c),
-      onOpen: () => naviguer(c),
+      onOpen: () => ouvrir(c),
     })),
     ...liste.map((a, i) => {
       const e = etatOrbe(a, taches);
@@ -86,7 +90,7 @@ export function Coquille({ children }: { children: ReactNode }) {
           <MarqueAppareil a={a} petite />
         ),
         isActive: parties[0] === "appareils" && parties[1] === a.id,
-        onOpen: () => naviguer(`/appareils/${a.id}`),
+        onOpen: () => ouvrir(`/appareils/${a.id}`),
       };
     }),
     ...groupes.map((g, i) => ({
@@ -98,42 +102,42 @@ export function Coquille({ children }: { children: ReactNode }) {
       statusLabel: `${g.membres.length} edges${g.memoire ? ` · ${octets(g.memoire)}` : ""}`,
       renderIcon: () => <span className="inline-flex size-5 items-center justify-center text-foreground-secondary"><IconeGroupe taille={18} /></span>,
       isActive: false,
-      onOpen: () => naviguer(`/discuter?appareil=groupe:${g.id}`),
+      onOpen: () => ouvrir(`/discuter?appareil=groupe:${g.id}`),
     })),
   ];
 
   const bouton = (titre: string, icone: ReactNode, aller: string, layout: string) =>
     layout === "icon" ? (
       <SidebarTooltip content={titre}>
-        <Button type="button" variant="ghost" size="icon" aria-label={titre} onClick={() => naviguer(aller)} className="shell-navigation-item rounded-md">
+        <Button type="button" variant="ghost" size="icon" aria-label={titre} onClick={() => ouvrir(aller)} className="shell-navigation-item rounded-md">
           {icone}
         </Button>
       </SidebarTooltip>
     ) : (
-      <Button type="button" variant="ghost" onClick={() => naviguer(aller)} className="shell-navigation-item h-9 w-full justify-start gap-2 rounded-lg px-2.5 text-[13px]">
+      <Button type="button" variant="ghost" onClick={() => ouvrir(aller)} className="shell-navigation-item h-9 w-full justify-start gap-2 rounded-lg px-2.5 text-[13px]">
         {icone}
         <span>{titre}</span>
       </Button>
     );
 
   return (
-    <div data-ui="app.shell" className="flex h-screen w-screen flex-row overflow-hidden bg-sidebar text-foreground">
+    <div data-ui="app.shell" className="flex h-screen w-screen flex-col overflow-hidden bg-sidebar text-foreground">
       <BarreHorsLigne />
-      <Sidebar
-        width={largeur}
-        setWidth={changerLargeur}
-        entries={entrees}
-        user={{ name: "EdgesLab", avatar: "/icone.svg", onClick: () => naviguer("/") }}
-        actions={(layout) => (
-          <div className={layout === "icon" ? "flex flex-col items-center gap-1" : "flex flex-col gap-0.5 px-1.5"}>
-            {bouton(t("Ajouter un appareil"), <Plus size={16} strokeWidth={1.6} />, "/appareils?ajouter=1", layout)}
-            {bouton(t("Paramètres"), <Settings2 size={16} strokeWidth={1.6} />, "/parametres", layout)}
-          </div>
-        )}
-      />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <BarreFenetre />
-        <div className={`flex min-h-0 min-w-0 flex-1 flex-col pr-1.5 pb-1.5 ${bureau ? "" : "pt-1.5"}`}>
+      <BarreOnglets replie={replie} basculer={basculer} largeur={largeur} />
+      <div className="flex min-h-0 flex-1 flex-row">
+        <Sidebar
+          width={largeur}
+          setWidth={changerLargeur}
+          entries={entrees}
+          user={{ name: "EdgesLab", avatar: "/icone.svg", onClick: () => ouvrir("/") }}
+          actions={(layout) => (
+            <div className={layout === "icon" ? "flex flex-col items-center gap-1" : "flex flex-col gap-0.5 px-1.5"}>
+              {bouton(t("Ajouter un appareil"), <Plus size={16} strokeWidth={1.6} />, "/appareils?ajouter=1", layout)}
+              {bouton(t("Paramètres"), <Settings2 size={16} strokeWidth={1.6} />, "/parametres", layout)}
+            </div>
+          )}
+        />
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pr-1.5 pb-1.5">
           <main data-ui="app.content" className="main relative min-h-0 flex-1 overflow-auto rounded-[12px] border-[0.5px] border-border bg-background">
             {children}
           </main>

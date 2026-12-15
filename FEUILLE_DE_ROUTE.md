@@ -591,3 +591,9 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Récent : discussions et tâches finies, groupées par jour.
 - [ ] Vérifier « En cours » pendant une vraie tâche (aucune ne tournait au moment de la capture).
 - [ ] Mettre à jour l'agent sur les edges pour qu'ils remontent le boîtier.
+
+### Fenêtre au moule Cherry Studio (2026-12-15)
+- [x] Barre de titre intégrée (sans cadre système) : réduire / agrandir / fermer dans l'application
+- [x] Onglets en haut : chaque page ouverte reste en onglet, fermeture, nouvel onglet, mémorisés
+- [x] Barre latérale repliable (bouton en haut à gauche)
+- [x] Logo de groupe plus discret
