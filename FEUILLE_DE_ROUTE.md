@@ -607,3 +607,4 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Appli bureau : défilement à la molette progressif (WebKitGTK enable-smooth-scrolling)
 - [x] Appli bureau : rendu par la carte graphique (DMA-BUF) réactivé ; mesuré même RAM (~550 Mo) et même processeur que le rendu logiciel, défilement fluide
 - [x] Mes modèles : menu « Affichage » (regrouper par famille / éditeur / aucun, tri, capacités, taille, MoE), gardé d une visite à l autre
+- [x] Mes modèles : boutons des cartes qui ne clignotent plus, bulle « Présent sur » (edges, état, lien vers l appareil), choix d appareil en liste décorée

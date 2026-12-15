@@ -1,8 +1,8 @@
 // Modèles : deux écrans. « Mes modèles » montre le stock du PC en cartes (comme Open WebUI) :
 // caractéristiques, capacités, et sur quels edges chaque modèle se trouve (pile d'icônes, tient avec beaucoup d'edges).
 // « Ajouter un modèle » ouvre la recherche Hugging Face en grand.
-import { ArrowLeft, ListFilter, Brain, Code2, Eye, Image as ImageIcon, Mic, Wrench, FlaskConical, Link2, MessageSquare, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, Check, ChevronDown, Layers, ListFilter, Brain, Code2, Eye, Image as ImageIcon, Mic, Wrench, FlaskConical, Link2, MessageSquare, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, estLLM, rechargerStock, toast, useEtat, type ModeleStock } from "../api";
 import { Copier, MarqueAppareil } from "../components/commun";
 import { LogoModele } from "../components/LogoModele";
@@ -68,6 +68,7 @@ export function Collection() {
   const [aff, setAffBrut] = useState<Affichage>(() => { try { return { ...AFF_DEFAUT, ...JSON.parse(localStorage.getItem(CLE_AFF) || "{}") }; } catch { return AFF_DEFAUT; } });
   const setAff = (a: Partial<Affichage>) => { const n = { ...aff, ...a }; setAffBrut(n); try { localStorage.setItem(CLE_AFF, JSON.stringify(n)); } catch { /* stockage indisponible */ } };
   const [menuAff, setMenuAff] = useState(false);
+  const [menuApp, setMenuApp] = useState(false);
   const [api_, setApi] = useState(false);
 
   useEffect(() => {
@@ -123,25 +124,45 @@ export function Collection() {
   const contexte = (n?: number) => (!n ? "" : n >= 1e6 ? `${Math.round(n / 1048576)}M` : `${Math.round(n / 1024)}K`);
 
   // où est le modèle : une pile de petites icônes d'appareils (4 au plus, puis « +N »), qui tient avec beaucoup d'edges
-  const Pile = ({ m }: { m: ModeleStock }) => {
+  // fonctions et non composants : un composant redéfini à chaque rendu serait recréé à chaque mise à jour
+  // de l'état (toutes les secondes), ce qui faisait clignoter les boutons au survol
+  const pile = (m: ModeleStock) => {
     const ou = sur(m) as NonNullable<ReturnType<typeof sur>[number]>[];
     if (!ou.length) return <span className="text-[12px] text-muted-foreground">{fr("Seulement sur le PC", "Only on the PC")}</span>;
     const tourne = ou.find((a) => a.moteur?.modele === m.id && a.moteur?.etat === "pret");
     return (
-      <span className="flex items-center gap-2" title={ou.map((a) => a.nom).join(", ")}>
-        <span className="flex -space-x-1.5">
-          {ou.slice(0, 4).map((a) => (
-            <span key={a.id} className="grid size-6 place-items-center rounded-full bg-[var(--popover)] ring-2 ring-background"><MarqueAppareil a={a} petite /></span>
-          ))}
-          {ou.length > 4 && <span className="grid size-6 place-items-center rounded-full bg-foreground/10 text-[10.5px] ring-2 ring-background">+{ou.length - 4}</span>}
+      <span className="group/pile relative">
+        <button type="button" className="flex items-center gap-2 rounded-lg px-1 py-0.5 hover:bg-foreground/5" aria-label={ou.map((a) => a.nom).join(", ")}>
+          <span className="flex -space-x-1.5">
+            {ou.slice(0, 4).map((a) => (
+              <span key={a.id} className="grid size-6 place-items-center rounded-full bg-[var(--popover)] ring-2 ring-background"><MarqueAppareil a={a} petite /></span>
+            ))}
+            {ou.length > 4 && <span className="grid size-6 place-items-center rounded-full bg-foreground/10 text-[10.5px] ring-2 ring-background">+{ou.length - 4}</span>}
+          </span>
+          <span className="text-[12px] text-foreground-secondary">{ou.length === 1 ? ou[0].nom : fr(`${ou.length} edges`, `${ou.length} edges`)}</span>
+          {tourne && <span className="size-1.5 rounded-full bg-green-500" />}
+        </button>
+        {/* au survol ou au clic : la liste des edges qui ont ce modèle */}
+        <span className="invisible absolute right-0 bottom-full z-30 pb-1.5 opacity-0 transition-opacity delay-75 group-hover/pile:visible group-hover/pile:opacity-100 group-focus-within/pile:visible group-focus-within/pile:opacity-100">
+          <span className="block w-[230px] rounded-xl border-[0.5px] border-border bg-popover p-1 shadow-xl">
+            <span className="block px-2 pt-1 pb-1.5 text-[11.5px] text-muted-foreground">{fr("Présent sur", "On")}</span>
+            {ou.map((a) => {
+              const charge = a.moteur?.modele === m.id && a.moteur?.etat === "pret";
+              return (
+                <a key={a.id} href={`/appareils/${a.id}`} onClick={(e) => lien(e, `/appareils/${a.id}`)} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px] !text-foreground !no-underline hover:bg-accent">
+                  <span className="relative grid size-6 place-items-center"><MarqueAppareil a={a} petite /><span className={`absolute -right-0.5 -bottom-0.5 size-[7px] rounded-full ring-2 ring-[var(--popover)] ${a.en_ligne ? "bg-green-500" : "bg-zinc-400"}`} /></span>
+                  <span className="min-w-0 flex-1 truncate">{a.nom}</span>
+                  <span className="text-[11.5px] text-muted-foreground">{charge ? fr("chargé", "loaded") : a.en_ligne ? fr("en ligne", "online") : fr("hors ligne", "offline")}</span>
+                </a>
+              );
+            })}
+          </span>
         </span>
-        <span className="text-[12px] text-foreground-secondary">{ou.length === 1 ? ou[0].nom : fr(`${ou.length} edges`, `${ou.length} edges`)}</span>
-        {tourne && <span className="size-1.5 rounded-full bg-green-500" title={fr(`Chargé sur ${tourne.nom}`, `Loaded on ${tourne.nom}`)} />}
       </span>
     );
   };
 
-  const Carte = ({ m }: { m: ModeleStock }) => {
+  const carte = (m: ModeleStock) => {
     const ou = sur(m);
     const fiche = `/modeles/fiche?depot=${encodeURIComponent(m.depot)}`;
     const discuter = `/discuter?modele=${encodeURIComponent(m.id)}${ou[0] ? `&appareil=${ou[0]!.id}` : ""}`;
@@ -182,7 +203,7 @@ export function Collection() {
           <span className="rounded-md bg-foreground/[0.06] px-1.5 py-0.5 text-[11.5px] text-foreground-secondary">{quant(m.id) || "–"}</span>
           <span className="text-[12px] text-muted-foreground tabular-nums">{octets(m.taille_octets)}</span>
           <span className="flex-1" />
-          <Pile m={m} />
+          {pile(m)}
         </div>
       </div>
     );
@@ -288,11 +309,32 @@ export function Collection() {
               </div>
             </>}
           </div>
-          <select value={source} onChange={(e) => naviguer(`/modeles${e.target.value ? `?source=${e.target.value}` : ""}`)}
-            className="mb-1.5 h-8 rounded-[10px] border-[0.5px] border-border bg-foreground/[0.03] px-2.5 text-[13px] text-foreground-secondary outline-none">
-            <option value="">{fr("Tous les appareils", "All devices")}</option>
-            {edges.map((a) => <option key={a.id} value={a.id}>{fr(`Sur ${a.nom}`, `On ${a.nom}`)}{a.en_ligne ? "" : fr(" (hors ligne)", " (offline)")}</option>)}
-          </select>
+          <div className="relative mb-1.5">
+            <button type="button" onClick={() => setMenuApp(!menuApp)} aria-expanded={menuApp}
+              className={`flex h-8 items-center gap-2 rounded-[10px] border-[0.5px] border-border pr-2 pl-2 text-[13px] ${source ? "bg-foreground/10 text-foreground" : "bg-foreground/[0.03] text-foreground-secondary hover:text-foreground"}`}>
+              {source && appareils[source] ? <><span className="grid size-5 place-items-center"><MarqueAppareil a={appareils[source]} petite /></span>{appareils[source].nom}</> : <><Layers size={14} />{fr("Tous les appareils", "All devices")}</>}
+              <ChevronDown size={14} className="text-muted-foreground" />
+            </button>
+            {menuApp && <>
+              <div className="fixed inset-0 z-20" onClick={() => setMenuApp(false)} />
+              <div className="absolute right-0 top-10 z-30 w-[260px] rounded-xl border-[0.5px] border-border bg-popover p-1 text-[13px] shadow-xl">
+                {[{ id: "", nom: fr("Tous les appareils", "All devices"), n: stock.length, a: null as any }, ...edges.map((a) => ({ id: a.id, nom: a.nom, n: installations.filter((i) => i.appareil === a.id && stock.some((m) => m.id === i.modele)).length, a }))].map((x) => (
+                  <button key={x.id} type="button" onClick={() => { setMenuApp(false); naviguer(`/modeles${x.id ? `?source=${x.id}` : ""}`); }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left ${source === x.id ? "bg-accent" : "hover:bg-foreground/5"}`}>
+                    <span className="relative grid size-7 shrink-0 place-items-center rounded-lg bg-foreground/5">
+                      {x.a ? <><MarqueAppareil a={x.a} petite /><span className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-[var(--popover)] ${x.a.en_ligne ? "bg-green-500" : "bg-zinc-400"}`} /></> : <Layers size={15} className="text-muted-foreground" />}
+                    </span>
+                    <span className="min-w-0 flex-1 leading-tight">
+                      <span className="block truncate">{x.nom}</span>
+                      <span className="block text-[11.5px] text-muted-foreground">{x.a ? (x.a.en_ligne ? fr("En ligne", "Online") : fr("Hors ligne", "Offline")) : fr("Le PC et tous les edges", "PC and every edge")}</span>
+                    </span>
+                    <span className="text-[12px] text-muted-foreground tabular-nums">{x.n}</span>
+                    {source === x.id && <Check size={14} />}
+                  </button>
+                ))}
+              </div>
+            </>}
+          </div>
           <label className="mb-1.5 flex h-8 w-[220px] items-center gap-2 rounded-[10px] border-[0.5px] border-border bg-foreground/[0.03] px-3 text-[13px]">
             <Search size={14} className="text-muted-foreground" />
             <input value={cherche} onChange={(e) => setCherche(e.target.value)} placeholder={fr("Filtrer par nom", "Filter by name")} className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground" />
@@ -330,7 +372,7 @@ export function Collection() {
                 </div>
               ) : <div className="mt-5" />}
               <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
-                {ms.map((m) => <Carte key={m.id} m={m} />)}
+                {ms.map((m) => <Fragment key={m.id}>{carte(m)}</Fragment>)}
               </div>
             </div>
           ))}
