@@ -247,7 +247,7 @@ def test_coulisses_decoupe_aide_tombee(banc, monkeypatch):
                                           {"id": "b", "nom": "B", "role": "aide", "couches": 8}]}}
     v = ex.coulisses({"appareil": "a", "modele": "m", "reglages": {"groupe": "g", "aides": ["b"]}})
     assert v["mode"] == "decoupe" and v["prevu"]["tokens_s"] == 3.5
-    assert [(s["id"], s["couches"], s["lieu"], s["actif"]) for s in v["segments"]] == [("a", 16, "memoire", True), ("b", 8, "aide", False)]
+    assert [(s["id"], s["couches"], s["lieu"], s["actif"]) for s in v["segments"]] == [("a", 16, "cpu", True), ("b", 8, "cpu", False)]   # découpé : llama.cpp en version processeur (RPC)
 
 
 def test_coulisses_equilibre(banc):

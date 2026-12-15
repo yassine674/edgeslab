@@ -953,9 +953,11 @@ class Execution:
             segments, _ = self._segments_seul(principal, d, modele, reglages, L)
         equilibre = []
         cible = principal
-        if mode == "equilibre" and L:
+        if mode == "equilibre":
             cible = reglages.get("forcer") or principal
-            segments, charge = self._segments_seul(cible, d, modele, reglages, L)
+            # la file de chaque edge se montre même si le nombre de couches du modèle est inconnu
+            if L:
+                segments, charge = self._segments_seul(cible, d, modele, reglages, L)
             try:
                 for c in self.candidats_groupe(groupe, d["modele"], reglages.get("forcer"), bool(reglages.get("streaming"))):
                     equilibre.append({k: c.get(k) for k in ("id", "nom", "en_ligne", "file", "rang", "exclu", "charge", "vitesse")}
