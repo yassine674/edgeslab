@@ -1,7 +1,7 @@
 // Repris de Cherry Studio (AGPL-3.0) : src/renderer/components/Sidebar/constants.ts
 import type { SidebarLayout } from './types'
 
-export const SIDEBAR_ICON_WIDTH = 50
+export const SIDEBAR_ICON_WIDTH = 64
 export const SIDEBAR_MAX_WIDTH = 280
 
 export const SIDEBAR_HIDDEN_THRESHOLD = 20

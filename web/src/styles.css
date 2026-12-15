@@ -4685,3 +4685,25 @@ html.panneau-ouvert #root *::-webkit-scrollbar, html.panneau-ouvert #root::-webk
 @keyframes acc-flux { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { .acc-lien { animation: none; } }
 [data-theme="dark"] .logo-activite:not(.logo-appareil) svg > rect:first-of-type { opacity: 0.16; }
+
+/* Coquille : cadre + barre latérale plus clairs que la page ouverte (comme Cherry Studio) */
+[data-theme="dark"] { --sidebar: oklch(0.275 0 0); }
+[data-theme="light"] { --sidebar: oklch(0.945 0 0); }
+[data-theme="dark"] main[data-ui="app.content"] { background: oklch(0.205 0 0); }
+[data-theme="light"] main[data-ui="app.content"] { background: #fff; }
+main[data-ui="app.content"] { border-radius: 14px; box-shadow: 0 0 0 0.5px var(--border), 0 1px 3px rgb(0 0 0 / 0.12); }
+/* onglet ouvert : même surface que la page, bien détaché du cadre */
+.onglet-actif { background: oklch(0.38 0 0); box-shadow: 0 0 0 0.5px rgb(255 255 255 / 0.08), 0 1px 2px rgb(0 0 0 / 0.3); }
+[data-theme="light"] .onglet-actif { background: oklch(0.86 0 0); box-shadow: 0 0 0 0.5px var(--border), 0 1px 2px rgb(0 0 0 / 0.08); }
+
+/* écran partagé : chaque moitié est un cadre ; la page s'adapte à sa largeur réduite */
+html.volet main[data-ui="app.content"] { border: 0; border-radius: 0; box-shadow: none; }
+@media (max-width: 1000px) {
+  html.volet { zoom: 0.9; }
+  html.volet main[data-ui="app.content"] { height: calc(100vh / 0.9); }
+  html.volet .liste-discussions { display: none; }
+}
+@media (max-width: 700px) {
+  html.volet { zoom: 0.84; }
+  html.volet main[data-ui="app.content"] { height: calc(100vh / 0.84); }
+}

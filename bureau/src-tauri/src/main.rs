@@ -85,6 +85,17 @@ fn compose(projet: &Path, args: &[&str]) -> Result<(), String> {
     }
 }
 
+// journal de démarrage : ~/.cache/edgeslab/bureau.log (diagnostic des ouvertures bloquées)
+fn journal(texte: &str) {
+    use std::io::Write;
+    let d = dirs_home().join(".cache/edgeslab");
+    let _ = std::fs::create_dir_all(&d);
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(d.join("bureau.log")) {
+        let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis()).unwrap_or(0);
+        let _ = writeln!(f, "{t} {texte}");
+    }
+}
+
 fn serveur_repond() -> bool {
     ureq::get(&format!("{}/api/etat", adresse())).timeout(Duration::from_secs(2)).call().is_ok()
 }
@@ -106,6 +117,7 @@ fn annoncer(fenetre: &WebviewWindow, fonction: &str, texte: &str) {
 }
 
 fn demarrer(app: AppHandle) {
+    journal("demarrer");
     let Some(fenetre) = app.get_webview_window("principale") else { return };
     let projet = match dossier_projet() {
         Some(p) => p,
@@ -131,32 +143,36 @@ fn demarrer(app: AppHandle) {
     };
     app.manage(Projet(projet.clone()));
 
+    // Une seule boucle, sans limite : le serveur est (re)démarré tant qu'il ne répond pas.
+    // Cause réelle des ouvertures bloquées (reproduite le 2026-12-15) : rouvrir l'appli pendant le
+    // `docker compose stop` de la fermeture précédente. `up -d` voyait le conteneur encore « en marche »
+    // et ne faisait rien, puis l'arrêt se terminait : l'ancienne boucle attendait 120 s un serveur éteint.
     if !serveur_repond() {
         annoncer(&fenetre, "etat", "Démarrage du serveur EdgesLab");
+        journal("up -d (serveur éteint)");
         if let Err(e) = compose(&projet, &["up", "-d"]) {
+            journal(&format!("up -d : {e}"));
             annoncer(&fenetre, "erreur", &e);
             return;
         }
-        let debut = Instant::now();
-        while !serveur_repond() {
-            if debut.elapsed() > Duration::from_secs(120) {
-                annoncer(&fenetre, "erreur", "Le serveur ne répond pas après 2 minutes (voir : docker compose logs).");
-                return;
-            }
-            thread::sleep(Duration::from_millis(400));
-        }
     }
-    // la page d'accueil peut ne pas être encore chargée : on répète l'annonce (sans effet une
-    // fois l'interface affichée, car `window.pret` n'y existe pas)
-    // répétée jusqu'à ce que la fenêtre ait quitté l'écran de démarrage : au second lancement le serveur répond tout
-    // de suite, avant que l'écran soit prêt à recevoir l'annonce (qui se perdait, l'appli restait sur l'animation)
     let cible = adresse();
-    let debut = Instant::now();
-    while debut.elapsed() < Duration::from_secs(90) {
+    let mut sans_reponse = Instant::now();
+    loop {
         if fenetre.url().map(|u| u.as_str().starts_with(&cible)).unwrap_or(false) {
             break;
         }
-        annoncer(&fenetre, "pret", &cible);
+        let repond = serveur_repond();
+        journal(&format!("boucle url={} repond={repond}", fenetre.url().map(|u| u.to_string()).unwrap_or_default()));
+        if repond {
+            sans_reponse = Instant::now();
+            annoncer(&fenetre, "pret", &cible);
+        } else if sans_reponse.elapsed() > Duration::from_secs(4) {
+            annoncer(&fenetre, "etat", "Démarrage du serveur EdgesLab");
+            let r = compose(&projet, &["up", "-d"]);
+            journal(&format!("up -d (relance) : {r:?}"));
+            sans_reponse = Instant::now();
+        }
         thread::sleep(Duration::from_millis(500));
     }
 }
@@ -243,6 +259,7 @@ fn main() {
                 .maximized(true)
                 .visible(false)
                 .on_page_load(|fenetre, charge| {
+                    journal(&format!("page {:?} {}", charge.event(), charge.url()));
                     // montrée une fois la première page dessinée : une seule apparition, déjà à sa taille finale
                     if matches!(charge.event(), tauri::webview::PageLoadEvent::Finished) && !fenetre.is_visible().unwrap_or(true) {
                         let _ = fenetre.show();

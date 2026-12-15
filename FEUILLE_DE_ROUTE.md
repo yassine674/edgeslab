@@ -597,3 +597,8 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Onglets en haut : chaque page ouverte reste en onglet, fermeture, nouvel onglet, mémorisés
 - [x] Barre latérale repliable (bouton en haut à gauche)
 - [x] Logo de groupe plus discret
+- [x] Ouverture bloquée une fois sur deux : cause = réouverture pendant le docker compose stop de la fermeture précédente ; boucle de démarrage unique qui relance le serveur (reproduit puis corrigé, journal ~/.cache/edgeslab/bureau.log)
+- [x] Repli de la barre latérale animé, icônes repliées un peu plus petites et plus espacées du logo
+- [x] Barre latérale : bascule directe sans animation, toujours dépliée à l ouverture de l appli
+- [x] Écran partagé (2026-12-15) : bouton sur l accueil (nouvelle discussion à droite), clic droit sur un onglet « Ouvrir à côté » / « Séparer », barre centrale réglable, chaque moitié adapte ses tailles
+- [x] Accueil : bouton discussion temporaire (coin haut droit, comme Open WebUI)

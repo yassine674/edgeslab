@@ -1,4 +1,5 @@
-import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, Trash2, WandSparkles, X, Zap, Download } from "lucide-react";
+import { ouvrirOnglet } from "../components/Onglets";
+import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, Trash2, WandSparkles, X, Zap, Download, SquareArrowOutUpRight } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -58,7 +59,7 @@ function ListeDiscussions({ actif, liste }: { actif?: string; liste: any[] }) {
     : t0 >= debut - 7 * 86400 ? fr("7 derniers jours", "Previous 7 days") : t0 >= debut - 30 * 86400 ? fr("30 derniers jours", "Previous 30 days") : fr("Plus ancien", "Older");
   let derniere = "";
   return (
-    <nav className="flex w-[250px] shrink-0 flex-col overflow-auto border-r-[0.5px] border-border px-2 pt-2" aria-label={t("Discussions")}>
+    <nav className="liste-discussions flex w-[250px] shrink-0 flex-col overflow-auto border-r-[0.5px] border-border px-2 pt-2" aria-label={t("Discussions")}>
       <div className="flex h-10 shrink-0 items-center gap-0.5 pr-0.5 pl-2.5">
         <span className="flex-1 text-sm font-semibold">{t("Discussions")}</span>
         <button type="button" className={`${icone} ${recherche !== null ? "bg-accent" : ""}`} title={fr("Rechercher", "Search")} aria-label={fr("Rechercher", "Search")} onClick={() => setRecherche(recherche === null ? "" : null)}>
@@ -88,7 +89,7 @@ function ListeDiscussions({ actif, liste }: { actif?: string; liste: any[] }) {
   );
 }
 
-// Une discussion de l'historique : « ⋯ » au survol ouvre Renommer / Supprimer
+// Une discussion de l'historique : « ⋯ » au survol (ou clic droit) ouvre Nouvel onglet / Renommer / Supprimer
 function LigneDiscussion({ x, actif, detail, supprimer, renommer }: { x: any; actif: boolean; detail: string; supprimer: (e: React.MouseEvent | null) => void; renommer: (t: string) => void }) {
   const [menu, setMenu] = useState(false);
   const [edition, setEdition] = useState(false);
@@ -112,6 +113,7 @@ function LigneDiscussion({ x, actif, detail, supprimer, renommer }: { x: any; ac
   return (
     <div ref={ref} className="relative shrink-0">
       <a href={`/discuter/${x.id}`} aria-current={actif ? "page" : undefined} onClick={(e) => lien(e, `/discuter/${x.id}`)} title={detail}
+        onContextMenu={(e) => { e.preventDefault(); setMenu(true); }}
         className={`group flex h-8 items-center gap-1 rounded-lg pr-1 pl-2.5 text-[13px] ${actif || menu ? "bg-accent text-foreground" : "text-foreground-secondary hover:bg-accent/60"}`}>
         <span className="flex-1 truncate">{titre}</span>
         <button type="button" aria-label={fr("Options", "Options")} aria-expanded={menu}
@@ -122,6 +124,7 @@ function LigneDiscussion({ x, actif, detail, supprimer, renommer }: { x: any; ac
       </a>
       {menu && (
         <div role="menu" className="absolute top-9 right-0 z-30 w-40 rounded-lg border-[0.5px] border-border bg-popover p-1 shadow-lg">
+          <button role="menuitem" className={item} onClick={() => { setMenu(false); ouvrirOnglet(`/discuter/${x.id}`); }}><SquareArrowOutUpRight size={14} /> {fr("Nouvel onglet", "New tab")}</button>
           <button role="menuitem" className={item} onClick={() => { setMenu(false); setEdition(true); }}><Pencil size={14} /> {fr("Renommer", "Rename")}</button>
           <button role="menuitem" className={`${item} text-destructive`} onClick={() => { setMenu(false); supprimer(null); }}><Trash2 size={14} /> {fr("Supprimer", "Delete")}</button>
         </div>

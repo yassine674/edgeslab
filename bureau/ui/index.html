@@ -63,12 +63,19 @@
       // l'animation d'ouverture est jouée ici : la page web ne la rejoue pas (?ouverture=0)
       const debut = Date.now();
       const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
-      let annonce = false;     // l'annonce est répétée par l'appli : une seule navigation
+      // l'annonce est répétée par l'appli toutes les 500 ms : une seule navigation à la fois. Avant de partir,
+      // on vérifie que la page répond vraiment ; sinon on retente à l'annonce suivante (plus de blocage).
+      let enCours = false;
       window.pret = (adresse) => {
-        if (annonce) return;
-        annonce = true;
+        if (enCours) return;
+        enCours = true;
         const reste = Math.max(0, (calme ? 300 : 4600) - (Date.now() - debut));
-        setTimeout(() => location.replace(adresse + "/?ouverture=0"), reste);
+        setTimeout(() => {
+          fetch(adresse + "/", { mode: "no-cors", cache: "no-store" })
+            .then(() => location.replace(adresse + "/?ouverture=0"))
+            .catch(() => {})
+            .finally(() => setTimeout(() => (enCours = false), 3000));
+        }, reste);
       };
     </script>
   </body>

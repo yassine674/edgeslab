@@ -1,4 +1,6 @@
-import { ArrowUp, Check, Plus } from "lucide-react";
+import { ArrowUp, Check, Columns2, MessageCircleDashed, Plus } from "lucide-react";
+import { volet } from "../components/Coquille";
+import { partager } from "../components/Onglets";
 import { useEffect, useState } from "react";
 import { api, estLLM, toast, useEtat, type Appareil, type Tache } from "../api";
 import { Dictee } from "../components/Dictee";
@@ -69,7 +71,7 @@ function jour(ts: number) {
 }
 
 // barre de saisie : la même que « Nouvelle discussion », le premier message ouvre la discussion
-function Saisie({ approuves, groupes }: { approuves: Appareil[]; groupes: any[] }) {
+function Saisie({ approuves, groupes, temporaire }: { approuves: Appareil[]; groupes: any[]; temporaire: boolean }) {
   const stock = useEtat((e) => e.stock);
   const appareils = useEtat((e) => e.appareils);
   const textes = stock.filter((m) => (estLLM(m) && m.categorie !== "embeddings") || m.categorie === "generation");
@@ -100,6 +102,7 @@ function Saisie({ approuves, groupes }: { approuves: Appareil[]; groupes: any[] 
     try {
       const reglages: Record<string, any> = groupe ? { mode_groupe: "auto" } : {};
       if (speculatif) reglages.speculatif = true;
+      if (temporaire) reglages.temporaire = true;
       const d = await api<any>("/api/discussions", { corps: groupe ? { groupe: groupe.id, modele: choisi.id, reglages } : { appareil, modele: choisi.id, reglages } });
       await api(`/api/discussions/${d.id}/messages`, { corps: { contenu: texte.trim() } });
       naviguer(`/discuter/${d.id}`);
@@ -240,6 +243,7 @@ export function Accueil() {
   const stock = useEtat((e) => e.stock);
   const [discussions, setDiscussions] = useState<any[] | null>(null);
   const [groupes, setGroupes] = useState<any[]>([]);
+  const [temporaire, setTemporaire] = useState(false);
   useEffect(() => {
     api<any[]>("/api/discussions").then(setDiscussions, () => setDiscussions([]));
     api<any[]>("/api/groupes").then(setGroupes, () => {});
@@ -276,11 +280,25 @@ export function Accueil() {
   };
 
   return (
-    <div className="h-full overflow-auto">
+    <div className="relative h-full overflow-auto">
+      {/* coins, comme Open WebUI : discussion temporaire et écran partagé */}
+      <div className="absolute top-2.5 right-3 z-20 flex gap-1">
+        <button type="button" aria-pressed={temporaire} onClick={() => setTemporaire(!temporaire)}
+          title={fr("Discussion temporaire : elle n'apparaît pas dans l'historique", "Temporary chat: not saved in history")}
+          className={`grid size-[34px] place-items-center rounded-full ${temporaire ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground"}`}>
+          <MessageCircleDashed size={18} strokeWidth={1.75} />
+        </button>
+        {!volet && (
+          <button type="button" onClick={() => partager("/discuter")} title={fr("Écran partagé : nouvelle discussion à droite", "Split view: new chat on the right")}
+            className="grid size-[34px] place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground">
+            <Columns2 size={18} strokeWidth={1.75} />
+          </button>
+        )}
+      </div>
       <div className="mx-auto w-full max-w-[780px] px-6 pt-[9vh] pb-12">
-        <h1 style={{ margin: 0 }} className="text-center text-[28px] font-semibold">{salutation()}</h1>
+        <h1 style={{ margin: 0 }} className="text-center text-[28px] font-semibold">{temporaire ? fr("Discussion temporaire", "Temporary chat") : salutation()}</h1>
         <p style={{ margin: "6px 0 24px" }} className="text-center text-[14px] text-muted-foreground">
-          {enCours.length > 0
+          {temporaire ? fr("Elle n'apparaîtra pas dans l'historique et sera supprimée quand vous la quitterez.", "It won't be saved and is deleted when you leave it.") : enCours.length > 0
             ? fr(`${enCours.length} tâche${enCours.length > 1 ? "s" : ""} en cours · ${enLigne} edge${enLigne > 1 ? "s" : ""} en ligne`, `${enCours.length} running · ${enLigne} online`)
             : fr(`${enLigne} edge${enLigne > 1 ? "s" : ""} en ligne sur ${approuves.length}`, `${enLigne} of ${approuves.length} edges online`)}
         </p>
@@ -298,7 +316,7 @@ export function Accueil() {
             ))}
           </ol>
         ) : (
-          <Saisie approuves={approuves} groupes={groupes} />
+          <Saisie approuves={approuves} groupes={groupes} temporaire={temporaire} />
         )}
 
         {enCours.length > 0 && (

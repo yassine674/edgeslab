@@ -1,9 +1,10 @@
-import { BarreOnglets, ouvrir } from "./Onglets";
+import { IconePleine } from "./IconesPleines";
+import { BarreOnglets, ouvrir, suivreVolets, useOngletActif } from "./Onglets";
 // Coquille d'EdgesLab dans le moule de Cherry Studio (AGPL-3.0) : leur barre latérale (src/renderer/components/Sidebar)
 // et leur zone de contenu arrondie (src/renderer/components/layout/AppShell.tsx), remplies avec nos pages et nos edges.
 import { IconeGroupe } from "./IconeEdge";
 import { Gauge, House, MessagesSquare, MonitorSmartphone, Package, Plus, Settings2 } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@cherrystudio/ui/components/primitives/button";
 import { Sidebar } from "../cherry/Sidebar/Sidebar";
 import { SidebarTooltip } from "../cherry/Sidebar/Tooltip";
@@ -48,7 +49,49 @@ function BarreHorsLigne() {
   );
 }
 
+// une moitié d'écran partagé : la page seule, sans barre latérale ni onglets (elle tourne dans un cadre)
+export const volet = window.name.startsWith("volet");
+if (volet) document.documentElement.classList.add("volet");
+
 export function Coquille({ children }: { children: ReactNode }) {
+  if (volet) return <main data-ui="app.content" className="main relative h-screen overflow-auto bg-background">{children}</main>;
+  return <CoquillePleine>{children}</CoquillePleine>;
+}
+
+// écran partagé : chaque moitié est un cadre, la page s'y adapte à sa propre largeur
+function Partage({ id, chemin, cote }: { id: string; chemin: string; cote: string }) {
+  const g = useRef<HTMLIFrameElement>(null), d = useRef<HTMLIFrameElement>(null);
+  const boite = useRef<HTMLDivElement>(null);
+  const [part, setPart] = useState(0.5);
+  const [glisse, setGlisse] = useState(false);
+  const [depart] = useState({ chemin, cote });
+  useEffect(() => {
+    const lire = (f: HTMLIFrameElement | null, defaut: string) => { try { const l = f?.contentWindow?.location; return l && l.pathname !== "blank" && l.href !== "about:blank" ? l.pathname + l.search : defaut; } catch { return defaut; } };
+    const minuterie = setInterval(() => suivreVolets(id, lire(g.current, chemin), lire(d.current, cote)), 400);
+    return () => clearInterval(minuterie);
+  }, [id, chemin, cote]);
+  const tirer = (ev: React.PointerEvent) => {
+    setGlisse(true);
+    const r = boite.current!.getBoundingClientRect();
+    const bouger = (e: PointerEvent) => setPart(Math.min(0.8, Math.max(0.2, (e.clientX - r.left) / r.width)));
+    const fin = () => { setGlisse(false); removeEventListener("pointermove", bouger); removeEventListener("pointerup", fin); };
+    addEventListener("pointermove", bouger);
+    addEventListener("pointerup", fin);
+    ev.preventDefault();
+  };
+  return (
+    <div ref={boite} className="flex h-full" style={{ pointerEvents: glisse ? "none" : undefined }}>
+      <iframe ref={g} name={`volet-g-${id}`} src={depart.chemin} title="gauche" className="h-full border-0" style={{ width: `${part * 100}%` }} />
+      <div onPointerDown={tirer} className="group relative w-px shrink-0 cursor-col-resize bg-border" style={{ pointerEvents: "auto" }}>
+        <div className="absolute inset-y-0 -left-1.5 -right-1.5" />
+      </div>
+      <iframe ref={d} name={`volet-d-${id}`} src={depart.cote} title="droite" className="h-full min-w-0 flex-1 border-0" />
+    </div>
+  );
+}
+
+function CoquillePleine({ children }: { children: ReactNode }) {
+  const onglet = useOngletActif();
   const { chemin, parties } = useRoute();
   const appareils = useEtat((e) => e.appareils);
   const taches = useEtat((e) => e.taches);
@@ -58,10 +101,12 @@ export function Coquille({ children }: { children: ReactNode }) {
   useEffect(() => {
     api<typeof groupes>("/api/groupes").then(setGroupes, () => {});
   }, [chemin, liste.length]);
-  const [largeur, setLargeur] = useState(() => Number(localStorage.getItem(CLE_LARGEUR)) || 200);
+  // à l'ouverture de l'appli, la barre est toujours dépliée (la largeur dépliée choisie est gardée)
+  const [largeur, setLargeur] = useState(() => { const l = Number(localStorage.getItem(CLE_LARGEUR)); return l >= 120 ? l : 200; });
   const replie = largeur < 120;
-  const [largeurDepliee, setLargeurDepliee] = useState(() => (largeur >= 120 ? largeur : 200));
-  const basculer = () => changerLargeur(replie ? largeurDepliee : 50);
+  const [largeurDepliee, setLargeurDepliee] = useState(largeur);
+  const basculer = () => changerLargeur(replie ? largeurDepliee : 64);
+
   const changerLargeur = (l: number) => {
     if (l >= 120) setLargeurDepliee(l);
     setLargeur(l);
@@ -72,7 +117,7 @@ export function Coquille({ children }: { children: ReactNode }) {
     ...PAGES.map(({ chemin: c, nom, icone }) => ({
       key: c,
       label: t(nom),
-      renderIcon: ({ glyphSize, active }: { glyphSize: number; active?: boolean }) => { const I = icone; return <I size={glyphSize} strokeWidth={active ? 2.2 : 1.6} />; },
+      renderIcon: ({ glyphSize, active }: { glyphSize: number; active?: boolean }) => { const I = icone; return active ? <IconePleine chemin={c} taille={glyphSize} /> : <I size={glyphSize} strokeWidth={1.6} />; },
       isActive: actif(c),
       onOpen: () => ouvrir(c),
     })),
@@ -121,25 +166,26 @@ export function Coquille({ children }: { children: ReactNode }) {
     );
 
   return (
-    <div data-ui="app.shell" className="flex h-screen w-screen flex-col overflow-hidden bg-sidebar text-foreground">
+    <div data-ui="app.shell" className={`flex h-screen w-screen flex-col overflow-hidden bg-sidebar text-foreground`}>
       <BarreHorsLigne />
-      <BarreOnglets replie={replie} basculer={basculer} largeur={largeur} />
-      <div className="flex min-h-0 flex-1 flex-row">
+      <BarreOnglets replie={replie} largeur={largeur} basculer={basculer} />
+      <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
+        <div className="flex shrink-0">
         <Sidebar
           width={largeur}
           setWidth={changerLargeur}
           entries={entrees}
-          user={{ name: "EdgesLab", avatar: "/icone.svg", onClick: () => ouvrir("/") }}
           actions={(layout) => (
-            <div className={layout === "icon" ? "flex flex-col items-center gap-1" : "flex flex-col gap-0.5 px-1.5"}>
+            <div className={layout === "icon" ? "flex flex-col items-center gap-2" : "flex flex-col gap-0.5 px-1.5"}>
               {bouton(t("Ajouter un appareil"), <Plus size={16} strokeWidth={1.6} />, "/appareils?ajouter=1", layout)}
               {bouton(t("Paramètres"), <Settings2 size={16} strokeWidth={1.6} />, "/parametres", layout)}
             </div>
           )}
         />
+        </div>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden pr-1.5 pb-1.5">
           <main data-ui="app.content" className="main relative min-h-0 flex-1 overflow-auto rounded-[12px] border-[0.5px] border-border bg-background">
-            {children}
+            {onglet?.cote ? <Partage key={onglet.id} id={onglet.id} chemin={onglet.chemin} cote={onglet.cote} /> : children}
           </main>
         </div>
       </div>

@@ -88,7 +88,7 @@ function IconList({ entries, onReorder, onContextMenuOpenChange }: ListProps) {
       items={entries}
       itemKey="key"
       onReorder={onReorder}
-      className="flex flex-col items-center gap-1 px-1.5 [-webkit-app-region:no-drag]">
+      className="flex flex-col items-center gap-2 px-1.5 pt-3 [-webkit-app-region:no-drag]">
       {(entry, guardClick) => {
         const isActive = !entry.disabled && entry.isActive
 
@@ -111,7 +111,7 @@ function IconList({ entries, onReorder, onContextMenuOpenChange }: ListProps) {
                 onMouseDown={preventMiddleClickDefault}
                 onMouseUp={preventMiddleClickDefault}
                 onAuxClick={createAuxClickHandler(entry, guardClick)}
-                className="shell-navigation-item relative flex h-9 w-9 items-center justify-center rounded-full border-[0.5px] border-transparent [--app-nav-state-transition:none] aria-disabled:cursor-not-allowed [&_svg:not([class*='size-'])]:size-4.5">
+                className="shell-navigation-item relative flex h-10 w-10 items-center justify-center rounded-full border-[0.5px] border-transparent [--app-nav-state-transition:none] aria-disabled:cursor-not-allowed [&_svg:not([class*='size-'])]:size-[18px]">
                 <SidebarEntryIcon entry={entry} presentation={ICON_ICON_PRESENTATION} />
               </Button>
             </EntryContextMenu>
@@ -135,7 +135,7 @@ function FullList({ entries, onReorder, onContextMenuOpenChange }: ListProps) {
         return (
           <div key={entry.key}>
             {entry.sectionTitle && (
-              <div className="px-2.5 pt-4 pb-1.5 text-xs text-foreground-tertiary">{entry.sectionTitle}</div>
+              <div className="px-2.5 pt-4 pb-1.5 text-[11.5px] font-medium text-foreground-tertiary">{entry.sectionTitle}</div>
             )}
             <Tooltip
               content={entry.statusLabel ? `${entry.label} — ${entry.statusLabel}` : entry.label}
@@ -149,7 +149,7 @@ function FullList({ entries, onReorder, onContextMenuOpenChange }: ListProps) {
                   label={entry.label}
                   description={entry.description}
                   descriptionLines={1}
-                  descriptionClassName="text-[11px] text-muted-foreground"
+                  descriptionClassName="text-[11.5px] leading-[15px] text-muted-foreground"
                   suffix={entry.suffix}
                   aria-label={entry.label}
                   aria-description={entry.statusLabel}
@@ -162,7 +162,7 @@ function FullList({ entries, onReorder, onContextMenuOpenChange }: ListProps) {
                   onMouseDown={preventMiddleClickDefault}
                   onMouseUp={preventMiddleClickDefault}
                   onAuxClick={createAuxClickHandler(entry, guardClick)}
-                  className="shell-navigation-item rounded-full border-[0.5px] [--app-nav-state-transition:none] aria-disabled:cursor-not-allowed"
+                  className="shell-navigation-item rounded-full border-[0.5px] text-[13px] [--app-nav-state-transition:none] aria-disabled:cursor-not-allowed"
                 />
               </EntryContextMenu>
             </Tooltip>
