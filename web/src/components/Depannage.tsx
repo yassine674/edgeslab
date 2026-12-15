@@ -1,9 +1,9 @@
 // Dépannage : « pourquoi c'est lent ? ». Le serveur (diagnostic.depannage) dit ce qui a été vérifié, la cause principale
 // et ce qu'on peut faire ; chaque correction est un bouton (lancer un test, ouvrir une page) ou une commande à copier.
-import { Check, ChevronRight, X } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, Sparkles, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { api, toast } from "../api";
+import { api, expliquer, toast, useEtat } from "../api";
 import { langueActuelle } from "../i18n";
 import { naviguer } from "../outils";
 import { Copier } from "./commun";
@@ -17,7 +17,7 @@ type Rep = {
   verifie: { titre: string; etat: "ok" | "attention" | "probleme"; detail: string; lectures?: { nom: string; valeur: string }[] }[];
   corrections: Correction[];
 };
-export type EntreeDepannage = { appareil: string; nom: string; constats?: unknown[] | null; modele?: string | null; vitesse?: number | null; attendue?: number | null };
+export type EntreeDepannage = { appareil: string; nom: string; constats?: unknown[] | null; modele?: string | null; vitesse?: number | null; attendue?: number | null; speculatif?: any };
 
 const MOT: Record<string, [string, string]> = { ok: ["Rien d'anormal", "Nothing wrong"], attention: ["À surveiller", "Worth watching"], probleme: ["Problème trouvé", "Problem found"] };
 
@@ -116,7 +116,7 @@ export function Depannage({ appareil, nom, constats, modele, vitesse, attendue, 
 }
 
 // ouvert depuis une réponse de la discussion : panneau à droite, vérifications en liste puis corrections proposées
-export function DepannageDialogue({ onFermer, appareil, nom, constats, modele, vitesse, attendue }: EntreeDepannage & { onFermer: () => void }) {
+export function DepannageDialogue({ onFermer, appareil, nom, constats, modele, vitesse, attendue, speculatif }: EntreeDepannage & { onFermer: () => void }) {
   const [rep, setRep] = useState<Rep | null>(null);
   const [erreur, setErreur] = useState("");
   const [vu, setVu] = useState(0);
@@ -175,6 +175,7 @@ export function DepannageDialogue({ onFermer, appareil, nom, constats, modele, v
           <button className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" onClick={onFermer} aria-label={fr("Fermer", "Close")}><X size={15} /></button>
         </div>
         {erreur ? <div className="px-5 py-4 text-[13px] text-destructive">{erreur}</div> : (<>
+          {fini && rep && <ExplicationEdge appareil={appareil} corps={{ constats: constats ?? undefined, verifie: rep.verifie, speculatif }} />}
           <div className={titreSec}>{fr("Vérifications", "Checks")}</div>
           <div className="px-5">
             {(rep?.verifie ?? [{ titre: fr("Connexion", "Connection"), etat: "ok", detail: "" } as any]).map((v, i) => {
@@ -245,5 +246,78 @@ export function DepannageDialogue({ onFermer, appareil, nom, constats, modele, v
       </aside>
     </div>,
     document.body,
+  );
+}
+
+// « Expliquer simplement » : le modèle chargé sur l'edge (jamais le PC) reformule le diagnostic, mot à mot, puis répond
+// à des questions courtes, toujours à partir du seul diagnostic. Tout chiffre qu'il ajoute est signalé.
+function ExplicationEdge({ appareil, corps }: { appareil: string; corps: any }) {
+  const charge = useEtat((e) => e.appareils[appareil]?.moteur?.etat === "pret");
+  const [fil, setFil] = useState<{ role: "user" | "assistant"; content: string; ecarts?: string[] }[]>([]);
+  const [diagnostic, setDiagnostic] = useState("");
+  const [occupe, setOccupe] = useState(false);
+  const [question, setQuestion] = useState("");
+  async function demander(q?: string) {
+    if (occupe) return;
+    setOccupe(true);
+    const avant = fil;
+    const suite = [...avant, ...(q ? [{ role: "user" as const, content: q }] : []), { role: "assistant" as const, content: "" }];
+    setFil(suite);
+    setQuestion("");
+    const maj = (f: (t: string) => string, ecarts?: string[]) =>
+      setFil((l) => l.map((m, i) => (i === l.length - 1 ? { ...m, content: f(m.content), ...(ecarts ? { ecarts } : {}) } : m)));
+    try {
+      const r = await expliquer(appareil, { ...corps, ...(q ? { question: q, historique: avant.map(({ role, content }) => ({ role, content })) } : {}) }, (m) => maj((t) => t + m));
+      maj(() => r.texte, r.ecarts);
+      setDiagnostic(r.diagnostic);
+    } catch (e: any) {
+      toast(e.message, "erreur");
+      setFil(avant);
+    } finally {
+      setOccupe(false);
+    }
+  }
+  return (
+    <div className="mx-5 mt-3 rounded-xl border-[0.5px] border-border px-3.5 py-3">
+      {fil.length === 0 ? (
+        <div className="flex items-center gap-3">
+          <Sparkles size={16} className="shrink-0 text-muted-foreground" />
+          <div className="min-w-0 flex-1 text-[12px] text-muted-foreground">
+            {charge ? fr("Le modèle de l'edge peut expliquer ce diagnostic en mots simples.", "The edge's model can explain this diagnosis in plain words.")
+              : fr("Avec un modèle chargé sur l'edge, il peut expliquer ce diagnostic en mots simples.", "With a model loaded on the edge, it can explain this diagnosis.")}
+          </div>
+          <button className="shrink-0 rounded-full border-[0.5px] border-border px-3 py-1.5 text-[12.5px] font-medium hover:bg-accent disabled:opacity-50" disabled={!charge || occupe} onClick={() => demander()}>
+            {fr("Expliquer simplement", "Explain simply")}
+          </button>
+        </div>
+      ) : (
+        <div className="grid gap-2.5">
+          {fil.map((m, i) => m.role === "user" ? (
+            <div key={i} className="justify-self-end rounded-2xl bg-accent px-3 py-1.5 text-[12.5px]">{m.content}</div>
+          ) : (
+            <div key={i} className="text-[13px] leading-relaxed">
+              {m.content || <span className="text-muted-foreground">{fr("Le modèle de l'edge écrit…", "The edge's model is writing…")}</span>}
+              {m.ecarts && m.ecarts.length > 0 && (
+                <div className="mt-1 text-[12px] text-amber-600 dark:text-amber-400" role="alert">
+                  {fr(`Attention : chiffre${m.ecarts.length > 1 ? "s" : ""} absent${m.ecarts.length > 1 ? "s" : ""} du diagnostic (${m.ecarts.join(", ")}). Fiez-vous aux vérifications.`, `Careful: number(s) not in the diagnosis (${m.ecarts.join(", ")}).`)}
+                </div>
+              )}
+            </div>
+          ))}
+          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); if (question.trim()) demander(question.trim()); }}>
+            <input className="h-8 min-w-0 flex-1 rounded-full border-[0.5px] border-border bg-transparent px-3 text-[12.5px] outline-none placeholder:text-muted-foreground"
+              placeholder={fr("Une question ? ex. pourquoi le GPU ne sert pas ?", "A question? e.g. why is the GPU unused?")} value={question} maxLength={300}
+              onChange={(e) => setQuestion(e.target.value)} disabled={occupe} />
+            <button type="submit" className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-40" disabled={occupe || !question.trim()} aria-label={fr("Envoyer", "Send")}>
+              <ArrowUp size={15} />
+            </button>
+          </form>
+          <details>
+            <summary className="cursor-pointer text-[11.5px] text-muted-foreground">{fr("Rédigé par le modèle de l'edge à partir du seul diagnostic : voir ce qu'il a reçu", "Written by the edge's model from the diagnosis only: see what it received")}</summary>
+            <pre className="mt-1.5 whitespace-pre-wrap rounded-md bg-accent p-2 text-[11px]">{diagnostic}</pre>
+          </details>
+        </div>
+      )}
+    </div>
   );
 }

@@ -4665,3 +4665,23 @@ a.ex-bouton { text-decoration: none; }
    on les masque le temps que le panneau est ouvert (le panneau, rendu hors de #root, garde la sienne) */
 html.panneau-ouvert #root *, html.panneau-ouvert #root { scrollbar-width: none; }
 html.panneau-ouvert #root *::-webkit-scrollbar, html.panneau-ouvert #root::-webkit-scrollbar { display: none; }
+
+/* ---- accueil : logos isométriques, schéma « En cours » ---- */
+:root, [data-theme="light"] { --logo-fond: #F4F5F7; }
+[data-theme="dark"] { --logo-fond: #26262B; }
+.logo-appareil svg > rect:first-of-type { fill: var(--logo-fond); }
+.acc-scene {
+  position: relative; height: 150px; border-bottom: 1px solid var(--hairline);
+  background: radial-gradient(color-mix(in srgb, var(--ink-3, #a1a1aa) 45%, transparent) 1px, transparent 1px) 0 0 / 12px 12px;
+}
+.acc-scene::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at center, transparent 35%, var(--ground) 88%); }
+.acc-noeud { position: absolute; z-index: 1; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.acc-noeud .logo-svg { box-shadow: 0 0 0 1px rgba(0,0,0,.05), 0 4px 12px rgba(0,0,0,.06); }
+.acc-noeud.actif .logo-svg { box-shadow: 0 0 0 1px rgba(0,0,0,.05), 0 0 0 5px color-mix(in srgb, #22c55e 16%, transparent), 0 4px 12px rgba(0,0,0,.06); }
+.acc-etiquette { position: absolute; z-index: 2; transform: translate(-50%, -50%); white-space: nowrap; font-size: 10.5px;
+  background: var(--ground); border: 1px solid var(--hairline); border-radius: 999px; padding: 2px 8px; color: var(--ink-3); }
+.acc-lien { stroke-dasharray: 4 4; animation: acc-flux .8s linear infinite; }
+@keyframes acc-flux { from { stroke-dashoffset: 16; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) { .acc-lien { animation: none; } }
+[data-theme="dark"] .logo-activite:not(.logo-appareil) svg > rect:first-of-type { opacity: 0.16; }

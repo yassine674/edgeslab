@@ -278,3 +278,32 @@ export function useToasts(): Toast[] {
     () => toasts,
   );
 }
+
+// --- explication du diagnostic par le modèle de l'edge (flux NDJSON, mot à mot) ---------------
+export type FinExplication = { texte: string; diagnostic: string; ecarts: string[]; modele: string };
+export async function expliquer(appareil: string, corps: any, surMorceau: (t: string) => void): Promise<FinExplication> {
+  const r = await fetch(`/api/appareils/${appareil}/expliquer`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corps) });
+  if (!r.ok || !r.body) {
+    const d = await r.json().catch(() => null);
+    throw new ErreurApi(d?.erreur ?? d?.detail ?? `HTTP ${r.status}`, d?.code ?? String(r.status));
+  }
+  const lecteur = r.body.getReader();
+  const dec = new TextDecoder();
+  let reste = "";
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) break;
+    reste += dec.decode(value, { stream: true });
+    let i;
+    while ((i = reste.indexOf("\n")) >= 0) {
+      const ligne = reste.slice(0, i).trim();
+      reste = reste.slice(i + 1);
+      if (!ligne) continue;
+      const x = JSON.parse(ligne);
+      if (x.t) surMorceau(x.t);
+      else if (x.erreur) throw new ErreurApi(x.erreur, "explication");
+      else if (x.fin) return x as FinExplication;
+    }
+  }
+  throw new ErreurApi("explication interrompue", "explication");
+}

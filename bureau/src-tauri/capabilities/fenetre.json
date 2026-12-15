@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "fenetre",
+  "description": "Barre de titre intégrée : l'interface (servie par le serveur local) peut déplacer, réduire, agrandir et fermer la fenêtre.",
+  "windows": ["principale"],
+  "remote": { "urls": ["http://127.0.0.1:8484/*", "http://localhost:8484/*"] },
+  "permissions": [
+    "core:window:allow-start-dragging",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-internal-toggle-maximize"
+  ]
+}

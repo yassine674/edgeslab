@@ -42,6 +42,8 @@ type Materiel struct {
 	Instructions  []string          `json:"instructions"`             // jeux d'instructions utiles à llama.cpp
 	Jetson        *Jetson           `json:"jetson,omitempty"`
 	Raspberry     bool              `json:"raspberry,omitempty"`
+	Chassis       string            `json:"chassis,omitempty"`  // type de boîtier DMI (9/10 = portable, 3 = tour, 35 = mini PC...)
+	Batterie      bool              `json:"batterie,omitempty"` // une batterie : un portable
 }
 
 type GPU struct {
@@ -77,8 +79,8 @@ type Disque struct {
 }
 
 type Reseau struct {
-	Adresses   []string    `json:"adresses"`
-	Passerelle string      `json:"passerelle,omitempty"`
+	Adresses   []string          `json:"adresses"`
+	Passerelle string            `json:"passerelle,omitempty"`
 	Interfaces []InterfaceReseau `json:"interfaces,omitempty"`
 }
 
@@ -456,6 +458,10 @@ func DetecterMateriel(c *Config) Materiel {
 		m.Modele = lireFichier("/sys/class/dmi/id/product_name")
 	}
 	m.Raspberry = strings.Contains(m.Modele, "Raspberry Pi")
+	m.Chassis = lireFichier("/sys/class/dmi/id/chassis_type")
+	if b, _ := filepath.Glob("/sys/class/power_supply/BAT*"); len(b) > 0 {
+		m.Batterie = true
+	}
 	if f := lireFichier("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq"); f != "" {
 		khz, _ := strconv.Atoi(f)
 		m.FreqMaxMHz = khz / 1000

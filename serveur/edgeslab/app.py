@@ -460,8 +460,9 @@ async def api_depannage(id_: str, corps: dict):
 
 @app.post("/api/appareils/{id_}/expliquer")
 async def api_expliquer(id_: str, corps: dict):
-    """Explication en mots du diagnostic par le modèle déjà chargé sur l'edge. {constats?, causes?} : ceux d'une réponse ;
-    sans eux, la santé en direct de l'appareil. N'envoie que le diagnostic au modèle, ne charge ni ne change rien."""
+    """Explication en mots du diagnostic par le modèle déjà chargé sur l'edge (jamais sur le PC).
+    {constats?, causes?, verifie?, speculatif?, question?, historique?} ; sans constats, la santé en direct de l'appareil.
+    Réponse en flux NDJSON : {"t": morceau} puis {"fin": true, texte, diagnostic, ecarts}. Ne charge ni ne change rien."""
     e = etat.concentrateur.etat(id_)
     if not e:
         raise HTTPException(404, "appareil inconnu")
@@ -470,17 +471,47 @@ async def api_expliquer(id_: str, corps: dict):
         raise HTTPException(409, "chargez d'abord un modèle sur cet appareil : c'est lui qui rédige l'explication")
     if e.get("activite"):
         raise HTTPException(409, "l'appareil est occupé : réessayez quand il aura fini")
-    constats = corps.get("constats") if corps.get("constats") is not None else e.get("sante") or []
+    sante = e.get("sante") or []
+    constats = corps.get("constats") if corps.get("constats") is not None else sante
+    # les dérives (vitesse en baisse, mise à jour du moteur) viennent de l'historique : ajoutées si absentes
+    constats = list(constats) + [c for c in sante if c["code"].startswith("derive") and c not in constats]
     causes = corps.get("causes") or D.causes(constats)
-    msgs = EX.messages(e["nom"], moteur["modele"].split(":")[0].split("/")[-1], constats, causes)
-    try:
-        r = await etat.execution.generer(id_, {"messages": msgs, "temperature": 0.2, "max_tokens": 300, "cache_prompt": False})
-    except ErreurAppareil as err:
-        raise HTTPException(502, str(err))
-    texte = r["texte"].strip()
-    # le diagnostic exact est renvoyé avec le texte, et tout chiffre que le modèle a ajouté est signalé
-    return {"texte": texte, "modele": moteur["modele"], "diagnostic": EX.diagnostic_lisible(msgs),
-            "ecarts": EX.ecarts(texte, msgs)}
+    # le modèle lui-même (en-tête GGUF, fiche Hugging Face si elle se lit vite) et la configuration du moteur
+    contexte = []
+    if (st := getattr(etat, "stockage", None)) and (m := st.modele(moteur["modele"])):
+        try:
+            fiche = await asyncio.wait_for(etat.catalogue.fiche(m["depot"]), 4)
+        except Exception:  # noqa: BLE001 - hors ligne ou lent : l'en-tête GGUF suffit
+            fiche = None
+        contexte += EX.lignes_modele(m, fiche)
+    contexte += EX.lignes_config(moteur.get("args"))
+    msgs = EX.messages(e["nom"], moteur["modele"].split(":")[0].split("/")[-1], constats, causes, contexte=contexte,
+                       verifie=corps.get("verifie"), speculatif=corps.get("speculatif"),
+                       question=(corps.get("question") or "").strip() or None, historique=corps.get("historique"))
+    file = asyncio.Queue()
+
+    async def morceau(m, _p=None):
+        if m:
+            await file.put({"t": m})
+
+    async def produire():
+        try:
+            r = await etat.execution.generer(id_, {"messages": msgs, "temperature": 0.2, "max_tokens": 300, "cache_prompt": False}, morceau)
+            texte = r["texte"].strip()
+            await file.put({"fin": True, "texte": texte, "modele": moteur["modele"], "diagnostic": EX.diagnostic_lisible(msgs),
+                            "ecarts": EX.ecarts(texte, msgs)})
+        except Exception as err:  # noqa: BLE001 - l'erreur part dans le flux, l'interface l'affiche
+            await file.put({"erreur": str(err)})
+        await file.put(None)
+
+    async def flux():
+        tache = asyncio.ensure_future(produire())
+        try:
+            while (x := await file.get()) is not None:
+                yield json.dumps(x, ensure_ascii=False) + "\n"
+        finally:
+            tache.cancel()
+    return StreamingResponse(flux(), media_type="application/x-ndjson")
 
 
 # --- réglages optimisés : appliquer le résultat d'une auto-optimisation -------------------------------------------------

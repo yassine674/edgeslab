@@ -220,7 +220,7 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [x] Auto-optimiseur : recherche des réglages (version plus légère, brouillon, couches GPU, cœurs, lot, cache) sous la
       contrainte de mémoire estimée, puis mesures réelles bornées.
 - [x] Détection d'anomalies sur l'historique des mesures (dégradation thermique, régression après mise à jour), chaque modèle surveillé à part.
-- [ ] Assistant en langage naturel qui explique les constats (ne décide pas) ; tourne sur l'edge, jamais sur le PC.
+- [x] Assistant en langage naturel qui explique les constats (ne décide pas) ; tourne sur l'edge, jamais sur le PC. Dans le panneau Optimiser, mot à mot, avec questions de suivi (2026-12-15).
 - [x] llm-modelfit v0.3.0 (dépôt séparé, à tagger par Yassine) : calibrage llama.cpp reporté (`moteur="llamacpp"`), marge d'erreur affichée, Llama/Mistral/Gemma vérifiés par test. Limites : poids >= 1 Md et surcoût CUDA/Vulkan/Metal non mesurés, Mistral v0.1 non mesuré sur un vrai chargement.
 
 ## Remarques
@@ -582,3 +582,12 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Gain mesuré à chaque réponse contre les réponses sans brouillon ; retiré tout seul s'il ralentit.
 - [x] Le proposer aussi dans Modèles › Optimiser (page Executer), quand la version proposée est dans le stock.
 - [ ] Essai réel : LFM2-1.2B avec LFM2-350M en brouillon sur le nano.
+
+## Accueil refait au moule Cherry Studio (2026-12-15)
+- [x] Barre de saisie identique à « Nouvelle discussion » : le premier message ouvre la discussion.
+- [x] « En cours » : schéma PC vers les edges actifs (liaison animée, étiquette), une ligne par tâche avec progression et Arrêter/Annuler.
+- [x] Appareils en grille façon Launchpad, logos isométriques par type : Jetson, Raspberry Pi, edge pro (DGX Spark, Mac Studio, Ryzen AI Max), unité centrale, portable ; groupe ; ce PC.
+- [x] Type d'appareil reconnu à la connexion : l'agent remonte le boîtier DMI et la batterie, le serveur en déduit « pro » ou « portable ».
+- [x] Récent : discussions et tâches finies, groupées par jour.
+- [ ] Vérifier « En cours » pendant une vraie tâche (aucune ne tournait au moment de la capture).
+- [ ] Mettre à jour l'agent sur les edges pour qu'ils remontent le boîtier.

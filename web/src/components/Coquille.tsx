@@ -1,3 +1,4 @@
+import { BarreFenetre, bureau } from "./BarreFenetre";
 // Coquille d'EdgesLab dans le moule de Cherry Studio (AGPL-3.0) : leur barre latérale (src/renderer/components/Sidebar)
 // et leur zone de contenu arrondie (src/renderer/components/layout/AppShell.tsx), remplies avec nos pages et nos edges.
 import { IconeGroupe } from "./IconeEdge";
@@ -131,7 +132,8 @@ export function Coquille({ children }: { children: ReactNode }) {
         )}
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col pt-1.5 pr-1.5 pb-1.5">
+        <BarreFenetre />
+        <div className={`flex min-h-0 min-w-0 flex-1 flex-col pr-1.5 pb-1.5 ${bureau ? "" : "pt-1.5"}`}>
           <main data-ui="app.content" className="main relative min-h-0 flex-1 overflow-auto rounded-[12px] border-[0.5px] border-border bg-background">
             {children}
           </main>

@@ -131,7 +131,7 @@ function LigneDiscussion({ x, actif, detail, supprimer, renommer }: { x: any; ac
 }
 
 // petit menu déroulant commun : se ferme au clic dehors ou avec Échap
-function useMenu() {
+export function useMenu() {
   const [ouvert, setOuvert] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -209,7 +209,7 @@ function MenuModeles({ modeles, valeur, onChange, compat, edge }: { modeles: any
 }
 
 // Choix de l'edge ou du groupe (barre de saisie) : état de chaque edge pour le modèle choisi
-function MenuAppareils({ appareils, groupes, valeur, onChange, modele, compat }: { appareils: any[]; groupes: any[]; valeur: string; onChange: (v: string) => void; modele: string; compat: Record<string, any> | null }) {
+export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, compat }: { appareils: any[]; groupes: any[]; valeur: string; onChange: (v: string) => void; modele: string; compat: Record<string, any> | null }) {
   const { ouvert, setOuvert, ref } = useMenu();
   const groupe = valeur.startsWith("groupe:") ? groupes.find((g) => g.id === valeur.slice(7)) : null;
   const a = appareils.find((x) => x.id === valeur);
@@ -1056,7 +1056,7 @@ function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; 
         })()}
         {depannage && (
           <DepannageDialogue onFermer={() => setDepannage(false)} appareil={cible!} nom={x.appareil?.nom ?? nomEdge ?? ""}
-            constats={x.diagnostic ?? []} modele={modele} vitesse={x.ecriture_tokens_s} attendue={x.vitesse_attendue ?? x.causes?.gain?.vers} />
+            constats={x.diagnostic ?? []} speculatif={x.speculatif} modele={modele} vitesse={x.ecriture_tokens_s} attendue={x.vitesse_attendue ?? x.causes?.gain?.vers} />
         )}
       </div>
     </div>

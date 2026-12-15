@@ -30,7 +30,12 @@ PUCES_APPLE = [
 ]
 
 # famille d'appareil -> icône et libellé de l'interface
-FAMILLES = ("raspberry", "jetson", "mac", "telephone", "sbc", "pc")
+FAMILLES = ("raspberry", "jetson", "pro", "portable", "mac", "telephone", "sbc", "pc")
+
+# stations IA compactes (« edge pro ») : DGX Spark (GB10), Mac Studio / Mac mini, Ryzen AI Max
+PRO = r"DGX Spark|GB10|Grace|Mac ?Studio|Mac ?mini|Mac\d+,\d+|AI Max|Strix Halo"
+# types de boîtier DMI d'un portable (SMBIOS) : portable, notebook, sous-notebook, convertible, détachable...
+CHASSIS_PORTABLE = {"8", "9", "10", "14", "30", "31", "32"}
 
 
 def identifier(materiel):
@@ -52,6 +57,11 @@ def identifier(materiel):
                 break
     if fiche["source_bande_passante"] is None and materiel.get("os") == "linux" and materiel.get("architecture") == "amd64":
         fiche["famille"] = "pc"
+    if re.search(PRO, f"{modele} {materiel.get('processeur') or ''}", re.IGNORECASE):
+        fiche["famille"] = "pro"
+    elif fiche["famille"] in ("pc", "mac") and (materiel.get("batterie") or str(materiel.get("chassis") or "") in CHASSIS_PORTABLE
+                                               or re.search(r"MacBook", modele)):
+        fiche["famille"] = "portable"
     if materiel.get("os") == "android":
         fiche["famille"] = "telephone"
     return fiche

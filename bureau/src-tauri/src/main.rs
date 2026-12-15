@@ -236,6 +236,7 @@ fn main() {
             // le rapport PDF est rangé dans Téléchargements, puis ouvert
             WebviewWindowBuilder::new(app, "principale", WebviewUrl::App("index.html".into()))
                 .title("EdgesLab")
+                .decorations(false)
                 .inner_size(1380.0, 880.0)
                 .min_inner_size(900.0, 600.0)
                 .center()

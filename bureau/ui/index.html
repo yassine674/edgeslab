@@ -29,6 +29,9 @@
     </style>
   </head>
   <body>
+    <div data-tauri-drag-region style="position:fixed;top:0;left:0;right:0;height:36px;display:flex;justify-content:flex-end;align-items:center;padding-right:8px">
+      <button aria-label="Fermer" onclick="window.__TAURI_INTERNALS__&&window.__TAURI_INTERNALS__.invoke('plugin:window|close',{label:'principale'})" style="width:28px;height:28px;border:0;border-radius:50%;background:transparent;color:inherit;opacity:.6;cursor:pointer;font-size:16px">&#x2715;</button>
+    </div>
     <main>
       <div class="bloc">
       <div class="reflet"></div>

@@ -301,3 +301,35 @@ def test_derive_par_modele_et_mise_a_jour_du_moteur():
     c = deriver(a + b)
     assert [k["code"] for k in c] == ["derive_moteur"]                        # B est stable, A ralentit
     assert c[0]["preuves"]["moteur_avant"] == "cuda:b5050" and c[0]["preuves"]["moteur_apres"] == "cuda:b6000"
+
+
+def test_explication_suivi_et_verifications():
+    from edgeslab.explication import messages, ecarts
+    v = [{"titre": "Carte graphique", "etat": "attention", "detail": "0 couche sur 16", "lectures": [{"nom": "couches", "valeur": "0/16"}]}]
+    m = messages("nano", "LFM2", [], verifie=v, speculatif={"avec": 9.0, "sans": 12.0, "retire": True},
+                 question="pourquoi le GPU ne sert pas ?", historique=[{"role": "assistant", "content": "Le GPU ne sert pas."}])
+    assert "suivi" not in m[0]["content"] and "question" in m[0]["content"]          # consigne des questions de suivi
+    assert "Carte graphique : à surveiller" in m[1]["content"] and "retiré car plus lent" in m[1]["content"]
+    assert m[-1] == {"role": "user", "content": "pourquoi le GPU ne sert pas ?"}
+    assert ecarts("16 couches, 99 en tout", m) == ["99"]
+
+
+def test_explication_connait_le_modele_et_la_config():
+    from edgeslab.explication import lignes_config, lignes_modele, messages
+    m = {"id": "x/LFM2-1.2B-GGUF:Q4_K_M", "format": "Q4_K_M", "taille_octets": 7.3e8,
+         "architecture": {"architecture": "lfm2", "nb_param": 1.17e9, "num_layers": 16, "context_max": 128000}}
+    lm = lignes_modele(m, {"base": "LiquidAI/LFM2-1.2B", "licence": "lfm1.0"})
+    lc = lignes_config(["-m", "f.gguf", "-c", "4096", "-ngl", "0", "-t", "4", "-md", "b.gguf"])
+    corps = messages("nano", "LFM2", [], contexte=lm + lc)[1]["content"]
+    assert "1.17 milliards" in corps and "16 couches" in corps and "LiquidAI/LFM2-1.2B" in corps
+    assert "couches sur la carte graphique 0" in corps and "décodage spéculatif actif" in corps
+
+
+def test_famille_appareil_pro_et_portable():
+    from edgeslab.materiel import identifier
+    assert identifier({"modele": "NVIDIA Jetson Nano Developer Kit"})["famille"] == "jetson"
+    assert identifier({"modele": "Raspberry Pi 5 Model B Rev 1.0"})["famille"] == "raspberry"
+    assert identifier({"modele": "NVIDIA DGX Spark", "os": "linux", "architecture": "arm64"})["famille"] == "pro"
+    assert identifier({"modele": "XPS 13 9310", "os": "linux", "architecture": "amd64", "chassis": "10"})["famille"] == "portable"
+    assert identifier({"modele": "ThinkPad", "os": "linux", "architecture": "amd64", "batterie": True})["famille"] == "portable"
+    assert identifier({"modele": "Precision 3660", "os": "linux", "architecture": "amd64", "chassis": "3"})["famille"] == "pc"

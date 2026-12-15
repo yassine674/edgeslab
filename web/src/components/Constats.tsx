@@ -2,7 +2,7 @@
 // mesure qui le prouve et un conseil. Les textes viennent du serveur (serveur/edgeslab/diagnostic.py).
 import { Sparkles } from "lucide-react";
 import { useState } from "react";
-import { api, toast, useEtat } from "../api";
+import { expliquer, toast, useEtat } from "../api";
 import { Copier } from "./commun";
 import { langueActuelle } from "../i18n";
 
@@ -59,7 +59,8 @@ function Explication({ appareil, liste, causes }: { appareil: string; liste: Con
   async function demander() {
     setOccupe(true);
     try {
-      const r = await api<{ texte: string; diagnostic: string; ecarts: string[] }>(`/api/appareils/${appareil}/expliquer`, { corps: { constats: liste, causes } });
+      setTexte("");
+      const r = await expliquer(appareil, { constats: liste, causes }, (m) => setTexte((t) => (t ?? "") + m));
       setTexte(r.texte);
       setDiagnostic(r.diagnostic);
       setEcarts(r.ecarts ?? []);
