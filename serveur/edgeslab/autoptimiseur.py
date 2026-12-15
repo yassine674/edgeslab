@@ -9,7 +9,7 @@
 from . import estimation as E
 
 PROMPT_TYPE, ECRITURE_TYPE = 300, 64
-MAX_ESSAIS = 8              # démarrages du moteur, base comprise (chacun coûte quelques dizaines de secondes)
+MAX_ESSAIS = 10             # démarrages du moteur, base comprise (chacun coûte quelques dizaines de secondes)
 GAIN_MIN = 0.03             # moins de 3 % de mieux = du bruit : on garde les réglages actuels
 
 
@@ -20,8 +20,10 @@ def duree_typique(m):
     return PROMPT_TYPE / m["prefill_tokens_s"] + ECRITURE_TYPE / m["ecriture_tokens_s"]
 
 
-def dimensions(base, coeurs, acceleration="cpu", compat=None):
-    """Réglages à explorer, du plus influent au moins influent, avec leurs valeurs possibles."""
+def dimensions(base, coeurs, acceleration="cpu", compat=None, brouillon=False, legere=None):
+    """Réglages à explorer, du plus influent au moins influent, avec leurs valeurs possibles.
+    brouillon : un brouillon existe, le décodage spéculatif est essayé ; legere : id d'une version plus légère du modèle
+    dans le stock, essayée en dernier (plus rapide, un peu moins bonne)."""
     dims = []
     # carte graphique : plus de couches dessus est le réglage qui compte le plus (un essai qui manque de mémoire échoue
     # et est écarté par explorer)
@@ -36,6 +38,10 @@ def dimensions(base, coeurs, acceleration="cpu", compat=None):
     if compat != "b5050":        # llama.cpp d'avril 2025 : le cache KV quantifié exige l'attention flash, qui plante
         dims.append(("type_kv", [v for v in ("q8_0", "f16") if v != base["type_k"]]))
         dims.append(("flash", [v for v in (True, False) if v != base["flash"]]))
+    if brouillon:
+        dims.insert(1 if dims and dims[0][0] == "couches_gpu" else 0, ("speculatif", [True]))
+    if legere:
+        dims.append(("modele", [legere]))
     return [(nom, vals) for nom, vals in dims if vals]
 
 

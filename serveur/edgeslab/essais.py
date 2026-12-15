@@ -203,7 +203,7 @@ class Essais:
                 break
             await ctx.progression(i / len(tailles), {"etape": f"contexte {c}"})
             try:
-                dem = await self.x.demarrer(ctx, a, m, reg)
+                dem = await self.x.demarrer(ctx, a, reg.get("modele") or m, {k: v for k, v in reg.items() if k != "modele"})
                 p = await self._mesure(ctx, a, min(512, c - 200), 32, i, f"{c}")
             except ErreurAppareil as e:
                 essais.append({"contexte": c, "resultat": "echec", "message": str(e), "estime_octets": est["total"]})
@@ -324,8 +324,22 @@ class Essais:
         base = self.x.reglages_complets(a, modele, r, appliques=False)
         coeurs = (etat["materiel"] or {}).get("coeurs_physiques") or (etat["materiel"] or {}).get("coeurs")
         compat = (etat.get("moteur_choisi") or {}).get("compat")
-        tient = AO.tient_en_memoire(modele["architecture"], modele["taille_octets"], b["utilisable"], etat["acceleration"], compat,
-                                    etat.get("surcout_moteur"), (modele.get("projecteur") or {}).get("taille_octets", 0))
+        base["speculatif"] = False        # la base ne prend pas un brouillon appliqué plus tôt : il est essayé à part
+        tiennent = {}
+
+        def tient(reg):
+            mod = self.stockage.modele(reg.get("modele") or m) or modele
+            if mod["id"] not in tiennent:
+                tiennent[mod["id"]] = AO.tient_en_memoire(mod["architecture"], mod["taille_octets"], b["utilisable"], etat["acceleration"],
+                                                          compat, etat.get("surcout_moteur"), (mod.get("projecteur") or {}).get("taille_octets", 0))
+            return tiennent[mod["id"]](reg)
+        stock = self.stockage.modeles()
+        # brouillon : publié avec le modèle ou petit modèle de sa famille dans le stock
+        brouillon = bool(modele.get("brouillon") or E.brouillon_famille(modele, stock))
+        # version plus légère du même dépôt déjà dans le stock : la plus proche en taille (le moins de qualité perdue)
+        legeres = [x for x in stock if x["depot"] == modele["depot"] and x["id"] != m and x.get("categorie") == modele.get("categorie")
+                   and x["taille_octets"] < modele["taille_octets"]]
+        legere = max(legeres, key=lambda x: x["taille_octets"], default=None)
         n = {"i": 0}
         maxi = min(AO.MAX_ESSAIS, max(2, int(o.get("max_essais", AO.MAX_ESSAIS))))
 
@@ -339,14 +353,20 @@ class Essais:
             res["memoire_octets"] = dem.get("memoire_octets")
             return res
 
-        res = await AO.explorer(base, AO.dimensions(base, coeurs, etat["acceleration"], compat), mesurer, tient, maxi)
+        res = await AO.explorer(base, AO.dimensions(base, coeurs, etat["acceleration"], compat, brouillon=brouillon,
+                                                    legere=legere and legere["id"]), mesurer, tient, maxi)
         try:
             await self.x.arreter(a)
         except ErreurAppareil:
             pass
         if res["meilleur"] is None:
             raise ErreurAppareil("aucun réglage n'a pu être mesuré (voir les essais écartés)", "optimisation")
-        res["recommandation"] = {k: res["meilleur"]["reglages"][k] for k in ("threads", "micro_lot", "type_k", "type_v", "flash", "couches_gpu", "contexte")}
+        meil = res["meilleur"]["reglages"]
+        res["recommandation"] = {k: meil[k] for k in ("threads", "micro_lot", "type_k", "type_v", "flash", "couches_gpu", "contexte")}
+        if meil.get("speculatif"):
+            res["recommandation"]["speculatif"] = True
+        if meil.get("modele"):        # la version plus légère a gagné : les réglages valent pour elle
+            res["modele_recommande"] = meil["modele"]
         return res
 
     def _resumer(self, points, demarrage):

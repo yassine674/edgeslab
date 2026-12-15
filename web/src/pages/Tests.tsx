@@ -223,6 +223,9 @@ function nomReglage(cle: string, v: any, base: any, fr: boolean): string {
     return v === "q8_0" ? (fr ? "Compresser la mémoire de la conversation (deux fois moins de place)" : "Compress the conversation memory (half the space)") : fr ? "Ne pas compresser la mémoire de la conversation" : "Do not compress the conversation memory";
   const actif = v === true || v === "True";
   if (cle === "flash") return actif ? (fr ? "Activer le calcul d'attention accéléré" : "Turn on faster attention") : fr ? "Couper le calcul d'attention accéléré" : "Turn off faster attention";
+  if (cle === "couches_gpu") return fr ? `Mettre ${v} couches sur la carte graphique au lieu de ${base?.couches_gpu ?? 0}` : `Put ${v} layers on the GPU instead of ${base?.couches_gpu ?? 0}`;
+  if (cle === "speculatif") return actif ? (fr ? "Ajouter un brouillon (décodage spéculatif)" : "Add a draft model (speculative decoding)") : fr ? "Sans brouillon" : "Without draft";
+  if (cle === "modele") return fr ? `Prendre la version plus légère ${String(v).split(":").pop()} (un peu moins de qualité)` : `Use the lighter ${String(v).split(":").pop()} version (slightly lower quality)`;
   return `${cle} = ${v}`;
 }
 function nomEssai(changement: string, base: any, fr: boolean): string {
@@ -234,7 +237,7 @@ function nomEssai(changement: string, base: any, fr: boolean): string {
 function ResumeOptimisation({ r, appareil, modele }: { r: any; appareil?: string | null; modele?: string | null }) {
   const fr = langueActuelle() === "fr";
   const base = r.base, meilleur = r.meilleur;
-  const change = r.ameliore ? ["threads", "micro_lot", "type_k", "flash"].filter((k) => base.reglages[k] !== meilleur.reglages[k]) : [];
+  const change = r.ameliore ? ["modele", "couches_gpu", "speculatif", "threads", "micro_lot", "type_k", "flash"].filter((k) => (base.reglages[k] ?? false) !== (meilleur.reglages[k] ?? false)) : [];
   const s1 = (e: any) => `${nombre(e.duree_s, 1)} s`;
   return (
     <div className="section">
@@ -251,7 +254,7 @@ function ResumeOptimisation({ r, appareil, modele }: { r: any; appareil?: string
             ))}
           </ul>
         )}
-        {r.ameliore && appareil && modele && <AppliquerReglages appareil={appareil} modele={modele} reglages={r.recommandation ?? {}} gain={r.gain_pct} />}
+        {r.ameliore && appareil && modele && <AppliquerReglages appareil={appareil} modele={r.modele_recommande ?? modele} reglages={r.recommandation ?? {}} gain={r.gain_pct} />}
         <span className="petit faible">
           {fr ? "Comment c'est trouvé : pas d'IA qui devine. EdgesLab relance le modèle sur la carte en changeant un seul réglage à la fois, et chronomètre une réponse type (lire 300 tokens, en écrire 64). Un réglage n'est gardé que s'il gagne au moins 3 %."
               : "How: no AI guessing. EdgesLab restarts the model on the board changing one setting at a time and times a typical answer (read 300 tokens, write 64). A setting is kept only if it gains at least 3%."}

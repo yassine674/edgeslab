@@ -357,6 +357,10 @@ class Execution:
             raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
         # brouillon : celui publié avec le modèle, sinon un petit modèle de la même famille pris dans le stock
         famille = None
+        if "speculatif" not in reglages:      # réglages appliqués après une auto-optimisation
+            ap = (self.stockage.reglages_appliques(appareil_id, modele_id) or {}).get("reglages") or {}
+            if ap.get("speculatif"):
+                reglages = {**reglages, "speculatif": True}
         if reglages.get("speculatif") and not modele.get("brouillon"):
             famille = self.stockage.modele(reglages.get("brouillon_modele") or "") or E.brouillon_famille(modele, self.stockage.modeles())
         speculatif = bool(reglages.get("speculatif")) and bool(modele.get("brouillon") or famille)
@@ -1343,7 +1347,7 @@ class Execution:
             if sp and sp.get("sans") and sp["avec"] < 0.95 * sp["sans"]:
                 # plus lent qu'une réponse sans brouillon : retiré pour la suite de la discussion
                 sp["retire"] = True
-                reg = {k: v for k, v in (self.stockage.discussion(discussion_id)["reglages"] or {}).items() if k != "speculatif"}
+                reg = {**(self.stockage.discussion(discussion_id)["reglages"] or {}), "speculatif": False}
                 self.stockage.modifier_discussion(discussion_id, reglages=reg)
             r["mesures"]["chargement_s"] = dem.get("chargement_s")
             if groupe_id:

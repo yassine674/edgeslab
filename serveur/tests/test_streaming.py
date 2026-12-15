@@ -282,3 +282,11 @@ def test_brouillon_de_la_meme_famille():
     assert brouillon_famille(grand, [grand, petit, autre])["id"] == "p"      # même vocabulaire, assez petit
     assert brouillon_famille(petit, [grand, petit]) is None                   # pas plus petit que lui
     assert mots_proposes({"experts": 128, "experts_actifs": 8}) < mots_proposes({})
+
+
+def test_auto_optimiseur_essaie_brouillon_et_version_legere():
+    from edgeslab.autoptimiseur import dimensions
+    base = {"couches_gpu": 10, "threads": 4, "micro_lot": 512, "type_k": "f16", "flash": False}
+    noms = [n for n, _v in dimensions(base, 4, "cuda", brouillon=True, legere="d:Q4_0")]
+    assert noms[0] == "couches_gpu" and noms[1] == "speculatif" and noms[-1] == "modele"
+    assert "speculatif" not in [n for n, _v in dimensions(base, 4, "cpu")]

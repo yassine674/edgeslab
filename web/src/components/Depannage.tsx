@@ -216,6 +216,23 @@ export function DepannageDialogue({ onFermer, appareil, nom, constats, modele, v
                 </div>
               ))}
               {modele && (
+                <button className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-3 py-2.5 text-left hover:bg-accent/50 disabled:opacity-50" disabled={!!occupe}
+                  onClick={async () => {
+                    setOccupe("auto");
+                    try {
+                      const r = await api<{ tache: string }>("/api/tests", { corps: { type: "optimisation", appareil, modele, reglages: { objectif: "equilibre" }, options: {} } });
+                      onFermer();
+                      naviguer(`/tests/${r.tache}`);
+                    } catch (e: any) { toast(e.message, "erreur"); setOccupe(""); }
+                  }}>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13px] font-medium">{fr("Trouver les meilleurs réglages", "Find the best settings")}</div>
+                    <div className="text-[12px] text-muted-foreground">{fr("L'edge essaie jusqu'à 10 réglages (couches GPU, brouillon, version plus légère, cœurs…) et chronomètre chacun : quelques minutes", "The edge tries up to 10 settings and times each one: a few minutes")}</div>
+                  </div>
+                  <ChevronRight size={15} className="text-muted-foreground" />
+                </button>
+              )}
+              {modele && (
                 <button className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-3 py-2.5 text-left hover:bg-accent/50"
                   onClick={() => { onFermer(); naviguer(`/modeles/optimiser?appareil=${appareil}`); }}>
                   <div className="min-w-0 flex-1"><div className="text-[13px] font-medium">{fr("Réglages avancés", "Advanced settings")}</div><div className="text-[12px] text-muted-foreground">{fr("Contexte, cache KV, threads… dans Modèles › Optimiser", "Context, KV cache, threads… in Models › Optimize")}</div></div>

@@ -217,7 +217,7 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [ ] Modèle de performance « roofline » : vitesse de génération prédite = bande passante / octets lus par token ;
       l'écart avec le mesuré donne l'efficacité de l'appareil et cible le diagnostic.
 - [ ] Diagnostic causal à preuves : cause racine, preuves chiffrées, correction, gain attendu (via le roofline).
-- [ ] Auto-optimiseur : recherche des réglages (quantification, contexte, couches GPU, cœurs, lot, cache) sous la
+- [x] Auto-optimiseur : recherche des réglages (version plus légère, brouillon, couches GPU, cœurs, lot, cache) sous la
       contrainte de mémoire estimée, puis mesures réelles bornées.
 - [ ] Détection d'anomalies sur l'historique des mesures (dégradation thermique, régression après mise à jour).
 - [ ] Assistant en langage naturel qui explique les constats (ne décide pas) ; tourne sur l'edge, jamais sur le PC.
