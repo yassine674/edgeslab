@@ -148,9 +148,16 @@ fn demarrer(app: AppHandle) {
     }
     // la page d'accueil peut ne pas être encore chargée : on répète l'annonce (sans effet une
     // fois l'interface affichée, car `window.pret` n'y existe pas)
-    for attente in [0, 400, 1200, 2500] {
-        thread::sleep(Duration::from_millis(attente));
-        annoncer(&fenetre, "pret", &adresse());
+    // répétée jusqu'à ce que la fenêtre ait quitté l'écran de démarrage : au second lancement le serveur répond tout
+    // de suite, avant que l'écran soit prêt à recevoir l'annonce (qui se perdait, l'appli restait sur l'animation)
+    let cible = adresse();
+    let debut = Instant::now();
+    while debut.elapsed() < Duration::from_secs(90) {
+        if fenetre.url().map(|u| u.as_str().starts_with(&cible)).unwrap_or(false) {
+            break;
+        }
+        annoncer(&fenetre, "pret", &cible);
+        thread::sleep(Duration::from_millis(500));
     }
 }
 
