@@ -12,7 +12,9 @@ export function Ouverture() {
     // l'appli de bureau a déjà joué l'ouverture pendant le démarrage du serveur
     if (new URLSearchParams(location.search).get("ouverture") === "0") {
       sessionStorage.setItem("ouverture-vue", "1");
-      history.replaceState(history.state, "", location.pathname + location.hash);
+      const u = new URLSearchParams(location.search);
+      u.delete("ouverture");
+      history.replaceState(history.state, "", location.pathname + (u.size ? `?${u}` : "") + location.hash);
     }
     return sessionStorage.getItem("ouverture-vue") ? "fini" : "joue";
   });

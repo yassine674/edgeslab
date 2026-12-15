@@ -580,5 +580,5 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Brouillon de la même famille pris dans le stock (même vocabulaire, au plus 35 % des paramètres), sinon celui publié avec le modèle.
 - [x] Modèles à experts : 4 mots proposés au plus (12 pour un dense) ; plus de « X % plus lent » supposé.
 - [x] Gain mesuré à chaque réponse contre les réponses sans brouillon ; retiré tout seul s'il ralentit.
-- [ ] Le proposer aussi dans Modèles › Optimiser (page Executer).
+- [x] Le proposer aussi dans Modèles › Optimiser (page Executer), quand la version proposée est dans le stock.
 - [ ] Essai réel : LFM2-1.2B avec LFM2-350M en brouillon sur le nano.

@@ -1,4 +1,4 @@
-import { Boxes, ChevronRight, Cpu, Database, FlaskConical, Gauge, Layers, Lightbulb, ListOrdered, MemoryStick, MessageSquare, RotateCcw, Rows3, Ruler, Scale, Sparkles, Terminal, Workflow, Zap } from "lucide-react";
+import { Boxes, ChevronRight, Cpu, Database, FlaskConical, Gauge, Layers, Lightbulb, ListOrdered, MemoryStick, Rabbit, MessageSquare, RotateCcw, Rows3, Ruler, Scale, Sparkles, Terminal, Workflow, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, estLLM, toast, useEtat } from "../api";
 import { Barre, Squelette, Verdict } from "../components/commun";
@@ -93,6 +93,24 @@ export function Executer() {
   const dansStock = stock.some((m) => m.id === idModele);
   const prep = tachePrep ? taches[tachePrep] : null;
   const modifie = Object.keys(manuel).length > 0;
+  // décodage spéculatif : brouillon publié avec le modèle ou petit modèle de sa famille dans le stock
+  const [speculatif, setSpeculatif] = useState(false);
+  const [brouillon, setBrouillon] = useState<any>(null);
+  useEffect(() => {
+    setSpeculatif(false);
+    setBrouillon(null);
+    if (!dansStock) return;
+    let actuel = true;
+    api<any>(`/api/stock/brouillon?modele=${encodeURIComponent(idModele)}`).then((r) => actuel && setBrouillon(r), () => actuel && setBrouillon({ etat: "aucun" }));
+    return () => { actuel = false; };
+  }, [idModele, dansStock]);
+  async function basculerSpeculatif(v: boolean) {
+    setSpeculatif(v);
+    if (v && brouillon?.etat === "a_telecharger") {
+      try { await api("/api/stock/brouillon", { corps: { modele: idModele } }); }
+      catch (e: any) { toast(e.message, "erreur"); setSpeculatif(false); }
+    }
+  }
 
   // quand la préparation (téléchargement / fabrication) se termine, on lance la discussion
   useEffect(() => {
@@ -108,7 +126,7 @@ export function Executer() {
   async function lancerDiscussion() {
     if (!reglages) return;
     try {
-      const d = await api("/api/discussions", { corps: { appareil: appareilId, modele: idModele, reglages } });
+      const d = await api("/api/discussions", { corps: { appareil: appareilId, modele: idModele, reglages: speculatif ? { ...reglages, speculatif: true } : reglages } });
       naviguer(`/discuter/${d.id}`);
     } catch (e: any) {
       toast(e.message, "erreur");
@@ -127,7 +145,7 @@ export function Executer() {
   }
 
   const version = p?.version;
-  const commande = p ? `llama-server -m ${p.format}.gguf -c ${p.contexte} -ctk ${p.type_k} -ctv ${p.type_v} -ub ${p.micro_lot} -t ${reglages!.threads} -ngl ${reglages!.couches_gpu} -fa ${reglages!.flash ? "on" : "auto"}` : "";
+  const commande = p ? `llama-server -m ${p.format}.gguf -c ${p.contexte} -ctk ${p.type_k} -ctv ${p.type_v} -ub ${p.micro_lot} -t ${reglages!.threads} -ngl ${reglages!.couches_gpu} -fa ${reglages!.flash ? "on" : "auto"}${speculatif ? ` -md <brouillon>.gguf --spec-draft-n-max ${brouillon?.moe ? 4 : 12}` : ""}` : "";
 
   const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
   const ic = { size: 20, strokeWidth: 1.6 };
@@ -371,6 +389,22 @@ export function Executer() {
                       onChange={(e) => setManuel({ ...manuel, couches_gpu: Math.max(0, +e.target.value) })}
                       style={{ width: 110 }}
                     />
+                  </Reglage>
+                  <Reglage
+                    icone={<Rabbit {...ic} />}
+                    titre={fr("Décodage spéculatif", "Speculative decoding")}
+                    desc={!dansStock ? fr("Proposé une fois le modèle dans le stock du PC", "Offered once the model is in the PC stock")
+                      : !brouillon ? fr("Recherche du brouillon…", "Looking for a draft…")
+                      : brouillon.etat === "aucun" ? fr("Aucun brouillon : ni publié avec ce modèle, ni petit modèle de sa famille dans le stock", "No draft: none published, no small model of its family in stock")
+                      : [brouillon.etat === "famille" ? `${fr("Brouillon", "Draft")} ${brouillon.brouillon?.nom} (${octets(brouillon.brouillon?.taille_octets ?? 0)})` : `${fr("Brouillon", "Draft")} ${octets(brouillon.brouillon?.taille_octets ?? 0)}`,
+                         brouillon.gain ? `${fr("jusqu'à", "up to")} ×${nombre(brouillon.gain, 1)}` : fr("gain mesuré à la première réponse", "gain measured on the first answer"),
+                         fr("retiré seul s'il ralentit", "removed if it slows down")].join(" · ")}
+                    modifie={speculatif}
+                  >
+                    <button type="button" role="switch" aria-checked={speculatif} disabled={!brouillon || brouillon.etat === "aucun"} onClick={() => basculerSpeculatif(!speculatif)}
+                      className={`relative h-[20px] w-9 shrink-0 rounded-full transition-colors disabled:opacity-40 ${speculatif ? "bg-foreground" : "bg-foreground/15"}`}>
+                      <span className={`absolute top-[3px] size-3.5 rounded-full bg-background transition-transform ${speculatif ? "translate-x-[19px]" : "translate-x-[3px]"}`} />
+                    </button>
                   </Reglage>
                 </Groupe>
               )}
