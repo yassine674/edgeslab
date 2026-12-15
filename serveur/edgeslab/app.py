@@ -1356,16 +1356,21 @@ async def api_brouillon_disponible(modele: str):
     m = etat.stockage.modele(modele)
     if not m:
         raise HTTPException(404, "modèle absent du stock du PC")
-    gain = round(E.gain_speculatif(m.get("architecture")), 2)
+    g = E.gain_speculatif(m.get("architecture"))
+    gain = round(g, 2) if g else None      # None : modèle à experts, gain mesuré à la première réponse
+    moe = E.est_moe(m.get("architecture"))
     if m.get("brouillon"):
-        return {"etat": "present", "brouillon": m["brouillon"], "gain": gain}
+        return {"etat": "present", "brouillon": m["brouillon"], "gain": gain, "moe": moe}
+    if f := E.brouillon_famille(m, etat.stockage.modeles()):
+        return {"etat": "famille", "brouillon": {"modele": f["id"], "nom": f["architecture"].get("nom") or f["depot"],
+                                                 "taille_octets": f["taille_octets"]}, "gain": gain, "moe": moe}
     try:
         fiche = await etat.catalogue.fiche(m["depot"])
     except Exception:  # noqa: BLE001 - hors ligne, dépôt retiré : pas de brouillon proposé
         return {"etat": "aucun", "brouillon": None}
     v = next((x for x in fiche["versions"] if x["format"] == m["format"]), None) or (fiche["versions"] or [{}])[0]
     b = v.get("brouillon")
-    return {"etat": "a_telecharger" if b else "aucun", "brouillon": b, "gain": gain}
+    return {"etat": "a_telecharger" if b else "aucun", "brouillon": b, "gain": gain, "moe": moe}
 
 
 @app.post("/api/stock/brouillon")

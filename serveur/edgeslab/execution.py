@@ -308,7 +308,7 @@ class Execution:
                 coeurs = mat.get("coeurs_physiques") or mat.get("coeurs") or 4
                 base = {"contexte": st["contexte"], "type_k": st["type_kv"], "type_v": st["type_kv"], "couches_gpu": 0,
                         "threads": coeurs, "micro_lot": 128, "flash": True, "streaming": True,
-                        "vitesse_streaming": round(st["tokens_s"] * (E.gain_speculatif(modele.get("architecture"))
+                        "vitesse_streaming": round(st["tokens_s"] * ((E.gain_speculatif(modele.get("architecture")) or 1)
                                                                      if reglages.get("speculatif") and modele.get("brouillon") else 1), 3),
                         "premier_mot_s": round(st["premier_mot_s"]),
                         # estimation avant recalage : c'est elle qu'on compare à la mesure
@@ -355,13 +355,20 @@ class Execution:
         modele = self.stockage.modele(modele_id)
         if not modele:
             raise ErreurAppareil("modèle absent du stock du PC", "introuvable")
-        speculatif = bool(reglages.get("speculatif")) and bool(modele.get("brouillon"))
+        # brouillon : celui publié avec le modèle, sinon un petit modèle de la même famille pris dans le stock
+        famille = None
+        if reglages.get("speculatif") and not modele.get("brouillon"):
+            famille = self.stockage.modele(reglages.get("brouillon_modele") or "") or E.brouillon_famille(modele, self.stockage.modeles())
+        speculatif = bool(reglages.get("speculatif")) and bool(modele.get("brouillon") or famille)
+        if famille and not self.present(appareil_id, famille, projecteur=False):
+            await ctx.evenement({"type": "etape", "etape": "envoi"})
+            await self.envoyer(ctx, appareil_id, famille["id"], projecteur=False)
         # en streaming le projecteur d'images n'est pas chargé : inutile de l'attendre
         images = not reglages.get("streaming")
         if not self.present(appareil_id, modele, brouillon=speculatif, projecteur=images):
             await ctx.evenement({"type": "etape", "etape": "envoi"})
             await self.envoyer(ctx, appareil_id, modele_id, projecteur=images, brouillon=speculatif)
-        if speculatif and not self.present(appareil_id, modele, brouillon=True, projecteur=False):
+        if speculatif and not famille and not self.present(appareil_id, modele, brouillon=True, projecteur=False):
             raise ErreurAppareil("le brouillon du décodage spéculatif n'est pas sur le PC : activez-le de nouveau dans "
                                  "Techniques pour le télécharger, ou désactivez le décodage spéculatif", "brouillon")
         # un découpage déjà chargé n'est pas recalculé : la mémoire libre bouge d'un message à l'autre, le plan avec
@@ -396,7 +403,8 @@ class Execution:
         # décodage spéculatif : le brouillon, petit et gardé en mémoire, propose plusieurs mots ; le modèle les vérifie
         # tous en un passage, une seule lecture de ses poids (le gain le plus fort quand ils sont lus sur le disque)
         if speculatif:
-            args += O.drapeaux_speculatif("{MODELES}/" + chemin_brouillon(modele))
+            args += O.drapeaux_speculatif("{MODELES}/" + (chemin_sur_appareil(famille) if famille else chemin_brouillon(modele)),
+                                          E.mots_proposes(modele.get("architecture")))
         lien = self.c.liens.get(appareil_id)
         etat = self.c.etat(appareil_id)
         est = E.estimer(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], r["type_v"],
@@ -812,6 +820,15 @@ class Execution:
         lien = self.c.liens.get(appareil_id)
         modele_id = ((lien.moteur if lien else None) or {}).get("modele")
         if not modele_id or not mesures.get("ecriture_tokens_s"):
+            return
+        if "-md" in ((lien.moteur if lien else None) or {}).get("args", []):
+            # décodage spéculatif : comparé aux réponses sans brouillon ; pas gardé dans l'historique, qui sert à
+            # caler la vitesse de lecture des poids (le brouillon la fausserait)
+            sans = sorted([v["ecriture"] for v in self.stockage.vitesses(appareil_id, 60, modele_id)
+                           if v["ecriture"] and not v.get("degrade")][:7])
+            ref = sans[len(sans) // 2] if sans else mesures.get("vitesse_attendue")
+            mesures["speculatif"] = {"avec": mesures["ecriture_tokens_s"], "sans": ref,
+                                     "source": "mesure" if sans else "estimation"} if ref else {"avec": mesures["ecriture_tokens_s"]}
             return
         st = self.streaming.get(appareil_id)
         # en streaming la vitesse est celle du disque : elle ne dit rien du rendement de calcul de l'appareil
@@ -1322,6 +1339,12 @@ class Execution:
                     raise
                 finally:
                     self.file[appareil] = max(0, self.file.get(appareil, 1) - 1)
+            sp = r["mesures"].get("speculatif")
+            if sp and sp.get("sans") and sp["avec"] < 0.95 * sp["sans"]:
+                # plus lent qu'une réponse sans brouillon : retiré pour la suite de la discussion
+                sp["retire"] = True
+                reg = {k: v for k, v in (self.stockage.discussion(discussion_id)["reglages"] or {}).items() if k != "speculatif"}
+                self.stockage.modifier_discussion(discussion_id, reglages=reg)
             r["mesures"]["chargement_s"] = dem.get("chargement_s")
             if groupe_id:
                 r["mesures"]["appareil"] = {"id": appareil, "nom": (self.c.etat(appareil) or {}).get("nom")}

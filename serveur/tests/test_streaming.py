@@ -245,13 +245,13 @@ def test_brouillon_publie_retenu_pour_le_decodage_speculatif():
 def test_drapeaux_du_decodage_speculatif():
     from edgeslab.optimisation import drapeaux_speculatif, en_streaming
     a = en_streaming(["-m", "x.gguf", "-ngl", "0"] + drapeaux_speculatif("{MODELES}/m/dflash.gguf"))
-    assert a[a.index("-md") + 1] == "{MODELES}/m/dflash.gguf" and a[a.index("--spec-draft-n-max") + 1] == "16"
+    assert a[a.index("-md") + 1] == "{MODELES}/m/dflash.gguf" and a[a.index("--spec-draft-n-max") + 1] == "12"
     assert a[a.index("-lm") + 1] == "mmap"
 
 
 def test_gain_du_brouillon_selon_le_modele():
     from edgeslab.estimation import gain_speculatif
-    assert gain_speculatif({"experts": 256, "experts_actifs": 8}) < 1        # experts : mesuré plus lent
+    assert gain_speculatif({"experts": 256, "experts_actifs": 8}) is None    # experts : gain mesuré, pas supposé
     assert gain_speculatif({"experts": None}) > 3                              # dense : plusieurs mots par lecture
 
 
@@ -271,3 +271,14 @@ def test_streaming_recale_sur_les_mesures_de_l_appareil():
     brut = _streaming(arch, [{"format": "UD-IQ1_S", "taille_octets": 21.3e9}], appareil, b, 4096, False)
     recale = _streaming(arch, [{"format": "UD-IQ1_S", "taille_octets": 21.3e9}], {**appareil, "calibrage_streaming": k}, b, 4096, False)
     assert abs(recale["tokens_s"] - brut["tokens_s"] * k["vitesse"]) < 1e-9 and recale["tokens_s_brut"] == brut["tokens_s"]
+
+
+def test_brouillon_de_la_meme_famille():
+    from edgeslab.estimation import brouillon_famille, mots_proposes
+    a = lambda nom, n, vocab=65536, **k: {"architecture": nom, "nb_param": n, "vocab": vocab, **k}  # noqa: E731
+    grand = {"id": "g", "categorie": "texte", "architecture": a("lfm2", 1.2e9)}
+    petit = {"id": "p", "categorie": "texte", "architecture": a("lfm2", 3.5e8)}
+    autre = {"id": "o", "categorie": "texte", "architecture": a("llama", 1.3e8, vocab=49152)}
+    assert brouillon_famille(grand, [grand, petit, autre])["id"] == "p"      # même vocabulaire, assez petit
+    assert brouillon_famille(petit, [grand, petit]) is None                   # pas plus petit que lui
+    assert mots_proposes({"experts": 128, "experts_actifs": 8}) < mots_proposes({})

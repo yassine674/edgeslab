@@ -276,10 +276,10 @@ def refus_streaming(versions, appareil):
 DRAPEAUX_STREAMING = ["-lm", "mmap", "--no-repack", "--no-warmup", "-fit", "off", "--cache-ram", "0"]
 
 
-def drapeaux_speculatif(chemin_brouillon):
-    """Décodage spéculatif : le type (dflash, eagle3) est lu par llama.cpp dans l'en-tête du brouillon.
-    16 mots proposés au plus par passage ; le brouillon reste sur le processeur avec le modèle."""
-    return ["-md", chemin_brouillon, "--spec-draft-n-max", "16"]
+def drapeaux_speculatif(chemin_brouillon, n_max=12):
+    """Décodage spéculatif : le type (dflash, eagle3, ou modèle ordinaire de la même famille) est lu par llama.cpp
+    dans l'en-tête du brouillon. n_max mots proposés au plus par passage (estimation.mots_proposes)."""
+    return ["-md", chemin_brouillon, "--spec-draft-n-max", str(n_max)]
 
 
 def en_streaming(args):

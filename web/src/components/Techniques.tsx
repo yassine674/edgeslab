@@ -11,7 +11,7 @@ import { BarreRepartition, type Plan } from "./Repartition";
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
 // gain : vitesse avec brouillon / sans (estimation.py, gain_speculatif) ; sous 1 pour un modèle à experts (mesuré)
-type Brouillon = { etat: "present" | "a_telecharger" | "aucun"; brouillon: { fichier: string; taille_octets: number; genre: string } | null; gain?: number };
+type Brouillon = { etat: "present" | "a_telecharger" | "famille" | "aucun"; brouillon: { fichier?: string; modele?: string; nom?: string; taille_octets: number; genre?: string } | null; gain?: number | null; moe?: boolean };
 
 export function Techniques({ modele, speculatif, setSpeculatif, plan, couches, setCouches, brouillonPret }: {
   modele: { id: string; depot: string; format: string; taille_octets: number };
@@ -36,7 +36,7 @@ export function Techniques({ modele, speculatif, setSpeculatif, plan, couches, s
     return () => { actuel = false; };
   }, [modele.id]);
 
-  const pret = !speculatif || dansStock || b?.etat === "present";
+  const pret = !speculatif || dansStock || b?.etat === "present" || b?.etat === "famille";
   useEffect(() => brouillonPret(pret), [pret]);
 
   async function activer(v: boolean) {
@@ -92,11 +92,13 @@ export function Techniques({ modele, speculatif, setSpeculatif, plan, couches, s
         <span className={ico}><Rabbit size={16} strokeWidth={1.7} /></span>
         <span className="min-w-0 flex-1">
           <span className="block text-[13.5px] font-medium">{fr("Décodage spéculatif", "Speculative decoding")}</span>
-          <span className={`${sous} ${b?.gain != null && b.gain < 1 ? "!text-destructive" : ""}`}>
+          <span className={sous}>
             {!b ? fr("Recherche du brouillon…", "Looking for a draft…")
-              : b.etat === "aucun" ? fr("Ce modèle ne publie pas de brouillon", "This model publishes no draft")
-              : b.gain != null && b.gain < 1 ? fr(`Déconseillé : modèle à experts, ${Math.round((1 - b.gain) * 100)} % plus lent`, `Not advised: mixture of experts, ${Math.round((1 - b.gain) * 100)} % slower`)
-              : `${fr("Brouillon", "Draft")} ${octets(b.brouillon?.taille_octets ?? 0)}${b.gain != null ? ` · ≈ ×${b.gain.toLocaleString(langueActuelle())}` : ""}${b.etat === "present" || dansStock ? "" : fr(" · téléchargé à l'activation", " · downloaded when enabled")}`}
+              : b.etat === "aucun" ? fr("Aucun brouillon : ni publié avec ce modèle, ni petit modèle de sa famille dans le stock", "No draft: none published with this model, no small model of its family in stock")
+              : [b.etat === "famille" ? `${fr("Brouillon", "Draft")} ${b.brouillon?.nom ?? ""} (${octets(b.brouillon?.taille_octets ?? 0)})` : `${fr("Brouillon", "Draft")} ${octets(b.brouillon?.taille_octets ?? 0)}`,
+                 b.gain ? `${fr("jusqu'à", "up to")} ×${b.gain.toLocaleString(langueActuelle())}` : fr("gain mesuré à la première réponse", "gain measured on the first answer"),
+                 fr("retiré seul s'il ralentit", "removed if it slows down"),
+                 b.etat === "a_telecharger" && !dansStock ? fr("téléchargé à l'activation", "downloaded when enabled") : null].filter(Boolean).join(" · ")}
           </span>
           {t && t.etat === "en_cours" && <span className="mt-1 block h-1 overflow-hidden rounded-full bg-accent"><span className="block h-full bg-foreground" style={{ width: `${Math.round((t.progression ?? 0) * 100)}%` }} /></span>}
           {t && t.etat === "erreur" && <span className="block text-[11.5px] text-destructive">{t.message}</span>}

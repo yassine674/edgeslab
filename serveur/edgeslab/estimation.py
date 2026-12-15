@@ -216,15 +216,37 @@ PART_LUE_AU_DEBUT_MOE = 0.75
 # propres experts : vérifier un bloc de mots lit bien plus de poids qu'un seul mot. Le gain ne vaut que pour un modèle
 # dense, qui relit tous ses poids à chaque passage de toute façon.
 MOTS_PAR_PASSE_SPECULATIF = 3.2
-GAIN_SPECULATIF_MOE = 1.85 / 2.66
+
+
+def est_moe(arch):
+    a = arch or {}
+    return bool(a.get("experts") and a.get("experts_actifs") and a["experts_actifs"] < a["experts"])
 
 
 def gain_speculatif(arch):
-    """Vitesse avec brouillon / vitesse sans : mesurée pour un modèle à experts, mots par passage pour un modèle dense
-    (dont la vitesse est celle de la lecture de ses poids, identique pour un mot ou pour un bloc)."""
-    a = arch or {}
-    moe = bool(a.get("experts") and a.get("experts_actifs") and a["experts_actifs"] < a["experts"])
-    return GAIN_SPECULATIF_MOE if moe else MOTS_PAR_PASSE_SPECULATIF
+    """Vitesse avec brouillon / vitesse sans, attendue pour un modèle dense (sa vitesse est celle de la lecture de ses
+    poids, identique pour un mot ou pour un bloc). None pour un modèle à experts : chaque mot vérifié choisit ses
+    propres experts, le gain dépend du modèle et de l'appareil ; il se mesure à la première réponse."""
+    return None if est_moe(arch) else MOTS_PAR_PASSE_SPECULATIF
+
+
+def mots_proposes(arch):
+    """Mots proposés au plus par passage : peu pour un modèle à experts (un bloc rejeté y coûte cher), plus pour un dense."""
+    return 4 if est_moe(arch) else 12
+
+
+def brouillon_famille(modele, stock):
+    """Brouillon pris dans le stock du PC : un petit modèle de la même famille (même vocabulaire, donc mêmes tokens,
+    condition de llama.cpp), au plus 35 % des paramètres du modèle. Le plus petit est retenu : il propose plus vite."""
+    a = modele.get("architecture") or {}
+    if not a.get("vocab") or not a.get("nb_param"):
+        return None
+    famille = (a.get("architecture") or "")[:4]
+    cands = [m for m in stock if m["id"] != modele["id"] and m.get("categorie") == "texte"
+             and (b := m.get("architecture") or {}).get("vocab") == a["vocab"]
+             and (b.get("architecture") or "")[:4] == famille and b.get("nb_param")
+             and b["nb_param"] <= 0.35 * a["nb_param"] and not est_moe(b)]
+    return min(cands, key=lambda m: m["architecture"]["nb_param"], default=None)
 
 
 def lus_sur_disque(lus, en_cache, sur_disque, moe):

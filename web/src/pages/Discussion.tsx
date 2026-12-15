@@ -1006,6 +1006,13 @@ function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; 
               `Answer interrupted${x.appareil?.nom ? ` on ${x.appareil.nom}` : ""}: ${x.interrompu}. Write "continue" for the rest.`)}
           </p>
         )}
+        {x.speculatif && (
+          <p className="m-0 text-[12.5px] text-muted-foreground tabular-nums">
+            {!x.speculatif.sans ? fr(`Décodage spéculatif : ${nombre(x.speculatif.avec, 1)} t/s (pas encore de réponse sans brouillon pour comparer).`, `Speculative decoding: ${nombre(x.speculatif.avec, 1)} t/s (no answer without draft yet to compare).`)
+              : x.speculatif.retire ? fr(`Décodage spéculatif retiré : ${nombre(x.speculatif.avec, 1)} t/s avec brouillon contre ${nombre(x.speculatif.sans, 1)} sans. La suite de la discussion se fait sans.`, `Speculative decoding removed: ${nombre(x.speculatif.avec, 1)} t/s with draft vs ${nombre(x.speculatif.sans, 1)} without. The rest of the chat runs without it.`)
+              : fr(`Décodage spéculatif : ${nombre(x.speculatif.avec, 1)} t/s contre ${nombre(x.speculatif.sans, 1)} sans brouillon (×${nombre(x.speculatif.avec / x.speculatif.sans, 2)}${x.speculatif.source === "estimation" ? ", vitesse sans brouillon estimée" : ""}).`, `Speculative decoding: ${nombre(x.speculatif.avec, 1)} t/s vs ${nombre(x.speculatif.sans, 1)} without draft (×${nombre(x.speculatif.avec / x.speculatif.sans, 2)}).`)}
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <div className="-ml-1.5 flex items-center">
             {m.contenu && (

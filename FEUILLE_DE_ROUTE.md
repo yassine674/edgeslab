@@ -575,3 +575,10 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [ ] Catalogue local instantané + verdict 4 niveaux + score recalé sur nos mesures.
 - [ ] Ajouter LICENSE AGPL-3.0 au dépôt.
 - [ ] Refonte de TOUTE l app au moule Cherry : coquille, Accueil, Discuter, Appareils, Benchmark, Paramètres.
+
+## Décodage spéculatif refait (2026-12-15)
+- [x] Brouillon de la même famille pris dans le stock (même vocabulaire, au plus 35 % des paramètres), sinon celui publié avec le modèle.
+- [x] Modèles à experts : 4 mots proposés au plus (12 pour un dense) ; plus de « X % plus lent » supposé.
+- [x] Gain mesuré à chaque réponse contre les réponses sans brouillon ; retiré tout seul s'il ralentit.
+- [ ] Le proposer aussi dans Modèles › Optimiser (page Executer).
+- [ ] Essai réel : LFM2-1.2B avec LFM2-350M en brouillon sur le nano.
