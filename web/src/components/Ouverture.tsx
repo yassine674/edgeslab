@@ -20,8 +20,8 @@ export function Ouverture() {
     if (etat === "fini") return;
     sessionStorage.setItem("ouverture-vue", "1");
     const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const a = setTimeout(() => setEtat("sort"), calme ? 700 : 4300);
-    const b = setTimeout(() => setEtat("fini"), calme ? 1000 : 4750);
+    const a = setTimeout(() => setEtat("sort"), calme ? 700 : 4700);
+    const b = setTimeout(() => setEtat("fini"), calme ? 1000 : 5150);
     return () => (clearTimeout(a), clearTimeout(b));
   }, []);
   if (etat === "fini") return null;

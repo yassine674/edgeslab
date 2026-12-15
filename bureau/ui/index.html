@@ -21,7 +21,7 @@
 .halo{position:absolute;left:228px;top:132px;width:80px;height:80px;border-radius:50%;pointer-events:none;background:radial-gradient(circle,rgba(235,225,255,.95) 0%,rgba(169,139,220,.55) 30%,rgba(120,140,255,.15) 55%,transparent 72%);opacity:0;transform:scale(.4);animation:halo 1.4s 2.9s cubic-bezier(.23,1,.32,1) forwards}
 @keyframes halo{0%{opacity:0;transform:scale(.4)}25%{opacity:1;transform:scale(1.1)}100%{opacity:.35;transform:scale(.8)}}
 @media (prefers-reduced-motion:reduce){.halo{animation:none;opacity:0}}
-      .bloc{position:relative;display:flex;flex-direction:column;align-items:center;gap:34px;padding:10px 40px}
+      .bloc{position:relative;display:flex;flex-direction:column;align-items:center;gap:34px;padding:10px 40px;transform:scale(.78)}
 .reflet{position:absolute;left:-220px;right:-220px;top:-60px;bottom:-60px;pointer-events:none;overflow:hidden;z-index:2;-webkit-mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 55%,transparent 100%);mask-image:radial-gradient(ellipse 50% 50% at 50% 50%,#000 55%,transparent 100%)}
 .reflet::before{content:"";position:absolute;top:-20%;bottom:-20%;left:-40%;width:40%;background:linear-gradient(90deg,transparent,rgba(150,180,255,.12) 30%,rgba(255,255,255,.32) 50%,rgba(200,170,255,.12) 70%,transparent);opacity:0;transform:translateX(0) skewX(-15deg);animation:reflet 1.6s 2.8s cubic-bezier(.65,0,.35,1) forwards}
 @keyframes reflet{0%{opacity:1;transform:translateX(0) skewX(-15deg)}85%{opacity:1}100%{opacity:0;transform:translateX(350%) skewX(-15deg)}}
@@ -63,7 +63,7 @@
       const debut = Date.now();
       const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
       window.pret = (adresse) => {
-        const reste = Math.max(0, (calme ? 300 : 4200) - (Date.now() - debut));
+        const reste = Math.max(0, (calme ? 300 : 4600) - (Date.now() - debut));
         setTimeout(() => location.replace(adresse + "/?ouverture=0"), reste);
       };
     </script>
