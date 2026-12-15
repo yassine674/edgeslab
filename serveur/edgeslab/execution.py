@@ -845,9 +845,21 @@ class Execution:
         self.stockage.ajouter_vitesse(appareil=appareil_id, modele=modele_id, ecriture=mesures["ecriture_tokens_s"],
                                       prefill=mesures.get("prefill_tokens_s"), n_gen=mesures.get("tokens_generes"),
                                       n_prompt=mesures.get("tokens_prompt"), temp_c=mesures.get("temp_max_c"),
-                                      degrade=int(degrade), reparti=int(appareil_id in self.repartitions))
+                                      degrade=int(degrade), reparti=int(appareil_id in self.repartitions),
+                                      moteur=self._version_moteur(appareil_id))
         self.recaler_rendement(appareil_id)
-        self.c.derives[appareil_id] = AN.deriver(self.stockage.vitesses(appareil_id, 100))
+        self.c.derives[appareil_id] = AN.deriver(self.stockage.vitesses(appareil_id, 400))
+
+    def _version_moteur(self, appareil_id):
+        """« variante:version » du llama.cpp qui tourne (ex. « cuda:b5050 », « groupe:b13145 »), ou None."""
+        lien = self.c.liens.get(appareil_id)
+        variante = ((lien.moteur if lien else None) or {}).get("variante")
+        if not variante:
+            return None
+        etat = self.c.etat(appareil_id) or {}
+        build = VERSION_LLAMA if variante == MO.GROUPE else (
+            "b5050" if (etat.get("moteur_choisi") or {}).get("compat") == "b5050" else (f"b{b}" if (b := RP.build_moteur(etat)) else "?"))
+        return f"{variante}:{build}"
 
     def calibrage_streaming(self, appareil_id):
         """{vitesse, premier_mot, mesures} : médianes de (mesuré / estimé) des réponses en streaming de cet appareil, ou

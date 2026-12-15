@@ -290,3 +290,14 @@ def test_auto_optimiseur_essaie_brouillon_et_version_legere():
     noms = [n for n, _v in dimensions(base, 4, "cuda", brouillon=True, legere="d:Q4_0")]
     assert noms[0] == "couches_gpu" and noms[1] == "speculatif" and noms[-1] == "modele"
     assert "speculatif" not in [n for n, _v in dimensions(base, 4, "cpu")]
+
+
+def test_derive_par_modele_et_mise_a_jour_du_moteur():
+    from edgeslab.anomalies import deriver
+    def v(m, e, moteur):
+        return {"modele": m, "ecriture": e, "n_gen": 64, "moteur": moteur}
+    a = [v("x/A-GGUF:Q4", 5.0, "cuda:b6000")] * 5 + [v("x/A-GGUF:Q4", 10.0, "cuda:b5050")] * 8
+    b = [v("x/B-GGUF:Q4", 20.0, "cuda:b5050")] * 13
+    c = deriver(a + b)
+    assert [k["code"] for k in c] == ["derive_moteur"]                        # B est stable, A ralentit
+    assert c[0]["preuves"]["moteur_avant"] == "cuda:b5050" and c[0]["preuves"]["moteur_apres"] == "cuda:b6000"

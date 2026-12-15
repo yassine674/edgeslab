@@ -105,7 +105,7 @@ export function Constats({ liste, causes, appareil }: { liste: Constat[]; causes
     <CauseRacine causes={causes} nb={liste.length} />
     <ul className="constats">
       {liste.map((c, i) => (
-        <li key={c.code} className="constat">
+        <li key={`${c.code}-${i}`} className="constat">
           <span className={`point ${c.niveau === "probleme" ? "erreur" : "attente"}`} aria-hidden />
           <div className="constat-texte">
             <span className="constat-titre">{c.titre}</span>

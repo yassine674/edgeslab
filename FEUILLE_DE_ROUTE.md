@@ -219,7 +219,7 @@ Existant : assistant de choix de modèle, diagnostic à règles, estimation reca
 - [ ] Diagnostic causal à preuves : cause racine, preuves chiffrées, correction, gain attendu (via le roofline).
 - [x] Auto-optimiseur : recherche des réglages (version plus légère, brouillon, couches GPU, cœurs, lot, cache) sous la
       contrainte de mémoire estimée, puis mesures réelles bornées.
-- [ ] Détection d'anomalies sur l'historique des mesures (dégradation thermique, régression après mise à jour).
+- [x] Détection d'anomalies sur l'historique des mesures (dégradation thermique, régression après mise à jour), chaque modèle surveillé à part.
 - [ ] Assistant en langage naturel qui explique les constats (ne décide pas) ; tourne sur l'edge, jamais sur le PC.
 - [x] llm-modelfit v0.3.0 (dépôt séparé, à tagger par Yassine) : calibrage llama.cpp reporté (`moteur="llamacpp"`), marge d'erreur affichée, Llama/Mistral/Gemma vérifiés par test. Limites : poids >= 1 Md et surcoût CUDA/Vulkan/Metal non mesurés, Mistral v0.1 non mesuré sur un vrai chargement.
 

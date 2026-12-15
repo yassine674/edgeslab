@@ -85,7 +85,7 @@ async def cycle(app):
     etat.taches = Taches(etat.stockage, etat.evenements)
     etat.execution = Execution(etat.stockage, etat.concentrateur, etat.stock, etat.taches)
     for a in etat.stockage.appareils():
-        etat.concentrateur.derives[a["id"]] = AN.deriver(etat.stockage.vitesses(a["id"], 100))
+        etat.concentrateur.derives[a["id"]] = AN.deriver(etat.stockage.vitesses(a["id"], 400))
     etat.essais = Essais(etat.stockage, etat.concentrateur, etat.execution)
     etat.media = Media(etat.stockage, etat.concentrateur, etat.stock, etat.execution, etat.taches, DONNEES / "images",
                        MEDIA_OUTILS)
