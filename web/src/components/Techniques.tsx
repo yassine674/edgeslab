@@ -1,7 +1,7 @@
 // Nouvelle discussion > Techniques : ce qu'on peut activer pour faire tourner un modèle trop gros ou trop lent.
 // Décodage spéculatif (brouillon du modèle), répartition des couches entre les edges d'un groupe, version plus légère.
 // Le streaming (poids lus sur le disque) garde son propre bloc, juste au-dessus (ChoixStreaming).
-import { ChevronLeft, ChevronRight, Feather, FileText, FlaskConical, Rabbit } from "lucide-react";
+import { ChevronLeft, ChevronRight, Feather, FileText, Rabbit } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, toast, useEtat } from "../api";
 import { langueActuelle } from "../i18n";
@@ -124,14 +124,6 @@ export function Techniques({ modele, speculatif, setSpeculatif, plan, couches, s
           <span className={sous}>{fr("Bientôt disponible", "Coming soon")}</span>
         </span>
       </div>
-      <button type="button" role="menuitem" onClick={() => setVue("etudiees")} className={`${ligne} hover:bg-accent/60`}>
-        <span className={ico}><FlaskConical size={16} strokeWidth={1.7} /></span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13.5px] font-medium">{fr("Techniques étudiées", "Studied techniques")}</span>
-          <span className={sous}>{fr("Pas encore applicables", "Not yet applicable")}</span>
-        </span>
-        <ChevronRight size={16} className="text-muted-foreground" />
-      </button>
     </div>
   );
 }
