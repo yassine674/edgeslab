@@ -1,5 +1,5 @@
 import { ChevronRight, Download, ExternalLink } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, rechargerStock, toast, useEtat, type Appareil } from "../api";
@@ -7,9 +7,8 @@ import { Barre, MarqueAppareil, Squelette, Verdict } from "../components/commun"
 import { BarreMemoire } from "../components/graphiques";
 import { raison, t, useLangue } from "../i18n";
 import { LogoModele } from "../components/LogoModele";
-import { Trouver } from "./Trouver";
 import { Executer } from "./Executer";
-import { MesModeles } from "./MesModeles";
+import { Collection } from "./Collection";
 import { compact, entier, lien, nombre, octets, parametres, useRoute } from "../outils";
 
 function nomCategorie(c: string | null | undefined) {
@@ -22,47 +21,9 @@ export function Modeles() {
   const { parties, params } = useRoute();
   if (parties[1] === "fiche" && params.get("depot")) return <Fiche depot={params.get("depot")!} />;
   if (parties[1] === "optimiser") return <Executer />;
-  // « Explorer » et « Choisir pour moi » ne font plus qu'une page : leurs anciennes adresses y mènent
-  if (parties[1] === "rechercher" || parties[1] === "catalogue" || parties[1] === "choisir")
-    return (
-      <CadreModeles actif="rechercher">
-        <Trouver />
-      </CadreModeles>
-    );
-  return (
-    <CadreModeles actif="">
-      <MesModeles />
-    </CadreModeles>
-  );
-}
-
-const ONGLETS = [
-  { cle: "", nom: "Mes modèles" },
-  { cle: "rechercher", nom: "Rechercher" },
-];
-
-export function CadreModeles({ actif, children }: { actif: string; children: ReactNode }) {
-  useLangue();
-  return (
-    <>
-      <Barre titre={t("Modèles")} />
-      <div className="page">
-        <div className="contenu large">
-          <nav className="onglets" aria-label={t("Modèles")}>
-            {ONGLETS.map((o) => {
-              const url = o.cle ? `/modeles/${o.cle}` : "/modeles";
-              return (
-                <a key={o.cle} href={url} aria-current={actif === o.cle ? "page" : undefined} onClick={(e) => lien(e, url)}>
-                  {t(o.nom)}
-                </a>
-              );
-            })}
-          </nav>
-          {children}
-        </div>
-      </div>
-    </>
-  );
+  // Mes modèles (cartes) et Ajouter un modèle (recherche) : un écran chacun
+  if (!parties[1] || ["rechercher", "catalogue", "choisir"].includes(parties[1])) return <Collection />;
+  return <Collection />;
 }
 
 function Fiche({ depot }: { depot: string }) {

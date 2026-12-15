@@ -4707,3 +4707,6 @@ html.volet main[data-ui="app.content"] { border: 0; border-radius: 0; box-shadow
   html.volet { zoom: 0.84; }
   html.volet main[data-ui="app.content"] { height: calc(100vh / 0.84); }
 }
+
+/* Mes modèles (moule Cherry) : logo de famille compact */
+.collection-logo .logo-modele { width: 34px; height: 34px; border-radius: 9px; font-size: 13px; }

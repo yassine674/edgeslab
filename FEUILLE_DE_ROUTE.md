@@ -602,3 +602,5 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Barre latérale : bascule directe sans animation, toujours dépliée à l ouverture de l appli
 - [x] Écran partagé (2026-12-15) : bouton sur l accueil (nouvelle discussion à droite), clic droit sur un onglet « Ouvrir à côté » / « Séparer », barre centrale réglable, chaque moitié adapte ses tailles
 - [x] Accueil : bouton discussion temporaire (coin haut droit, comme Open WebUI)
+- [x] Rubrique Modèles refaite (2026-12-16) : « Mes modèles » en cartes (caractéristiques, capacités, appareils en pile d icônes + liste déroulante, tient avec beaucoup d edges), téléchargements en cours / interrompus en cartes ; « Ajouter un modèle » en écran à part (grande recherche, usages en pastilles) ; bouton API.
+- [ ] Capacités des modèles lues dans les métadonnées GGUF (aujourd hui devinées d après le nom).

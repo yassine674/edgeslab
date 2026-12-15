@@ -1,0 +1,273 @@
+// Modèles : deux écrans. « Mes modèles » montre le stock du PC en cartes (comme Open WebUI) :
+// caractéristiques, capacités, et sur quels edges chaque modèle se trouve (pile d'icônes, tient avec beaucoup d'edges).
+// « Ajouter un modèle » ouvre la recherche Hugging Face en grand.
+import { ArrowLeft, Brain, Code2, Eye, Image as ImageIcon, Mic, Wrench, FlaskConical, Link2, MessageSquare, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { api, estLLM, rechargerStock, toast, useEtat, type ModeleStock } from "../api";
+import { Copier, MarqueAppareil } from "../components/commun";
+import { LogoModele } from "../components/LogoModele";
+import { langueActuelle, t, useLangue } from "../i18n";
+import { lien, naviguer, octets, parametres, useRoute } from "../outils";
+import { Trouver } from "./Trouver";
+
+const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
+
+const nomSeul = (id: string) => id.split(":")[0].split("/").pop()!.replace(/-GGUF$/i, "");
+const quant = (id: string) => id.split(":")[1] ?? "";
+function famille(id: string) {
+  const n = nomSeul(id);
+  const f = n.match(/^[A-Za-z]+/)?.[0] ?? n;
+  return f.length <= 4 ? f.toUpperCase() === f ? f : f[0].toUpperCase() + f.slice(1) : f[0].toUpperCase() + f.slice(1);
+}
+// capacités, déduites du nom et de la fiche (comme les petites icônes de Cherry Studio)
+function capacites(m: ModeleStock) {
+  const n = m.id.toLowerCase();
+  const c: { cle: string; nom: string; court: string; I: typeof Brain }[] = [];
+  if (m.categorie === "parole") c.push({ cle: "parole", nom: "Parole (transcription)", court: "Parole", I: Mic });
+  if (m.categorie === "generation") c.push({ cle: "images", nom: "Création d'images", court: "Images", I: ImageIcon });
+  if (m.categorie === "image" || m.projecteur) c.push({ cle: "vision", nom: "Vision (lit les images)", court: "Vision", I: Eye });
+  if (/qwen3|qwen3\.5|qwen4|qwq|r1|think|reason|magistral|phi-4-reason|granite-4/.test(n)) c.push({ cle: "raison", nom: "Raisonnement", court: "Raisonnement", I: Brain });
+  if (/coder|code|sql|starcoder|devstral/.test(n)) c.push({ cle: "code", nom: "Code", court: "Code", I: Code2 });
+  if (m.categorie === "texte" && /qwen|llama-3|granite|lfm2|mistral|hermes|functionary/.test(n)) c.push({ cle: "outils", nom: "Appel d'outils", court: "Outils", I: Wrench });
+  return c;
+}
+
+const FILTRES = [
+  { cle: "", nom: "Tous" },
+  { cle: "texte", nom: "Texte" },
+  { cle: "image", nom: "Vision" },
+  { cle: "parole", nom: "Parole" },
+  { cle: "generation", nom: "Images" },
+];
+
+export function Collection() {
+  useLangue();
+  const stockTout = useEtat((e) => e.stock);
+  const appareils = useEtat((e) => e.appareils);
+  const [installations, setInstallations] = useState<{ appareil: string; modele: string }[]>([]);
+  const { parties, params } = useRoute();
+  const source = params.get("source") ?? "";
+  const [filtre, setFiltre] = useState("");
+  const [cherche, setCherche] = useState("");
+  const [api_, setApi] = useState(false);
+
+  useEffect(() => {
+    api<any>("/api/stock").then((r) => setInstallations(r.installations ?? [])).catch(() => {});
+  }, [stockTout.length]);
+
+  const taches = useEtat((e) => e.taches);
+  // téléchargements : en cours, et ceux coupés (on peut les reprendre tant que le modèle n'est pas arrivé)
+  const telech = Object.values(taches).filter((x) => ["telechargement", "quantification"].includes(x.type));
+  const enCours = telech.filter((x) => x.etat === "en_cours");
+  const dernieres = new Map(telech.sort((a, b) => a.cree - b.cree).map((x) => [x.modele, x]));
+  const coupes = [...dernieres.values()].filter((x) => x.etat === "erreur" && x.parametres?.depot && !stockTout.some((m) => m.id === x.modele));
+  async function reprendre(p: any) {
+    try { await api("/api/stock/preparer", { methode: "POST", corps: { depot: p.depot, format: p.format } }); } catch (e: any) { toast(e.message, "erreur"); }
+  }
+  const stock = stockTout.filter((m) => estLLM(m) || m.categorie === "parole" || m.categorie === "generation");
+  const edges = Object.values(appareils).filter((a) => a.statut === "approuve").sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne) || a.nom.localeCompare(b.nom));
+  const sur = (m: ModeleStock) => installations.filter((i) => i.modele === m.id).map((i) => appareils[i.appareil]).filter(Boolean);
+
+  const visibles = stock.filter((m) =>
+    (!source || installations.some((i) => i.modele === m.id && i.appareil === source)) &&
+    (!filtre || (m.categorie ?? "texte") === filtre) &&
+    (!cherche || m.id.toLowerCase().includes(cherche.toLowerCase())));
+  const groupes = useMemo(() => {
+    const g = new Map<string, ModeleStock[]>();
+    for (const m of visibles) g.set(famille(m.id), [...(g.get(famille(m.id)) ?? []), m]);
+    return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  }, [visibles]);
+
+  async function supprimer(m: ModeleStock) {
+    if (!confirm(fr(`Supprimer ${nomSeul(m.id)} ${quant(m.id)} du PC ? Il reste sur les appareils où il a été envoyé.`, `Delete ${nomSeul(m.id)} from the PC?`))) return;
+    try {
+      await api(`/api/stock?modele=${encodeURIComponent(m.id)}`, { methode: "DELETE" });
+      await rechargerStock();
+    } catch (e: any) {
+      toast(e.message, "erreur");
+    }
+  }
+
+
+
+  const vueRecherche = ["rechercher", "catalogue", "choisir"].includes(parties[1] ?? "");
+  const aller = (u: string) => naviguer(u);
+
+  const contexte = (n?: number) => (!n ? "" : n >= 1e6 ? `${Math.round(n / 1048576)}M` : `${Math.round(n / 1024)}K`);
+
+  // où est le modèle : une pile de petites icônes d'appareils (4 au plus, puis « +N »), qui tient avec beaucoup d'edges
+  const Pile = ({ m }: { m: ModeleStock }) => {
+    const ou = sur(m) as NonNullable<ReturnType<typeof sur>[number]>[];
+    if (!ou.length) return <span className="text-[12px] text-muted-foreground">{fr("Seulement sur le PC", "Only on the PC")}</span>;
+    const tourne = ou.find((a) => a.moteur?.modele === m.id && a.moteur?.etat === "pret");
+    return (
+      <span className="flex items-center gap-2" title={ou.map((a) => a.nom).join(", ")}>
+        <span className="flex -space-x-1.5">
+          {ou.slice(0, 4).map((a) => (
+            <span key={a.id} className="grid size-6 place-items-center rounded-full bg-[var(--popover)] ring-2 ring-background"><MarqueAppareil a={a} petite /></span>
+          ))}
+          {ou.length > 4 && <span className="grid size-6 place-items-center rounded-full bg-foreground/10 text-[10.5px] ring-2 ring-background">+{ou.length - 4}</span>}
+        </span>
+        <span className="text-[12px] text-foreground-secondary">{ou.length === 1 ? ou[0].nom : fr(`${ou.length} edges`, `${ou.length} edges`)}</span>
+        {tourne && <span className="size-1.5 rounded-full bg-green-500" title={fr(`Chargé sur ${tourne.nom}`, `Loaded on ${tourne.nom}`)} />}
+      </span>
+    );
+  };
+
+  const Carte = ({ m }: { m: ModeleStock }) => {
+    const ou = sur(m);
+    const fiche = `/modeles/fiche?depot=${encodeURIComponent(m.depot)}`;
+    const discuter = `/discuter?modele=${encodeURIComponent(m.id)}${ou[0] ? `&appareil=${ou[0]!.id}` : ""}`;
+    const regler = `/modeles/optimiser?depot=${encodeURIComponent(m.depot)}${ou[0] ? `&appareil=${ou[0]!.id}` : ""}`;
+    const tester = `/tests?modele=${encodeURIComponent(m.id)}`;
+    const ar = m.architecture ?? {};
+    const caract = [ar.nb_param ? parametres(ar.nb_param) : "", ar.experts ? `MoE ${ar.experts_actifs ? `${ar.experts_actifs}/` : ""}${ar.experts}` : "", ar.context_max ? fr(`contexte ${contexte(ar.context_max)}`, `${contexte(ar.context_max)} context`) : ""].filter(Boolean);
+    const action = (href: string, I: typeof Search, nom: string) => (
+      <a href={href} onClick={(e) => { e.stopPropagation(); lien(e, href); }} title={nom} aria-label={nom} className="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"><I size={14} strokeWidth={1.7} /></a>
+    );
+    const actions = (
+      <span className="flex rounded-[10px] border-[0.5px] border-border bg-popover p-0.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100 focus-within:opacity-100">
+        {m.categorie !== "embeddings" && action(discuter, MessageSquare, t("Discuter"))}
+        {action(regler, SlidersHorizontal, t("Régler"))}
+        {action(tester, FlaskConical, t("Tester"))}
+        <button type="button" onClick={() => supprimer(m)} title={t("Supprimer")} aria-label={t("Supprimer")} className="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-red-500/10 hover:text-red-500"><Trash2 size={14} strokeWidth={1.7} /></button>
+      </span>
+    );
+    const caps = capacites(m).map((c) => (
+      <span key={c.cle} title={c.nom} className="flex h-[22px] items-center gap-1 rounded-md bg-foreground/[0.06] px-1.5 text-[11.5px] text-foreground-secondary"><c.I size={12} strokeWidth={1.8} />{c.court}</span>
+    ));
+    const titre = (
+      <a href={fiche} onClick={(e) => lien(e, fiche)} className="flex min-w-0 items-center gap-3 !no-underline">
+        <span className="collection-logo"><LogoModele nom={nomSeul(m.id)} /></span>
+        <span className="min-w-0 leading-tight">
+          <span className="block truncate text-[14px] font-medium text-foreground">{nomSeul(m.id)}</span>
+          <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">{m.depot.split("/")[0]}</span>
+        </span>
+      </a>
+    );
+    return (
+      <div className="group relative flex flex-col rounded-2xl border-[0.5px] border-border bg-foreground/[0.02] p-4 hover:bg-foreground/[0.04]">
+        {titre}
+        <span className="absolute top-3 right-3">{actions}</span>
+        <div className="mt-3 text-[12.5px] text-foreground-secondary tabular-nums">{caract.join(" · ") || "\u00a0"}</div>
+        <div className="mt-2 flex min-h-[22px] flex-wrap gap-1">{caps}</div>
+        <div className="mt-3.5 flex items-center gap-2 border-t-[0.5px] border-border pt-3">
+          <span className="rounded-md bg-foreground/[0.06] px-1.5 py-0.5 text-[11.5px] text-foreground-secondary">{quant(m.id) || "–"}</span>
+          <span className="text-[12px] text-muted-foreground tabular-nums">{octets(m.taille_octets)}</span>
+          <span className="flex-1" />
+          <Pile m={m} />
+        </div>
+      </div>
+    );
+  };
+
+  // « Ajouter un modèle » : un écran à part, la recherche en grand (catalogue Hugging Face)
+  if (vueRecherche)
+    return (
+      <div className="flex h-full flex-col">
+        <div className="px-6 pt-4">
+          <button type="button" onClick={() => aller("/modeles")} className="flex h-8 items-center gap-1.5 rounded-lg px-2 text-[13px] text-foreground-secondary hover:bg-accent hover:text-foreground">
+            <ArrowLeft size={15} /> {fr("Mes modèles", "My models")}
+          </button>
+        </div>
+        <div className="min-h-0 flex-1"><Trouver plein /></div>
+      </div>
+    );
+
+
+  return (
+    <div className="h-full overflow-auto">
+      <div className="mx-auto w-full max-w-[1240px] px-8 pt-7 pb-12">
+        {/* en-tête : titre, résumé, et l'action principale bien visible */}
+        <div className="flex items-start gap-4">
+          <div className="min-w-0 flex-1">
+            <h1 style={{ margin: 0 }} className="text-[24px] font-semibold tracking-[-0.01em]">{fr("Mes modèles", "My models")}</h1>
+            <p style={{ margin: "4px 0 0" }} className="text-[13.5px] text-muted-foreground tabular-nums">
+              {fr(`${stock.length} modèles téléchargés sur le PC · ${octets(stock.reduce((s, m) => s + m.taille_octets, 0))}`, `${stock.length} models on the PC`)}
+            </p>
+          </div>
+          <div className="relative">
+            <button type="button" onClick={() => setApi(!api_)} title={fr("Utiliser ces modèles dans Open WebUI, des scripts ou un éditeur de code", "Use these models in other apps")}
+              className="flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] text-foreground-secondary hover:bg-accent hover:text-foreground"><Link2 size={15} /> API</button>
+            {api_ && (
+              <div className="absolute right-0 top-10 z-30 w-[340px] rounded-xl border-[0.5px] border-border bg-popover p-3 text-[12.5px] shadow-xl">
+                <div className="mb-2 text-muted-foreground">{fr("Adresse compatible OpenAI, pour Open WebUI, des scripts ou un éditeur de code", "OpenAI-compatible address")}</div>
+                <div className="flex items-center gap-2"><code className="flex-1 truncate rounded-md bg-foreground/5 px-2 py-1">{location.origin}/v1</code><Copier texte={`${location.origin}/v1`} /></div>
+              </div>
+            )}
+          </div>
+          <button type="button" onClick={() => aller("/modeles/rechercher")}
+            className="flex h-9 items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13.5px] font-medium text-white hover:opacity-90 dark:text-zinc-900">
+            <Plus size={16} /> {fr("Ajouter un modèle", "Add a model")}
+          </button>
+        </div>
+
+        {/* type de modèle : onglets ; à droite, le filtre par nom */}
+        <div className="mt-7 flex items-end gap-4 border-b-[0.5px] border-border">
+          {FILTRES.map((f) => {
+            const n = f.cle ? stock.filter((m) => (m.categorie ?? "texte") === f.cle).length : stock.length;
+            if (f.cle && !n) return null;
+            const actif = filtre === f.cle;
+            return (
+              <button key={f.cle} type="button" onClick={() => setFiltre(f.cle)}
+                className={`-mb-px flex h-9 items-center gap-1.5 border-b-2 px-0.5 text-[13.5px] ${actif ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+                {f.nom} <span className="text-[12px] opacity-60 tabular-nums">{n}</span>
+              </button>
+            );
+          })}
+          <span className="flex-1" />
+          <select value={source} onChange={(e) => naviguer(`/modeles${e.target.value ? `?source=${e.target.value}` : ""}`)}
+            className="mb-1.5 h-8 rounded-[10px] border-[0.5px] border-border bg-foreground/[0.03] px-2.5 text-[13px] text-foreground-secondary outline-none">
+            <option value="">{fr("Tous les appareils", "All devices")}</option>
+            {edges.map((a) => <option key={a.id} value={a.id}>{fr(`Sur ${a.nom}`, `On ${a.nom}`)}{a.en_ligne ? "" : fr(" (hors ligne)", " (offline)")}</option>)}
+          </select>
+          <label className="mb-1.5 flex h-8 w-[220px] items-center gap-2 rounded-[10px] border-[0.5px] border-border bg-foreground/[0.03] px-3 text-[13px]">
+            <Search size={14} className="text-muted-foreground" />
+            <input value={cherche} onChange={(e) => setCherche(e.target.value)} placeholder={fr("Filtrer par nom", "Filter by name")} className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground" />
+          </label>
+        </div>
+
+        {/* modèles par famille : en cartes, comme Open WebUI */}
+        <div className="mt-2">
+          {/* téléchargements en cours ou interrompus, puis une grille de cartes par famille */}
+          {(enCours.length > 0 || coupes.length > 0) && (
+            <div className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
+              {[...enCours, ...coupes].map((x) => (
+                <div key={x.id} className="flex flex-col rounded-2xl border-[0.5px] border-dashed border-border p-4">
+                  <div className="flex items-center gap-3">
+                    <span className="collection-logo"><LogoModele nom={nomSeul(x.modele ?? "")} /></span>
+                    <span className="min-w-0 leading-tight">
+                      <span className="block truncate text-[14px] font-medium">{nomSeul(x.modele ?? "")}</span>
+                      <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">{x.etat === "en_cours" ? fr("Téléchargement en cours", "Downloading") : fr("Téléchargement interrompu", "Download interrupted")}</span>
+                    </span>
+                  </div>
+                  <div className="mt-auto flex items-center gap-3 pt-5">
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/10"><span className="block h-full rounded-full bg-foreground/60" style={{ width: `${Math.max(3, x.progression * 100)}%` }} /></span>
+                    <span className="text-[12px] text-muted-foreground tabular-nums">{Math.round(x.progression * 100)} %</span>
+                    {x.etat !== "en_cours" && <button type="button" onClick={() => reprendre(x.parametres)} className="h-7 rounded-lg bg-foreground/10 px-2.5 text-[12.5px] hover:bg-foreground/15">{t("Reprendre")}</button>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {groupes.map(([f, ms]) => (
+            <div key={f}>
+              <div className="mt-6 mb-2.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
+                {f} <span className="font-normal opacity-70">{ms.length}</span>
+              </div>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
+                {ms.map((m) => <Carte key={m.id} m={m} />)}
+              </div>
+            </div>
+          ))}
+          {groupes.length === 0 && (
+            <div className="py-16 text-center text-[13.5px] text-muted-foreground">
+              {stock.length === 0 ? fr("Aucun modèle pour l'instant.", "No model yet.") : fr("Aucun modèle ici.", "No model here.")}
+              <div className="mt-3"><button type="button" onClick={() => aller("/modeles/rechercher")} className="rounded-[10px] bg-foreground px-3.5 py-2 text-[13px] font-medium text-white dark:text-zinc-900">{fr("Ajouter un modèle", "Add a model")}</button></div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

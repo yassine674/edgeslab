@@ -71,7 +71,7 @@ function Etat({ c }: { c: Carte }) {
   );
 }
 
-export function Trouver() {
+export function Trouver({ plein = false }: { plein?: boolean } = {}) {
   useLangue();
   const appareils = useEtat((e) => e.appareils);
   const [cibles, setCibles] = useState<Cible[]>([]);
@@ -154,7 +154,7 @@ export function Trouver() {
   return (
     <div className="cherry flex h-full min-h-0 flex-col bg-background text-foreground" data-testid="trouver-page">
       <div className="flex min-h-0 w-full flex-1 gap-6 px-4 pt-4">
-        <aside className="w-36 shrink-0 pt-1 lg:w-44" aria-label={fr("Usages", "Uses")}>
+        {!plein && <aside className="w-36 shrink-0 pt-1 lg:w-44" aria-label={fr("Usages", "Uses")}>
           <h2 className="mb-3 px-3 text-xs text-foreground-tertiary">{fr("Usages", "Uses")}</h2>
           <nav className="space-y-1">
             {USAGES.map(({ id, nom, icone: Icone }) => (
@@ -165,11 +165,29 @@ export function Trouver() {
               </Button>
             ))}
           </nav>
-        </aside>
+        </aside>}
         <main className="@container flex min-h-0 min-w-0 flex-1 flex-col">
-          <input value={saisie} onChange={(e) => setSaisie(e.target.value)} placeholder={fr("Rechercher un modèle…", "Search a model…")}
+          {plein && (
+            <div className="mx-auto mb-6 w-full max-w-[720px] pt-6 text-center">
+              <h1 style={{ margin: 0 }} className="text-[26px] font-semibold">{fr("Ajouter un modèle", "Add a model")}</h1>
+              <p style={{ margin: "6px 0 18px" }} className="text-[14px] text-muted-foreground">{fr("Cherchez sur Hugging Face. EdgesLab indique ce qui tient sur chaque appareil, puis le télécharge sur le PC.", "Search Hugging Face. EdgesLab shows what fits each device, then downloads it to the PC.")}</p>
+              <input value={saisie} onChange={(e) => setSaisie(e.target.value)} autoFocus placeholder={fr("Nom d'un modèle : Qwen, Llama, Gemma…", "Model name: Qwen, Llama, Gemma…")}
+                aria-label={fr("Rechercher un modèle", "Search a model")}
+                className="h-12 w-full rounded-2xl border-[0.5px] border-border bg-foreground/[0.04] px-5 text-[15px] outline-none placeholder:text-muted-foreground focus-visible:border-ring" />
+              <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+                {USAGES.map(({ id, nom, icone: Icone }) => (
+                  <button key={id} type="button" aria-pressed={id === usage} onClick={() => setUsage(id)}
+                    className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[13px] ${id === usage ? "bg-foreground/15 font-medium text-foreground" : "bg-foreground/5 text-foreground-secondary hover:bg-foreground/10"}`}>
+                    <Icone className="size-3.5" strokeWidth={1.7} />{fr(nom[0], nom[1])}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {plein && <div className="mb-1 text-[12px] text-muted-foreground">{fr("Pour quel appareil ?", "For which device?")}</div>}
+          {!plein && <input value={saisie} onChange={(e) => setSaisie(e.target.value)} placeholder={fr("Rechercher un modèle…", "Search a model…")}
             aria-label={fr("Rechercher un modèle", "Search a model")}
-            className="mb-3 h-10 w-full shrink-0 rounded-xl border border-border-subtle bg-background-subtle px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring" />
+            className="mb-3 h-10 w-full shrink-0 rounded-xl border border-border-subtle bg-background-subtle px-3 text-sm outline-none placeholder:text-muted-foreground focus-visible:border-ring" />}
           <MarketplaceCategoryFilter withAll={false} categories={cibles.map((c) => c.id)} category={cible?.id ?? ""} onCategoryChange={(id) => id && setPour(id)}
             categoryLabel={(id) => { const c = cibles.find((x) => x.id === id); return c ? `${c.nom} · ${octets(c.budget.utilisable)}` : id; }} />
           <ScrollArea className="-mt-[3px] -mr-4 -ml-[3px] min-h-0 flex-1" contentProps={{ className: "space-y-7 pt-[3px] pr-5 pb-4 pl-[3px]" }}>
