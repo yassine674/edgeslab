@@ -240,11 +240,9 @@ fn fermeture(app: AppHandle) {
 }
 
 fn main() {
-    // WebKitGTK sous Wayland : le rendu DMA-BUF fait clignoter l'ouverture (et a déjà planté l'appli) ; rendu classique
-    #[cfg(target_os = "linux")]
-    if std::env::var_os("WEBKIT_DISABLE_DMABUF_RENDERER").is_none() {
-        std::env::set_var("WEBKIT_DISABLE_DMABUF_RENDERER", "1");
-    }
+    // Rendu WebKitGTK par la carte graphique (DMA-BUF), laissé actif : défilement fluide, même mémoire et même
+    // processeur que le rendu logiciel (mesuré le 2026-12-16 : ~550 Mo dans les deux cas). Pour revenir au rendu
+    // logiciel en cas d'écran blanc ou de clignotement : WEBKIT_DISABLE_DMABUF_RENDERER=1 edgeslab-bureau
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -312,6 +310,8 @@ fn main() {
                     if let Some(reglages) = WebViewExt::settings(&v) {
                         reglages.set_enable_media_stream(true);
                         reglages.set_enable_webrtc(true);
+                        // défilement à la molette progressif (sinon WebKitGTK saute par crans selon le réglage du bureau)
+                        reglages.set_enable_smooth_scrolling(true);
                     }
                     v.connect_permission_request(|_, demande| {
                         if demande.is::<UserMediaPermissionRequest>() {

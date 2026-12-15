@@ -1,7 +1,7 @@
 // Modèles : deux écrans. « Mes modèles » montre le stock du PC en cartes (comme Open WebUI) :
 // caractéristiques, capacités, et sur quels edges chaque modèle se trouve (pile d'icônes, tient avec beaucoup d'edges).
 // « Ajouter un modèle » ouvre la recherche Hugging Face en grand.
-import { ArrowLeft, Brain, Code2, Eye, Image as ImageIcon, Mic, Wrench, FlaskConical, Link2, MessageSquare, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { ArrowLeft, ListFilter, Brain, Code2, Eye, Image as ImageIcon, Mic, Wrench, FlaskConical, Link2, MessageSquare, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, estLLM, rechargerStock, toast, useEtat, type ModeleStock } from "../api";
 import { Copier, MarqueAppareil } from "../components/commun";
@@ -32,6 +32,21 @@ function capacites(m: ModeleStock) {
   return c;
 }
 
+type Affichage = { regrouper: "famille" | "editeur" | "aucun"; tri: string; capacites: string[]; moe: boolean; tailleMax: number };
+const CLE_AFF = "edgeslab.modeles.affichage";
+const AFF_DEFAUT: Affichage = { regrouper: "famille", tri: "nom", capacites: [], moe: false, tailleMax: 0 };
+const TRIS: { cle: string; nom: string; f: (a: ModeleStock, b: ModeleStock) => number }[] = [
+  { cle: "nom", nom: "Nom", f: (a, b) => nomSeul(a.id).localeCompare(nomSeul(b.id)) },
+  { cle: "recent", nom: "Plus récent", f: (a, b) => b.cree - a.cree },
+  { cle: "taille", nom: "Plus léger", f: (a, b) => a.taille_octets - b.taille_octets },
+  { cle: "parametres", nom: "Plus de paramètres", f: (a, b) => (b.architecture?.nb_param ?? 0) - (a.architecture?.nb_param ?? 0) },
+  { cle: "contexte", nom: "Plus long contexte", f: (a, b) => (b.architecture?.context_max ?? 0) - (a.architecture?.context_max ?? 0) },
+];
+const CAPACITES = [
+  { cle: "raison", nom: "Raisonnement" }, { cle: "outils", nom: "Outils" }, { cle: "code", nom: "Code" }, { cle: "vision", nom: "Vision" },
+];
+const TAILLES = [{ v: 0, nom: "Toutes" }, { v: 1e9, nom: "≤ 1 Go" }, { v: 4e9, nom: "≤ 4 Go" }, { v: 8e9, nom: "≤ 8 Go" }];
+
 const FILTRES = [
   { cle: "", nom: "Tous" },
   { cle: "texte", nom: "Texte" },
@@ -49,6 +64,10 @@ export function Collection() {
   const source = params.get("source") ?? "";
   const [filtre, setFiltre] = useState("");
   const [cherche, setCherche] = useState("");
+  // affichage : regroupement, tri et critères, gardés d'une visite à l'autre
+  const [aff, setAffBrut] = useState<Affichage>(() => { try { return { ...AFF_DEFAUT, ...JSON.parse(localStorage.getItem(CLE_AFF) || "{}") }; } catch { return AFF_DEFAUT; } });
+  const setAff = (a: Partial<Affichage>) => { const n = { ...aff, ...a }; setAffBrut(n); try { localStorage.setItem(CLE_AFF, JSON.stringify(n)); } catch { /* stockage indisponible */ } };
+  const [menuAff, setMenuAff] = useState(false);
   const [api_, setApi] = useState(false);
 
   useEffect(() => {
@@ -71,12 +90,20 @@ export function Collection() {
   const visibles = stock.filter((m) =>
     (!source || installations.some((i) => i.modele === m.id && i.appareil === source)) &&
     (!filtre || (m.categorie ?? "texte") === filtre) &&
-    (!cherche || m.id.toLowerCase().includes(cherche.toLowerCase())));
+    (!cherche || m.id.toLowerCase().includes(cherche.toLowerCase())) &&
+    aff.capacites.every((c) => capacites(m).some((x) => x.cle === c)) &&
+    (!aff.moe || !!m.architecture?.experts) &&
+    (!aff.tailleMax || m.taille_octets <= aff.tailleMax));
   const groupes = useMemo(() => {
+    const tri = TRIS.find((x) => x.cle === aff.tri) ?? TRIS[0];
+    const ordre = [...visibles].sort(tri.f);
+    if (aff.regrouper === "aucun") return ordre.length ? [["", ordre] as [string, ModeleStock[]]] : [];
+    const cle = (m: ModeleStock) => (aff.regrouper === "editeur" ? m.depot.split("/")[0] : famille(m.id));
     const g = new Map<string, ModeleStock[]>();
-    for (const m of visibles) g.set(famille(m.id), [...(g.get(famille(m.id)) ?? []), m]);
-    return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [visibles]);
+    for (const m of ordre) g.set(cle(m), [...(g.get(cle(m)) ?? []), m]);
+    return [...g.entries()].sort((a, b) => a[0].localeCompare(b[0], undefined, { sensitivity: "base" }));
+  }, [visibles, aff]);
+  const nbCriteres = aff.capacites.length + (aff.moe ? 1 : 0) + (aff.tailleMax ? 1 : 0) + (aff.regrouper !== "famille" ? 1 : 0) + (aff.tri !== "nom" ? 1 : 0);
 
   async function supprimer(m: ModeleStock) {
     if (!confirm(fr(`Supprimer ${nomSeul(m.id)} ${quant(m.id)} du PC ? Il reste sur les appareils où il a été envoyé.`, `Delete ${nomSeul(m.id)} from the PC?`))) return;
@@ -216,6 +243,51 @@ export function Collection() {
             );
           })}
           <span className="flex-1" />
+          <div className="relative mb-1.5">
+            <button type="button" onClick={() => setMenuAff(!menuAff)} aria-expanded={menuAff}
+              className={`flex h-8 items-center gap-1.5 rounded-[10px] border-[0.5px] border-border px-2.5 text-[13px] ${nbCriteres ? "bg-foreground/10 text-foreground" : "bg-foreground/[0.03] text-foreground-secondary hover:text-foreground"}`}>
+              <ListFilter size={14} /> {fr("Affichage", "View")}{nbCriteres ? <span className="grid size-[18px] place-items-center rounded-full bg-foreground/15 text-[11px] tabular-nums">{nbCriteres}</span> : null}
+            </button>
+            {menuAff && <>
+              <div className="fixed inset-0 z-20" onClick={() => setMenuAff(false)} />
+              <div className="absolute right-0 top-10 z-30 w-[300px] rounded-xl border-[0.5px] border-border bg-popover p-3 text-[13px] shadow-xl">
+                {[
+                  [fr("Regrouper par", "Group by"), (
+                    <div className="flex gap-1">{([["famille", "Famille"], ["editeur", "Éditeur"], ["aucun", "Aucun"]] as const).map(([v, n]) => (
+                      <button key={v} type="button" onClick={() => setAff({ regrouper: v })} className={`h-7 flex-1 rounded-lg text-[12.5px] ${aff.regrouper === v ? "bg-foreground/15 font-medium" : "bg-foreground/5 text-foreground-secondary hover:bg-foreground/10"}`}>{n}</button>
+                    ))}</div>
+                  )],
+                  [fr("Trier par", "Sort by"), (
+                    <select value={aff.tri} onChange={(e) => setAff({ tri: e.target.value })} className="h-8 w-full rounded-lg border-[0.5px] border-border bg-foreground/[0.03] px-2 text-[12.5px] outline-none">
+                      {TRIS.map((x) => <option key={x.cle} value={x.cle}>{x.nom}</option>)}
+                    </select>
+                  )],
+                  [fr("Capacités", "Capabilities"), (
+                    <div className="flex flex-wrap gap-1">{CAPACITES.map((c) => {
+                      const on = aff.capacites.includes(c.cle);
+                      return <button key={c.cle} type="button" onClick={() => setAff({ capacites: on ? aff.capacites.filter((x) => x !== c.cle) : [...aff.capacites, c.cle] })}
+                        className={`h-7 rounded-lg px-2.5 text-[12.5px] ${on ? "bg-foreground/15 font-medium" : "bg-foreground/5 text-foreground-secondary hover:bg-foreground/10"}`}>{c.nom}</button>;
+                    })}</div>
+                  )],
+                  [fr("Taille", "Size"), (
+                    <div className="flex gap-1">{TAILLES.map((x) => (
+                      <button key={x.v} type="button" onClick={() => setAff({ tailleMax: x.v })} className={`h-7 flex-1 rounded-lg text-[12.5px] ${aff.tailleMax === x.v ? "bg-foreground/15 font-medium" : "bg-foreground/5 text-foreground-secondary hover:bg-foreground/10"}`}>{x.nom}</button>
+                    ))}</div>
+                  )],
+                ].map(([titre, corps], i) => (
+                  <div key={i} className="mb-3">
+                    <div className="mb-1.5 text-[11.5px] font-medium text-muted-foreground">{titre}</div>
+                    {corps}
+                  </div>
+                ))}
+                <label className="flex cursor-pointer items-center gap-2 text-[12.5px] text-foreground-secondary">
+                  <input type="checkbox" checked={aff.moe} onChange={(e) => setAff({ moe: e.target.checked })} />
+                  {fr("Seulement les mélanges d'experts (MoE)", "Mixture of experts only")}
+                </label>
+                {nbCriteres > 0 && <button type="button" onClick={() => setAff(AFF_DEFAUT)} className="mt-3 w-full rounded-lg py-1.5 text-[12.5px] text-muted-foreground hover:bg-foreground/5 hover:text-foreground">{fr("Rétablir l'affichage par défaut", "Reset")}</button>}
+              </div>
+            </>}
+          </div>
           <select value={source} onChange={(e) => naviguer(`/modeles${e.target.value ? `?source=${e.target.value}` : ""}`)}
             className="mb-1.5 h-8 rounded-[10px] border-[0.5px] border-border bg-foreground/[0.03] px-2.5 text-[13px] text-foreground-secondary outline-none">
             <option value="">{fr("Tous les appareils", "All devices")}</option>
@@ -252,9 +324,11 @@ export function Collection() {
           )}
           {groupes.map(([f, ms]) => (
             <div key={f}>
-              <div className="mt-6 mb-2.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
-                {f} <span className="font-normal opacity-70">{ms.length}</span>
-              </div>
+              {f ? (
+                <div className="mt-6 mb-2.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
+                  {f} <span className="font-normal opacity-70">{ms.length}</span>
+                </div>
+              ) : <div className="mt-5" />}
               <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
                 {ms.map((m) => <Carte key={m.id} m={m} />)}
               </div>

@@ -604,3 +604,6 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Accueil : bouton discussion temporaire (coin haut droit, comme Open WebUI)
 - [x] Rubrique Modèles refaite (2026-12-16) : « Mes modèles » en cartes (caractéristiques, capacités, appareils en pile d icônes + liste déroulante, tient avec beaucoup d edges), téléchargements en cours / interrompus en cartes ; « Ajouter un modèle » en écran à part (grande recherche, usages en pastilles) ; bouton API.
 - [ ] Capacités des modèles lues dans les métadonnées GGUF (aujourd hui devinées d après le nom).
+- [x] Appli bureau : défilement à la molette progressif (WebKitGTK enable-smooth-scrolling)
+- [x] Appli bureau : rendu par la carte graphique (DMA-BUF) réactivé ; mesuré même RAM (~550 Mo) et même processeur que le rendu logiciel, défilement fluide
+- [x] Mes modèles : menu « Affichage » (regrouper par famille / éditeur / aucun, tri, capacités, taille, MoE), gardé d une visite à l autre
