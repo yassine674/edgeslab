@@ -92,7 +92,7 @@ export function Techniques({ modele, speculatif, setSpeculatif, plan, couches, s
         <span className={ico}><Rabbit size={16} strokeWidth={1.7} /></span>
         <span className="min-w-0 flex-1">
           <span className="block text-[13.5px] font-medium">{fr("Décodage spéculatif", "Speculative decoding")}</span>
-          <span className={sous}>
+          <span className="block text-[11.5px] leading-snug text-muted-foreground">
             {!b ? fr("Recherche du brouillon…", "Looking for a draft…")
               : b.etat === "aucun" ? fr("Aucun brouillon : ni publié avec ce modèle, ni petit modèle de sa famille dans le stock", "No draft: none published with this model, no small model of its family in stock")
               : [b.etat === "famille" ? `${fr("Brouillon", "Draft")} ${b.brouillon?.nom ?? ""} (${octets(b.brouillon?.taille_octets ?? 0)})` : `${fr("Brouillon", "Draft")} ${octets(b.brouillon?.taille_octets ?? 0)}`,
