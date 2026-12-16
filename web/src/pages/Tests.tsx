@@ -1,16 +1,20 @@
-import { BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskConical, Layers, MemoryStick, Play, ScrollText, Send, SlidersHorizontal, Square, Timer, Zap } from "lucide-react";
+import { ChevronDown, Info, CircleCheck, OctagonAlert, TriangleAlert, BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskConical, Layers, MemoryStick, Play, ScrollText, Send, SlidersHorizontal, Square, Timer, Zap } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, estLLM, suivreTache, toast, useEtat, type Tache } from "../api";
 import { Raisonnement, type LigneRz } from "../components/Raisonnement";
 import { Barre, MarqueAppareil, ModeleQuiTient } from "../components/commun";
 import { Groupe, Rangee } from "../components/Fluent";
-import { Constats, compteConstats } from "../components/Constats";
 import { Barres, Courbe } from "../components/graphiques";
 import { langueActuelle, nomTest, questionTest, t, useLangue } from "../i18n";
 import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, sourcePuissance, surAppareil, useRoute } from "../outils";
 import { DebitEnvoi } from "../components/DebitEnvoi";
 import { EtatTache } from "./Accueil";
 import { Statut } from "../components/Statut";
+import { ExpliTest, METHODE } from "../components/ExpliTest";
+import { LogoTest } from "../components/Logos";
+import { LogoDepot } from "../components/LogoDepot";
+import { IconeEdge } from "../components/IconeEdge";
+const QUESTION_TYPE: Record<string, string> = { rapide: "vitesse", general: "vitesse", energie: "vitesse", contexte_long: "conversation", limite_memoire: "conversation", chauffe: "endurance", demarrage: "endurance", optimisation: "reglages", quantification: "reglages", gpu: "reglages" };
 
 const BASE = ["rapide", "general"];
 const CIBLES = ["contexte_long", "limite_memoire", "chauffe", "gpu", "demarrage", "energie"];
@@ -349,6 +353,8 @@ function RaisonnementOptimisation({ x, r, etape, onInterrompre }: { x: Tache; r:
   );
 }
 
+const fr2 = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
+
 export function DetailTest({ id, integre = false }: { id: string; integre?: boolean }) {
   useLangue();
   const taches = useEtat((e) => e.taches);
@@ -397,18 +403,18 @@ export function DetailTest({ id, integre = false }: { id: string; integre?: bool
       />}
       <div className={integre ? "" : "page"}>
         <div className={integre ? "" : "contenu"}>
-          <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-            {a && <MarqueAppareil a={a} />}
-            <div>
-              <h2 className="titre-page" style={{ margin: 0 }}>
-                {nomTest(type)} · {nomModele(x.modele)}
-              </h2>
-              <p className="sous-titre">
-                {questionTest(type)} {a?.nom} · {depuis(x.cree)}
-              </p>
+          <div className="flex items-center gap-3.5">
+            <LogoTest question={QUESTION_TYPE[type] ?? "vitesse"} taille={46} />
+            <div className="min-w-0 flex-1">
+              <h2 className="m-0 truncate text-[20px] font-semibold tracking-[-0.015em]">{nomTest(type)}{METHODE[type] && <span title={METHODE[type][0]} className="ml-2 inline-block cursor-help align-middle text-muted-foreground"><Info size={15} /></span>}</h2>
+              <div className="mt-1 flex min-w-0 items-center gap-1.5 text-[12.5px] text-muted-foreground">
+                <LogoDepot depot={x.modele ?? ""} taille={15} /><span className="truncate">{nomModele(x.modele)}</span>
+                <span className="opacity-40">·</span><IconeEdge taille={15} /><span className="shrink-0">{a?.nom ?? x.appareil}</span>
+                <span className="opacity-40">·</span><span className="shrink-0">{depuis(x.cree)}</span>
+              </div>
             </div>
-            <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
-              {integre && x.etat === "en_cours" && <button className="btn petit" onClick={() => api(`/api/taches/${id}/annuler`, { corps: {} })}><Square size={12} /> {t("Annuler")}</button>}
+            <span style={{ display: "flex", gap: 8, alignItems: "center" }}>
+              {x.etat === "en_cours" && <button className="btn petit" onClick={() => api(`/api/taches/${id}/annuler`, { corps: {} })}><Square size={12} /> {t("Annuler")}</button>}
               {integre ? <Statut x={x} /> : <EtatTache x={x} />}
             </span>
           </div>
@@ -416,38 +422,47 @@ export function DetailTest({ id, integre = false }: { id: string; integre?: bool
           {type === "optimisation" && x.etat === "en_cours" && <RaisonnementOptimisation x={x} r={r} etape={etape} onInterrompre={() => api(`/api/taches/${id}/annuler`, { corps: {} })} />}
           {x.etat === "en_cours" && etape && type !== "optimisation" && <p className="faible petit" style={{ marginTop: 12 }}>{etape}</p>}
           {x.etat === "erreur" && (
-            <div className="erreur-bloc" style={{ marginTop: 16, display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", justifyContent: "space-between" }}>
-              {x.message}
+            <div className="mt-6 overflow-hidden rounded-2xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
+              <Signal niveau="probleme" titre={langueActuelle() === "fr" ? "Le test n'a pas abouti" : "The test did not finish"}><span>{x.message}</span></Signal>
               {x.resultat?.code === "trop_gros" && x.appareil && <ModeleQuiTient cible={x.appareil} />}
             </div>
           )}
 
-          {r.diagnostic && <DiagnosticTest liste={r.diagnostic} />}
-
-          {(r.memoire_octets || r.estime_octets) && <EstimeMesure r={r} couleur={a ? identite(a.id) : "var(--el-accent)"} />}
-
-          {(r.ecriture_tokens_s != null || r.score != null) && (
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 1, background: "var(--hairline)", border: "1px solid var(--hairline)", borderRadius: 12, overflow: "hidden", marginTop: 22 }}>
-              {[
-                [t("Score"), r.score != null ? `${r.score}` : "–", "/ 100"],
-                [t("Écriture"), nombre(r.ecriture_tokens_s, 1), "tokens/s"],
-                [t("Lecture"), nombre(r.prefill_tokens_s, 0), "tokens/s"],
-                [t("Premier mot"), duree(r.ttft_s), ""],
-                [t("Mémoire mesurée"), octets(r.memoire_octets ?? r.ram_max_octets), ""],
-                [t("Énergie"), r.joules_par_token ? nombre(r.joules_par_token, 2) : "–", r.joules_par_token ? `J/token${r.source_puissance ? ` · ${sourcePuissance(r.source_puissance, langueActuelle() === "fr")}` : ""}` : langueActuelle() === "fr" ? "non mesurable" : "not measurable"],
-              ].map(([titre, v, u]) => (
-                <div key={titre} style={{ background: "var(--el-card)", padding: "14px 16px" }}>
-                  <div className="tres-faible petit">{titre}</div>
-                  <div className="num" style={{ fontSize: 20, fontWeight: 560 }}>
-                    {v} <span className="tres-faible" style={{ fontSize: 12 }}>{u}</span>
+          {(() => {
+            const evol = <ResultatSpecifique type={type} r={r} pts={pts} couleur={a ? identite(a.id) : "var(--el-accent)"} />;
+            const aEvol = ["contexte_long", "chauffe", "gpu", "quantification", "limite_memoire", "demarrage", "general", "energie"].includes(type);
+            const parties = [
+              (() => {
+                const tc = r.temp_max_c != null ? [fr2("Température max", "Peak temperature"), nombre(r.temp_max_c, 0), "°C"] : null;
+                const kp: (string[] | null)[] =
+                  type === "chauffe" ? [[fr2("Vitesse au début", "Start speed"), nombre(r.debut_tokens_s, 1), "tok/s"], [fr2("Vitesse à la fin", "End speed"), nombre(r.fin_tokens_s, 1), "tok/s"], [fr2("Perte", "Loss"), r.baisse_pct > 0 ? `−${Math.round(r.baisse_pct)}` : "0", "%"], tc, r.bridage != null ? [fr2("Bridage", "Throttling"), r.bridage ? fr2("oui", "yes") : fr2("non", "no"), ""] : null]
+                  : type === "demarrage" ? [[fr2("À froid", "Cold"), duree(r.froid_s), ""], [fr2("À chaud", "Warm"), duree(r.chaud_s), ""]]
+                  : type === "limite_memoire" ? [[fr2("Contexte max", "Max context"), entier(r.contexte_max_ok), "tokens"]]
+                  : ["rapide", "general", "energie"].includes(type) ? [[t("Écriture"), nombre(r.ecriture_tokens_s, 1), "tok/s"], [t("Lecture"), nombre(r.prefill_tokens_s, 0), "tok/s"], [t("Premier mot"), duree(r.ttft_s), ""], [t("Mémoire"), octets(r.memoire_octets ?? r.ram_max_octets), ""], tc, r.joules_par_token ? [t("Énergie"), nombre(r.joules_par_token, 2), "J/token"] : null, r.score != null ? ["Score", `${r.score}`, "/ 100"] : null]
+                  : [];
+                const l = kp.filter(Boolean) as string[][];
+                if (!l.length) return null;
+                return { id: "resultats", titre: t("Résultats"), corps: <div className="grid gap-3">
+                  <div className="grid grid-cols-[repeat(auto-fit,minmax(120px,1fr))] gap-y-3 rounded-2xl border-[0.5px] border-border px-5 py-3.5 dark:border-white/[0.08] dark:bg-white/[0.025]">
+                    {l.map(([titre, v, u]) => (
+                      <div key={titre}><div className="text-[11.5px] text-muted-foreground">{titre}</div><div className="mt-0.5 text-[21px] font-semibold tabular-nums tracking-[-0.01em]">{v} <span className="text-[12px] font-normal text-muted-foreground">{u}</span></div></div>
+                    ))}
                   </div>
-                </div>
-              ))}
-            </div>
+                  {["rapide", "general", "energie"].includes(type) && (r.memoire_octets || r.estime_octets) && <EstimeMesure r={r} couleur="var(--foreground)" />}
+                </div> };
+              })(),
+              aEvol && { id: "evolution", titre: fr2("Schéma", "Chart"), corps: <div className="[&_.section-tete>h2]:hidden [&>.section]:mt-0 [&_.section-tete]:mb-2">{evol}</div> },
+              x.etat === "termine" && { id: "explication", titre: fr2("Explication", "Explanation"), corps: <ExpliTest type={type} r={r} pts={pts} ram={a?.mesure?.ram_totale} /> },
+              r.diagnostic && { id: "diagnostic", titre: t("Diagnostic"), corps: <DiagnosticTest liste={r.diagnostic} nom={type === "chauffe" ? "Chauffe" : type === "gpu" ? "Carte graphique" : undefined} /> },
+              (pts.length > 0 || r.reglages || r.essais) && { id: "details", titre: "", corps: <details className="group">
+                <summary className="flex cursor-pointer list-none items-center gap-3 [&::-webkit-details-marker]:hidden">
+                  <span className="text-[14px] font-semibold">{fr2("Détails", "Details")}</span>
+                  <ChevronDown size={16} className="text-muted-foreground transition-transform group-open:rotate-180" />
+                </summary>
+          {type === "limite_memoire" && r.essais && (
+            <div className="cadre mt-3"><table className="donnees"><thead><tr><th className="d">{t("Contexte")}</th><th className="d">{t("Mémoire estimée")}</th><th className="d">{t("Mémoire mesurée")}</th><th className="d">{t("Écriture")}</th></tr></thead>
+              <tbody>{r.essais.map((e: any) => <tr key={e.contexte}><td className="num d">{entier(e.contexte)}</td><td className="num d">≈ {octets(e.estime_octets)}</td><td className="num d">{octets(e.memoire_octets)}</td><td className="num d">{e.ecriture_tokens_s ? `${nombre(e.ecriture_tokens_s, 1)} tok/s` : "–"}</td></tr>)}</tbody></table></div>
           )}
-
-          <ResultatSpecifique type={type} r={r} pts={pts} couleur={a ? identite(a.id) : "var(--el-accent)"} />
-
           {pts.length > 0 && (
             <div className="section">
               <div className="section-tete">
@@ -487,10 +502,26 @@ export function DetailTest({ id, integre = false }: { id: string; integre?: bool
             </div>
           )}
           {r.reglages && (
-            <p className="tres-faible petit num" style={{ marginTop: 16 }}>
-              {t("Réglages")} : ctx {r.reglages.contexte} · KV {r.reglages.type_k} · ub {r.reglages.micro_lot} · t {r.reglages.threads} · ngl {r.reglages.couches_gpu}
-            </p>
+            <div className="mt-5 flex flex-wrap items-center gap-1.5 text-[12px]">
+              <span className="mr-1 text-muted-foreground">{t("Réglages")}</span>
+              {[["Context", r.reglages.contexte], ["KV cache", r.reglages.type_k], ["Micro-batch", r.reglages.micro_lot], ["Threads", r.reglages.threads], ["GPU layers", r.reglages.couches_gpu]].map(([n, v]) => (
+                <span key={n} className="rounded-full bg-foreground/[0.05] px-2.5 py-1 tabular-nums"><span className="text-muted-foreground">{n}</span> {v ?? "–"}</span>
+              ))}
+            </div>
           )}
+          </details> },
+            ].filter(Boolean) as { id: string; titre: string; corps: React.ReactNode }[];
+            return (
+              <>
+                {parties.map((p) => (
+                  <section key={p.id} className="mt-7">
+                    {p.titre && <h2 className="m-0 mb-2.5 text-[14px] font-semibold">{p.titre}</h2>}
+                    {p.corps}
+                  </section>
+                ))}
+              </>
+            );
+          })()}
         </div>
       </div>
     </>
@@ -498,23 +529,31 @@ export function DetailTest({ id, integre = false }: { id: string; integre?: bool
 }
 
 // ce qui a freiné l'appareil pendant le test (un constat par cause, le plus grave gardé)
-function DiagnosticTest({ liste }: { liste: any[] }) {
-  const compte = compteConstats(liste);
+function Signal({ niveau, titre, children }: { niveau: "ok" | "attention" | "probleme"; titre: string; children?: React.ReactNode }) {
+  const [I, teinte] = niveau === "ok" ? [CircleCheck, "#10b981"] : niveau === "probleme" ? [OctagonAlert, "#ef4444"] : [TriangleAlert, "#f59e0b"];
   return (
-    <div className="section">
-      <div className="section-tete">
-        <h2>{t("Diagnostic")}</h2>
-        {compte ? <span className={`etiquette ${compte.classe}`}>{compte.texte}</span> : <span className="etiquette ok">{t("Rien à signaler")}</span>}
+    <div className="flex gap-3.5 px-4 py-3.5">
+      <span className="grid size-8 shrink-0 place-items-center rounded-[10px]" style={{ background: `color-mix(in srgb, ${teinte} 14%, transparent)`, color: teinte }}><I size={16} strokeWidth={2} /></span>
+      <div className="min-w-0 flex-1 pt-0.5">
+        <div className="text-[13.5px] font-medium">{titre}</div>
+        {children && <div className="mt-1 grid gap-1 text-[12.5px] leading-[1.5] text-muted-foreground">{children}</div>}
       </div>
-      {compte ? (
-        <div className="cadre cadre-corps">
-          <Constats liste={liste} />
-        </div>
-      ) : (
-        <p className="faible petit" style={{ margin: 0 }}>
-          {t("Ni swap, ni bridage, ni coupure d'alimentation pendant ce test : l'appareil a tourné à plein régime.")}
-        </p>
-      )}
+    </div>
+  );
+}
+
+function DiagnosticTest({ liste, nom }: { liste: any[]; nom?: string }) {
+  const fr = langueActuelle() === "fr";
+  return (
+    <div>
+      <div className="divide-y-[0.5px] divide-border overflow-hidden rounded-2xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
+        {liste.length ? liste.map((c, i) => (
+          <Signal key={`${c.code}-${i}`} niveau={c.niveau === "probleme" ? "probleme" : "attention"} titre={c.titre}>
+            <span>{c.detail}</span>
+            {c.conseil && liste[i + 1]?.conseil !== c.conseil && !(nom && c.conseil.includes(nom)) && <span className="text-foreground/70">{c.conseil}</span>}
+          </Signal>
+        )) : <Signal niveau="ok" titre={fr ? "Rien à signaler" : "Nothing to report"}><span>{t("Ni swap, ni bridage, ni coupure d'alimentation pendant ce test : l'appareil a tourné à plein régime.")}</span></Signal>}
+      </div>
     </div>
   );
 }
@@ -526,9 +565,9 @@ function EstimeMesure({ r, couleur }: { r: any; couleur: string }) {
     [t("Écriture"), r.vitesse_estimee ?? null, r.ecriture_tokens_s ?? null, (v) => `${nombre(v, 1)} tok/s`],
   ];
   return (
-    <section className="cadre" style={{ marginTop: 22 }}>
-      <div className="cadre-tete">{t("Estimé contre mesuré")}</div>
-      <div className="cadre-corps" style={{ display: "grid", gap: 16 }}>
+    <section className="mt-6">
+      <div className="mb-2.5 text-[14px] font-semibold">{t("Estimé contre mesuré")}</div>
+      <div className="grid gap-4 rounded-2xl border-[0.5px] border-border px-5 py-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
         {lignes.map(([nom, est, mes, f]) => {
           const max = Math.max(est ?? 0, mes ?? 0, 1e-9);
           return (
@@ -646,7 +685,7 @@ function ResultatSpecifique({ type, r, pts, couleur }: { type: string; r: any; p
           {r.baisse_pct != null && <span className="aide num">−{nombre(r.baisse_pct, 0)} %</span>}
         </div>
         <div className="cadre cadre-corps">
-          <Courbe series={[{ nom: "écriture", couleur, points: pts.map((p) => ({ x: p.contexte_tokens ?? p.tokens_prompt, y: p.ecriture_tokens_s })) }]} unitX="tokens" unitY="tok/s" />
+          <Courbe hauteur={170} series={[{ nom: "écriture", couleur, points: pts.map((p) => ({ x: p.contexte_tokens ?? p.tokens_prompt, y: p.ecriture_tokens_s })) }]} unitX="tokens" unitY="tok/s" />
         </div>
       </div>
     );
@@ -658,9 +697,9 @@ function ResultatSpecifique({ type, r, pts, couleur }: { type: string; r: any; p
           {r.baisse_pct != null && <span className="aide num">{nombre(r.debut_tokens_s, 1)} → {nombre(r.fin_tokens_s, 1)} tok/s</span>}
           {r.bridage && <span className="etiquette trop">{fr ? "bridage détecté" : "throttling detected"}</span>}
         </div>
-        <div className="cadre cadre-corps" style={{ display: "grid", gap: 16 }}>
-          <Courbe series={[{ nom: "tok/s", couleur, points: pts.map((p) => ({ x: p.t_s ?? 0, y: p.ecriture_tokens_s })) }]} unitX="s" unitY="tok/s" pointsVisibles={false} />
-          {pts.some((p) => p.temp_max_c) && <Courbe hauteur={150} series={[{ nom: "°C", couleur: "var(--warn)", points: pts.filter((p) => p.temp_max_c).map((p) => ({ x: p.t_s ?? 0, y: p.temp_max_c })) }]} unitX="s" unitY="°C" pointsVisibles={false} />}
+        <div className="cadre cadre-corps grid gap-3">
+          <Courbe hauteur={170} series={[{ nom: "tok/s", couleur, points: pts.map((p) => ({ x: p.t_s ?? 0, y: p.ecriture_tokens_s })) }]} unitX="s" unitY="tok/s" pointsVisibles={false} />
+          {pts.some((p) => p.temp_max_c) && <Courbe hauteur={120} series={[{ nom: "°C", couleur: "var(--warn)", points: pts.filter((p) => p.temp_max_c).map((p) => ({ x: p.t_s ?? 0, y: p.temp_max_c })) }]} unitX="s" unitY="°C" pointsVisibles={false} />}
         </div>
       </div>
     );
@@ -718,33 +757,17 @@ function ResultatSpecifique({ type, r, pts, couleur }: { type: string; r: any; p
             </span>
           )}
         </div>
-        <div className="cadre">
-          <table className="donnees">
-            <thead>
-              <tr>
-                <th className="d">{t("Contexte")}</th>
-                <th className="d">{t("Mémoire estimée")}</th>
-                <th className="d">{t("Mémoire mesurée")}</th>
-                <th className="d">{t("Écriture")}</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {r.essais.map((e: any) => (
-                <tr key={e.contexte}>
-                  <td className="num d">{entier(e.contexte)}</td>
-                  <td className="num d">≈ {octets(e.estime_octets)}</td>
-                  <td className="num d">{octets(e.memoire_octets)}</td>
-                  <td className="num d">{e.ecriture_tokens_s ? `${nombre(e.ecriture_tokens_s, 1)} tok/s` : "–"}</td>
-                  <td className="d">
-                    <span className={`etiquette ${e.resultat === "ok" ? "ok" : e.resultat === "swap" ? "juste" : "trop"}`}>
-                      {e.resultat === "ok" ? "OK" : e.resultat === "swap" ? "swap" : e.resultat === "evite" ? (fr ? "évité (estimation)" : "skipped (estimate)") : t("Erreur")}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="cadre cadre-corps grid gap-2">
+          {(() => { const mx = Math.max(...r.essais.map((e: any) => e.memoire_octets ?? e.estime_octets ?? 0)); return r.essais.map((e: any) => {
+            const v = e.memoire_octets ?? e.estime_octets ?? 0, ok = e.resultat === "ok";
+            return (
+              <div key={e.contexte} className="grid grid-cols-[64px_1fr_70px] items-center gap-3 text-[12.5px]">
+                <span className="num text-right text-muted-foreground">{entier(e.contexte)}</span>
+                <div className="h-2.5 rounded-full bg-foreground/[0.05]"><div className="h-full rounded-full" style={{ width: `${(v / mx) * 100}%`, background: ok ? "var(--foreground)" : e.resultat === "swap" ? "#f59e0b" : "#ef4444", opacity: ok ? 0.75 : 1 }} /></div>
+                <span className="num">{octets(v)}</span>
+              </div>
+            ); }); })()}
+          <div className="mt-1 text-[11.5px] text-muted-foreground">{fr ? "Mémoire occupée selon la taille du contexte (tokens)" : "Memory used by context size (tokens)"}</div>
         </div>
       </div>
     );

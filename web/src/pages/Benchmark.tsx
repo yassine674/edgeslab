@@ -301,14 +301,16 @@ function Comparaison({ ids, liste, cible }: { ids: string[]; liste: Tache[]; cib
   ];
   return (
     <div className="grid gap-5">
-      <div className="text-[22px] font-semibold tracking-[-0.015em]">{fr("Comparaison", "Comparison")}</div>
+      <div><div className="text-[22px] font-semibold tracking-[-0.015em]">{fr("Comparaison", "Comparison")}</div><div className="mt-1 text-[13px] text-muted-foreground">{fr(`${xs.length} tests côte à côte`, `${xs.length} tests side by side`)}</div></div>
       <div className="overflow-hidden rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
         <table className="w-full text-[13px]">
           <thead><tr className="border-b-[0.5px] border-border">
             <th />
             {xs.map((x) => { const c = cible(x); return (
-              <th key={x.id} className="px-4 py-3 text-left font-normal">
-                <span className="flex items-center gap-2"><LogoDepot depot={x.modele ?? ""} taille={22} /><span className="min-w-0"><span className="flex items-center gap-1.5 truncate font-medium">{c.logo(15)}{c.nom}</span><span className="block truncate text-[11.5px] text-muted-foreground">{nomModele(x.modele ?? "")} · {nomBench(x)}</span></span></span>
+              <th key={x.id} className="px-4 py-4 text-left font-normal">
+                <span className="flex items-center gap-2.5"><LogoTest question={x.type === "benchmark_cnx" ? "vitesse" : QUESTION_DE[x.sous_type ?? ""]?.id ?? "vitesse"} taille={32} />
+                  <span className="min-w-0"><span className="flex items-center gap-1.5 truncate text-[13px] font-medium">{c.logo(14)}{c.nom}</span>
+                  <span className="flex items-center gap-1.5 truncate text-[11.5px] text-muted-foreground"><LogoDepot depot={x.modele ?? ""} taille={12} />{nomModele(x.modele ?? "")}</span></span></span>
               </th>); })}
           </tr></thead>
           <tbody>{lignes.map(([nom, f, fmt, haut]) => {
@@ -316,16 +318,21 @@ function Comparaison({ ids, liste, cible }: { ids: string[]; liste: Tache[]; cib
             const meilleur = vals.length > 1 ? (haut ? Math.max(...vals) : Math.min(...vals)) : null;
             return (
               <tr key={nom} className="border-b-[0.5px] border-border last:border-0">
-                <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{nom}</td>
+                <td className="whitespace-nowrap px-5 py-4 text-[12.5px] text-muted-foreground">{nom}</td>
                 {xs.map((x) => { const v = f(x); return (
-                  <td key={x.id} className={`px-4 py-3 tabular-nums ${v != null && v === meilleur ? "font-semibold" : ""}`}>
-                    {v == null ? <span className="text-muted-foreground">–</span> : <span className="inline-flex items-center gap-2">{fmt(v)}{meilleur != null && v !== meilleur && haut && <span className="text-[11px] text-muted-foreground">{Math.round((100 * v) / meilleur)} %</span>}</span>}
+                  <td key={x.id} className={`px-4 py-4 tabular-nums ${v != null && v === meilleur ? "font-semibold" : ""}`}>
+                    {v == null ? <span className="text-muted-foreground">–</span> : (() => {
+                      const max = Math.max(...vals), f = haut ? v / max : Math.min(...vals) / v;
+                      return (<div className="grid gap-1.5">
+                        <span className="flex items-baseline gap-2">{fmt(v)}{haut && meilleur != null && v !== meilleur && <span className="text-[11px] font-normal text-muted-foreground">{Math.round(100 * f)} %</span>}</span>
+                        {haut && <span className="h-1 w-full max-w-[160px] overflow-hidden rounded-full bg-foreground/[0.07]"><span className="block h-full rounded-full" style={{ width: `${Math.max(4, 100 * f)}%`, background: v === meilleur ? "var(--foreground)" : "color-mix(in srgb, var(--foreground) 35%, transparent)" }} /></span>}
+                      </div>);
+                    })()}
                   </td>); })}
               </tr>);
           })}</tbody>
         </table>
       </div>
-      <p className="text-[12px] text-muted-foreground">{fr("En gras : la meilleure valeur de chaque ligne. Comparez de préférence des résultats de la question Vitesse sur le même modèle.", "Bold: the best value on each row. Ideally compare Speed results on the same model.")}</p>
     </div>
   );
 }
