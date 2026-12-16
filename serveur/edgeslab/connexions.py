@@ -384,6 +384,39 @@ class Connexions:
         return self.taches.lancer("telechargement", travail, appareil=f"cnx:{id_}", modele=nom,
                                   parametres={"depot": depot, "format": format_, "connexion": id_})
 
+    def benchmark(self, id_, modele, repetitions=3):
+        """Mesure une machine API comme un edge : un prompt court (écriture) et un prompt long (~1000 tokens, lecture),
+        plusieurs fois chacun. Un identifiant unique en tête de chaque prompt empêche le moteur de réutiliser son cache."""
+        c = self._connexion(id_)
+        repetitions = max(1, min(10, int(repetitions or 3)))
+        paragraphe = ("Edge devices run language models close to the data. Memory bandwidth, quantization and the KV cache "
+                      "decide how fast tokens are read and written. ")
+        prompts = {"court": "Explain in five sentences why the sky is blue.",
+                   "long": paragraphe * 34 + "\nSummarize the text above in three sentences."}
+
+        async def travail(ctx):
+            essais = []
+            total = 2 * repetitions
+            for type_, texte in prompts.items():
+                for i in range(repetitions):
+                    await ctx.progression(len(essais) / total, {"etape": type_, "essai": i + 1, "repetitions": repetitions, "essais": essais}, force=True)
+                    nonce = f"[run {uuid.uuid4().hex[:8]}] "
+
+                    async def rien(_m, _p):
+                        pass
+                    r = await self.generer(id_, modele, [{"role": "user", "content": nonce + texte}], rien, origine="benchmark",
+                                           reglages={"temperature": 0, "max_tokens": 128})
+                    m = r["mesures"]
+                    essais.append({"type": type_, "ttft": m["ttft_s"], "lecture": m["prefill_tokens_s"], "ecriture": m["ecriture_tokens_s"],
+                                   "n_prompt": m["n_prompt"], "n_gen": m["n_gen"], "duree": m["duree_s"]})
+            med = lambda t, k: (statistics.median(v) if (v := [e[k] for e in essais if e["type"] == t and e[k]]) else None)
+            resume = {t: {k: med(t, k) for k in ("ttft", "lecture", "ecriture", "n_prompt")} for t in prompts}
+            return {"connexion": id_, "nom": c["nom"], "moteur": (c.get("infos") or {}).get("moteur"), "modele": modele,
+                    "repetitions": repetitions, "essais": essais, "resume": resume}
+
+        return self.taches.lancer("benchmark_cnx", travail, appareil=f"cnx:{id_}", modele=modele,
+                                  parametres={"connexion": id_, "repetitions": repetitions})
+
     def lancer_reponse(self, discussion_id, contenu, relancer=False):
         d = self.stockage.discussion(discussion_id)
         if not d:

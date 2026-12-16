@@ -5,6 +5,8 @@ import { Barre } from "../components/commun";
 import { Constats } from "../components/Constats";
 import { langueActuelle, nomTest, t, useLangue } from "../i18n";
 import { depuis, lien, naviguer, nomModele, useRoute } from "../outils";
+import { BenchApi } from "../components/BenchApi";
+import { useConnexions } from "../components/Connexions";
 import { Resultats } from "./Tableau";
 import { Lanceur } from "./Tests";
 
@@ -31,6 +33,8 @@ export function Benchmark() {
 
   const cible = params.get("appareil") ?? approuves.find((a) => a.en_ligne)?.id ?? approuves[0]?.id ?? "";
   const groupe = groupes.find((g) => `groupe:${g.id}` === cible);
+  const connexions = useConnexions();
+  const cnx = cible.startsWith("cnx:") ? connexions.find((c) => `cnx:${c.id}` === cible) : undefined;
   const adresse = (o: string, c = cible) => `/benchmark/${o}${c ? `?appareil=${encodeURIComponent(c)}` : ""}`;
 
   return (
@@ -52,6 +56,9 @@ export function Benchmark() {
                     {g.nom} · {fr ? "groupe" : "group"}
                   </option>
                 ))}
+                {connexions.length > 0 && <optgroup label={fr ? "Machines API" : "API machines"}>
+                  {connexions.map((c) => <option key={c.id} value={`cnx:${c.id}`}>{c.nom} · {c.infos?.moteur}</option>)}
+                </optgroup>}
               </select>
             )}
             <span className="faible petit">{onglet[fr ? 3 : 4]}</span>
@@ -73,6 +80,10 @@ export function Benchmark() {
                 {t("Appareils")}
               </a>
             </p>
+          ) : cible.startsWith("cnx:") ? (
+            !cnx ? null : onglet[0] === "tester" ? <BenchApi c={cnx} /> : (
+              <p className="faible">{fr ? "Une machine API gère elle-même son moteur : on peut la mesurer (onglet Tester), mais pas changer ses réglages ni la dépanner d'ici." : "An API machine runs its own engine: you can measure it (Test tab), but not tune or troubleshoot it from here."}</p>
+            )
           ) : onglet[0] === "depanner" ? (
             <Depanner ids={groupe ? groupe.membres : [cible]} />
           ) : onglet[0] === "optimiser" && groupe ? (

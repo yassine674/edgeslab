@@ -1801,6 +1801,16 @@ async def api_connexions_telecharger(id_: str, corps: dict):
     return {"tache": etat.connexions.telecharger(id_, corps.get("depot", ""), corps.get("format"))}
 
 
+@app.post("/api/connexions/{id_}/benchmark")
+async def api_connexions_benchmark(id_: str, corps: dict):
+    return {"tache": etat.connexions.benchmark(id_, corps.get("modele") or "", corps.get("repetitions") or 3)}
+
+
+@app.get("/api/connexions/{id_}/benchmarks")
+async def api_connexions_benchmarks(id_: str):
+    return [t for t in etat.stockage.taches(f"cnx:{id_}", "benchmark_cnx", 20) if t.get("etat") == "termine"]
+
+
 @app.get("/api/connexions/{id_}/stats")
 async def api_connexions_stats(id_: str, periode: str = "7j"):
     return etat.connexions.stats(id_, periode)
