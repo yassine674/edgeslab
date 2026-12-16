@@ -4710,3 +4710,8 @@ html.volet main[data-ui="app.content"] { border: 0; border-radius: 0; box-shadow
 
 /* Mes modèles (moule Cherry) : logo de famille compact */
 .collection-logo .logo-modele { width: 34px; height: 34px; border-radius: 9px; font-size: 13px; }
+
+/* Ajouter un modèle : part de la jauge mémoire qui dépasse l'appareil */
+.jauge-depasse {
+  background: repeating-linear-gradient(-45deg, color-mix(in srgb, currentColor 45%, transparent) 0 2px, transparent 2px 5px);
+}

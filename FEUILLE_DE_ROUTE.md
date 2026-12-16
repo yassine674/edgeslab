@@ -603,6 +603,8 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Écran partagé (2026-12-15) : bouton sur l accueil (nouvelle discussion à droite), clic droit sur un onglet « Ouvrir à côté » / « Séparer », barre centrale réglable, chaque moitié adapte ses tailles
 - [x] Accueil : bouton discussion temporaire (coin haut droit, comme Open WebUI)
 - [x] Rubrique Modèles refaite (2026-12-16) : « Mes modèles » en cartes (caractéristiques, capacités, appareils en pile d icônes + liste déroulante, tient avec beaucoup d edges), téléchargements en cours / interrompus en cartes ; « Ajouter un modèle » en écran à part (grande recherche, usages en pastilles) ; bouton API.
+- [x] Ajouter un modèle : classement « adapté à l edge » (vitesse estimée, taille utile, techniques GQA/MoE/hybride/MLA/fenêtre glissante, popularité), pastilles capacités et techniques, jauge mémoire grise (dépassement hachuré), menu Filtres (architecture, taille, contexte, vitesse minimum 2 tok/s par défaut), mode groupe choisi au plus rapide (équilibrage, découpage, disque) ou forcé.
+- [ ] Techniques lues dans les métadonnées GGUF (aujourd hui devinées d après l architecture).
 - [ ] Capacités des modèles lues dans les métadonnées GGUF (aujourd hui devinées d après le nom).
 - [x] Appli bureau : défilement à la molette progressif (WebKitGTK enable-smooth-scrolling)
 - [x] Appli bureau : rendu par la carte graphique (DMA-BUF) réactivé ; mesuré même RAM (~550 Mo) et même processeur que le rendu logiciel, défilement fluide

@@ -35,6 +35,7 @@ from . import repartition as RP
 from .execution import sans_dotprod_au_calcul
 from . import estimation as E
 from . import optimisation as O
+from . import adapte as AD
 from . import moteurs as MO
 from . import ssh as S
 from .appareils import Concentrateur, ErreurAppareil, commande_json
@@ -884,7 +885,8 @@ ORDRE_RELACHE = ("langue", "licence", "moe", "capacites", "parametres")
 
 @app.get("/api/explorer")
 async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: str = "", langue: str = "", moe: bool = False,
-                       tri: str = "", curseur: str = "", cap: str = "", pour: str = "", tient: str = "", usage: str = ""):
+                       tri: str = "", curseur: str = "", cap: str = "", pour: str = "", tient: str = "", usage: str = "",
+                       techno: str = "", params: str = "", ctx_min: int = 0, vitesse_min: float = 0, mode: str = ""):
     """Explorer : la recherche de Hugging Face (GGUF), avec ses filtres. La phrase tapée est d'abord comprise (recherche.py) :
     taille, langue, licence, MoE, tri, capacités, appareil et mémoire deviennent des filtres, rendus dans `puces` avec les
     mots qui les ont déclenchés. Ce qui reste est cherché dans les noms ; 3 mots ou plus, ou un thème connu, sont cherchés
@@ -918,6 +920,8 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
 
     reste = c["reste"]
     # avec des mots : les plus téléchargés d'abord (la tendance remonte des dépôts d'essai sans rapport)
+    adapte = tri in ("", "adapte") and not lu.get("tri")
+    tri = "" if tri == "adapte" else tri
     tri_choisi = tri if tri else lu.get("tri") or ("downloads" if reste else "trendingScore")
 
     async def chercher():
@@ -949,6 +953,20 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
                              and not re.search(r"(?i)(tts|asr|whisper|embed|rerank|image-\d|diffusion|flux)", x["depot"]))
 
     r["resultats"] = [x for x in r["resultats"] if pertinent(x)]
+    voulues = [t for t in techno.split(",") if t]
+
+    def garder(x):
+        """Filtres de la recherche : techniques, tranche de taille, contexte minimum, vitesse minimum."""
+        x["techniques"] = AD.techniques(x)
+        if cible and x.get("nb_param"):
+            x["modes"] = AD.modes(x, cible)
+            x["mode"] = AD.choisir(x["modes"], mode or None)
+            x["score"] = AD.score(x, x["mode"])
+        return (all(t in x["techniques"] for t in voulues) and AD.tranche(x.get("nb_param"), params)
+                and (not ctx_min or (x.get("contexte") or 0) >= ctx_min)
+                and (not vitesse_min or not cible or ((x.get("mode") or {}).get("vitesse") or 0) >= vitesse_min))
+
+    r["resultats"] = [x for x in r["resultats"] if garder(x)]
 
     def estimer(liste):
         # verdict immédiat d'après le nombre de paramètres (Q4 ≈ 0,6 octet, Q2 ≈ 0,35) ; la fiche l'affine ensuite
@@ -969,7 +987,10 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
                 s = await etat.catalogue.explorer(q=reste, tri=tri_choisi, curseur=r["suivant"], limite=50, **filtres())
             except ErreurCatalogue:
                 break
-            r = {**r, "resultats": r["resultats"] + estimer([x for x in s["resultats"] if pertinent(x)]), "suivant": s["suivant"]}
+            r = {**r, "resultats": r["resultats"] + estimer([x for x in s["resultats"] if pertinent(x) and garder(x)]),
+                 "suivant": s["suivant"]}
+    if adapte and cible:
+        r["resultats"].sort(key=lambda x: -(x.get("score") or -99))
     puces = [{**p, "relache": p["cle"] in relache or (p["cle"].startswith("cap:") and "capacites" in relache)} for p in c["puces"]]
     return {**r, "compris": lu.get("capacites", []), "puces": puces, "reste": reste, "appareil": c["appareil"],
             "depot": c["depot"], "memoire_max": lu.get("memoire_max"), "tri": tri_choisi, "relache": relache}
@@ -1319,7 +1340,7 @@ def _appareils_de_recherche(choisi=None):
     for g in etat.stockage.groupes():
         membres = [tous[m] for m in g["membres"] if m in tous]
         if len(membres) >= 2:
-            groupes.append({**GD.groupe(membres)[0], "id": f"groupe:{g['id']}", "nom": g["nom"]})
+            groupes.append({**GD.groupe(membres)[0], "id": f"groupe:{g['id']}", "nom": g["nom"], "membres": membres})
     return [a for a in list(tous.values()) + groupes if not choisi or a["id"] == choisi]
 
 
