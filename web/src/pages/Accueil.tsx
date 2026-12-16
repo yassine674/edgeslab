@@ -8,7 +8,7 @@ import { LogoActivite, LogoAppareil, LogoGroupe, LogoPC, type Activite } from ".
 import { Techniques } from "../components/Techniques";
 import { langueActuelle, nomTest, t, useLangue } from "../i18n";
 import { depuis, lien, naviguer, nomModele } from "../outils";
-import { MenuAppareils, useMenu } from "./Discussion";
+import { MenuAppareils, MenuModeles, useMenu } from "./Discussion";
 import { ouvrirConnexion, useConnexions } from "../components/Connexions";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
@@ -96,7 +96,19 @@ function Saisie({ approuves, groupes, temporaire }: { approuves: Appareil[]; gro
   // une connexion (API) comme appareil : son premier modèle visible répond
   const [reseau, setReseau] = useState<any[]>([]);
   useEffect(() => { api<any[]>("/api/connexions/modeles").then(setReseau, () => {}); }, []);
-  const cnxModele = appareil.startsWith("cnx:") ? reseau.find((m) => `cnx:${m.connexion}` === appareil && !m.hors_ligne) : null;
+  // modèle du réseau choisi (« cnx:<connexion>|<modèle> »), sinon le premier de la connexion choisie comme appareil
+  const cnxModele = modele.startsWith("cnx:") ? reseau.find((m) => `cnx:${m.connexion}|${m.id}` === modele)
+    : appareil.startsWith("cnx:") ? reseau.find((m) => `cnx:${m.connexion}` === appareil && !m.hors_ligne) : null;
+  const choisirAppareil = (v: string) => {
+    setAppareil(v);
+    if (v.startsWith("cnx:")) { const m = reseau.find((x) => `cnx:${x.connexion}` === v && !x.hors_ligne); if (m) setModele(`cnx:${m.connexion}|${m.id}`); }
+    else if (modele.startsWith("cnx:")) setModele(textes[0]?.id ?? "");
+  };
+  const choisirModele = (v: string) => {
+    setModele(v);
+    if (v.startsWith("cnx:")) setAppareil(`cnx:${v.slice(4).split("|")[0]}`);
+    else if (appareil.startsWith("cnx:")) setAppareil(approuves.find((x) => x.en_ligne)?.id ?? approuves[0]?.id ?? "");
+  };
   const enLigne = groupe ? groupe.membres.some((id: string) => appareils[id]?.en_ligne) : !!appareils[cible]?.en_ligne;
   const pret = cnxModele ? !!texte.trim() && !envoi : !!texte.trim() && !!choisi && !!appareil && enLigne && brouillonOk && !envoi;
   const icone = "flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground";
@@ -149,7 +161,9 @@ function Saisie({ approuves, groupes, temporaire }: { approuves: Appareil[]; gro
               </div>
             )}
           </div>
-          <MenuAppareils appareils={approuves} groupes={groupes} valeur={appareil} onChange={setAppareil} modele={modele} compat={compat} />
+          {textes.length + reseau.length > 0 && <MenuModeles petit modeles={appareil.startsWith("cnx:") ? [] : textes} valeur={modele} onChange={choisirModele} compat={compat}
+            reseau={appareil.startsWith("cnx:") ? reseau.filter((m) => `cnx:${m.connexion}` === appareil) : reseau} />}
+          <MenuAppareils appareils={approuves} groupes={groupes} valeur={appareil} onChange={choisirAppareil} modele={modele} compat={compat} />
         </div>
         <div className="flex items-center gap-1">
           <Dictee appareil={cible} enLigne={enLigne} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />

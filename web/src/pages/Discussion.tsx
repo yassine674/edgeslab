@@ -161,7 +161,7 @@ export function useMenu() {
 
 
 // Choix du modèle (en-tête) : ceux déjà sur l'edge d'abord, puis ceux du PC ; à droite, chargé / vitesse / ne tient pas
-function MenuModeles({ modeles, valeur, onChange, compat, reseau = [] }: { modeles: any[]; valeur: string; onChange: (v: string) => void; compat: Record<string, any> | null; edge: string; reseau?: any[] }) {
+export function MenuModeles({ modeles, valeur, onChange, compat, reseau = [], petit = false }: { modeles: any[]; valeur: string; onChange: (v: string) => void; compat: Record<string, any> | null; edge?: string; reseau?: any[]; petit?: boolean }) {
   const { ouvert, setOuvert, ref, place } = useMenu();
   const [filtre, setFiltre] = useState("");
   // modèles servis par une connexion (moteur joint par son adresse) : valeur « cnx:<connexion>|<modèle> »
@@ -192,7 +192,7 @@ function MenuModeles({ modeles, valeur, onChange, compat, reseau = [] }: { model
   };
   return (
     <div ref={ref} className="relative">
-      <button type="button" className="flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[16px] font-medium hover:bg-accent" aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
+      <button type="button" className={`flex items-center gap-1.5 hover:bg-accent ${petit ? "h-8 rounded-full px-2.5 text-[13px]" : "h-9 rounded-lg px-2.5 text-[16px] font-medium"}`} aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)}>
         <span>{choisi ? nomModele(choisi.id) : fr("Choisir un modèle", "Pick a model")}</span>
         {choisi?.format && !nomModele(choisi.id).includes(choisi.format) && <span className="text-[14px] font-normal text-muted-foreground">{choisi.format}</span>}
         <ChevronDown size={16} className="text-muted-foreground" />

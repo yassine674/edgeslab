@@ -7,6 +7,7 @@ import { api, toast, useEtat } from "../api";
 import { langueActuelle, useLangue } from "../i18n";
 import { lien, octets, vitesse } from "../outils";
 import { MarqueAppareil } from "../components/commun";
+import { IconeGroupe } from "../components/IconeEdge";
 import { MarqueConnexion, useConnexions, type Connexion } from "../components/Connexions";
 
 const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
@@ -45,8 +46,12 @@ const MODES: Record<string, [string, string]> = {
   memoire: ["En mémoire", "In memory"], equilibrage: ["Équilibré", "Balanced"], decoupage: ["Découpé", "Split"], streaming: ["Streaming disque", "Disk streaming"],
 };
 
-type Filtres = { techno: string[]; params: string; ctx_min: number; vitesse_min: number; mode: string; tri: string };
-const FILTRES_DEFAUT: Filtres = { techno: [], params: "", ctx_min: 0, vitesse_min: 2, mode: "", tri: "adapte" };
+type Filtres = { techno: string[]; params: string; ctx_min: number; vitesse_min: number; mode: string; tri: string; theme: string };
+const FILTRES_DEFAUT: Filtres = { techno: [], params: "", ctx_min: 0, vitesse_min: 2, mode: "", tri: "adapte", theme: "" };
+// spécialités : le mot ajouté à la recherche est reconnu par le serveur (thèmes de guide.py)
+const THEMES: [string, string, string][] = [["uncensored", "Sans censure", "Uncensored"], ["roleplay", "Jeu de rôle", "Roleplay"], ["math", "Maths", "Maths"],
+  ["medical", "Médecine", "Medicine"], ["cybersecurity", "Cybersécurité", "Cybersecurity"], ["translation", "Traduction", "Translation"],
+  ["function-calling", "Appel d'outils", "Tool use"], ["sql", "SQL", "SQL"], ["legal", "Droit", "Law"], ["finance", "Finance", "Finance"]];
 
 const milliards = (n: number) => `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0).replace(".", fr(",", "."))} B`;
 const actifs = (r: Resultat) => r.moe ? r.depot.match(/A(\d+(?:\.\d+)?)B\b/i)?.[1] : undefined;
@@ -92,7 +97,7 @@ export function Trouver() {
   useEffect(() => { const m = setTimeout(() => setQ(saisie.trim()), 300); return () => clearTimeout(m); }, [saisie]);
   const [f, setF] = useState<Filtres>(FILTRES_DEFAUT);
   const changer = (x: Partial<Filtres>) => setF((v) => ({ ...v, ...x }));
-  const nbFiltres = f.techno.length + (f.params ? 1 : 0) + (f.ctx_min ? 1 : 0) + (f.vitesse_min !== 2 ? 1 : 0) + (f.mode ? 1 : 0) + (f.tri !== "adapte" ? 1 : 0);
+  const nbFiltres = f.techno.length + (f.params ? 1 : 0) + (f.ctx_min ? 1 : 0) + (f.vitesse_min !== 2 ? 1 : 0) + (f.mode ? 1 : 0) + (f.tri !== "adapte" ? 1 : 0) + (f.theme ? 1 : 0);
 
   // recherche : Hugging Face, jugée et classée par le serveur pour l'appareil choisi
   const [liste, setListe] = useState<Resultat[] | null>(null);
@@ -106,7 +111,7 @@ export function Trouver() {
     setEchec(false);
     const cap = USAGES.find((u) => u.id === usage)?.cap ?? "";
     const p = Object.entries({
-      q, cap, pour: api_ ? "" : cible.id, tient: api_ ? "" : "1", usage: usage === "tous" ? "" : usage, techno: f.techno.join(","), params: f.params,
+      q: [q, f.theme].filter(Boolean).join(" "), cap, pour: api_ ? "" : cible.id, tient: api_ ? "" : "1", usage: usage === "tous" ? "" : usage, techno: f.techno.join(","), params: f.params,
       ctx_min: f.ctx_min ? String(f.ctx_min) : "", vitesse_min: f.vitesse_min ? String(f.vitesse_min) : "", mode: f.mode, tri: f.tri,
     }).filter(([, v]) => v);
     api<{ resultats: Resultat[]; debit_disque_go_s?: number }>(`/api/explorer?${new URLSearchParams(p)}`)
@@ -192,7 +197,8 @@ export function Trouver() {
           <p style={{ margin: "6px 0 18px" }} className="text-[14px] text-muted-foreground">{fr("Cherchez sur Hugging Face. EdgesLab classe ce qui tourne le mieux sur l'appareil choisi, puis le télécharge sur le PC.", "Search Hugging Face. EdgesLab ranks what runs best on the chosen device, then downloads it to the PC.")}</p>
           <input value={saisie} onChange={(e) => setSaisie(e.target.value)} autoFocus placeholder={fr("Nom d'un modèle : Qwen, Llama, Gemma…", "Model name: Qwen, Llama, Gemma…")}
             aria-label={fr("Rechercher un modèle", "Search a model")}
-            className="h-12 w-full rounded-2xl border-[0.5px] border-border bg-foreground/[0.04] px-5 text-[15px] !outline-none transition-colors placeholder:text-muted-foreground focus:border-foreground/25 focus:bg-foreground/[0.055]" />
+            style={{ outline: "none", boxShadow: "none" }}
+            className="h-12 w-full rounded-2xl border-0 bg-foreground/[0.05] px-5 text-[15px] !outline-none transition-colors placeholder:text-muted-foreground focus:bg-foreground/[0.07] focus-visible:!outline-none focus-visible:!ring-0" />
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             {USAGES.map(({ id, nom, icone: Icone }) => (
               <button key={id} type="button" aria-pressed={id === usage} onClick={() => setUsage(id)}
@@ -208,12 +214,12 @@ export function Trouver() {
           <div className="relative">
             <button type="button" onClick={() => setMenuApp(!menuApp)} className="flex h-8 items-center gap-2 rounded-[10px] border-[0.5px] border-border bg-foreground/[0.03] px-2 text-[13px] hover:bg-foreground/[0.06]">
               {api_ ? <><MarqueConnexion genre={api_.genre} />{api_.nom} <span className="text-muted-foreground">· API · {api_.infos.moteur}</span></> : <>
-              {cible && appareils[cible.id] ? <span className="grid size-5 place-items-center"><MarqueAppareil a={appareils[cible.id]} petite /></span> : <Layers size={14} />}
+              {cible?.groupe ? <IconeGroupe taille={16} className="text-foreground-secondary" /> : cible && appareils[cible.id] ? <span className="grid size-5 place-items-center"><MarqueAppareil a={appareils[cible.id]} petite /></span> : <Layers size={14} />}
               {cible?.nom ?? "—"} <span className="text-muted-foreground">· {cible ? libre(cible) : ""}</span></>}
               <ChevronDown size={14} className="text-muted-foreground" />
             </button>
             {menuApp && <>
-              <div className="fixed inset-0 z-20" onClick={() => setMenuApp(false)} />
+              <div className="fixed inset-0 z-20" onClick={() => setMenuApp(false)} onWheel={() => setMenuApp(false)} />
               <div className="absolute left-0 top-10 z-30 w-[280px] rounded-xl border-[0.5px] border-border bg-popover p-1 text-[13px] shadow-xl">
                 {cibles.map((c) => {
                   const a = appareils[c.id];
@@ -221,7 +227,7 @@ export function Trouver() {
                     <button key={c.id} type="button" onClick={() => { setPour(c.id); setApi(null); setMenuApp(false); }}
                       className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left ${!api_ && cible?.id === c.id ? "bg-accent" : "hover:bg-foreground/5"}`}>
                       <span className="relative grid size-7 shrink-0 place-items-center rounded-lg bg-foreground/5">
-                        {a ? <><MarqueAppareil a={a} petite /><span className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-[var(--popover)] ${a.en_ligne ? "bg-green-500" : "bg-zinc-400"}`} /></> : <Layers size={15} className="text-muted-foreground" />}
+                        {c.groupe ? <IconeGroupe taille={18} className="text-foreground-secondary" /> : a ? <><MarqueAppareil a={a} petite /><span className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-[var(--popover)] ${a.en_ligne ? "bg-green-500" : "bg-zinc-400"}`} /></> : <Layers size={15} className="text-muted-foreground" />}
                       </span>
                       <span className="min-w-0 flex-1 leading-tight">
                         <span className="block truncate">{c.nom}</span>
@@ -255,10 +261,12 @@ export function Trouver() {
               {nbFiltres > 0 && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-foreground px-1 text-[11px] font-medium text-white dark:text-zinc-900">{nbFiltres}</span>}
             </button>
             {menuFiltres && <>
-              <div className="fixed inset-0 z-20" onClick={() => setMenuFiltres(false)} />
-              <div className="absolute right-0 top-10 z-30 w-[380px] divide-y-[0.5px] divide-border rounded-xl border-[0.5px] border-border bg-popover py-1 text-[13px] shadow-xl">
+              <div className="fixed inset-0 z-20" onClick={() => setMenuFiltres(false)} onWheel={() => setMenuFiltres(false)} />
+              <div className="absolute right-0 top-10 z-30 max-h-[min(640px,calc(100vh-180px))] w-[380px] overflow-auto overscroll-contain divide-y-[0.5px] divide-border rounded-xl border-[0.5px] border-border bg-popover py-1 text-[13px] shadow-xl">
                 {groupeFiltre(fr("Classer par", "Sort by"), [["adapte", fr("Adapté à l'edge", "Edge fit")], ["downloads", fr("Populaires", "Popular")], ["lastModified", fr("Récents", "Recent")]].map(([k, t]) => (
                   <button key={k} type="button" className={choix(f.tri === k)} onClick={() => changer({ tri: k })}>{t}</button>)))}
+                {groupeFiltre(fr("Spécialité", "Specialty"), THEMES.map(([k, f1, e1]) => (
+                  <button key={k} type="button" className={choix(f.theme === k)} onClick={() => changer({ theme: f.theme === k ? "" : k })}>{fr(f1, e1)}</button>)))}
                 {groupeFiltre(fr("Architecture", "Architecture"), Object.entries(TECHNIQUES).map(([k, t]) => {
                   const on = f.techno.includes(k);
                   return <button key={k} type="button" title={fr(...t.nom)} className={`${choix(on)} flex items-center gap-1`} onClick={() => changer({ techno: on ? f.techno.filter((x) => x !== k) : [...f.techno, k] })}><t.I size={12} />{t.court}</button>;

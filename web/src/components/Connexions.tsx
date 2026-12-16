@@ -12,7 +12,12 @@ import { MarqueAppareil } from "./commun";
 
 const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
 // palette de l'application : gris neutres (zinc), comme le reste de l'interface
-const C = { fonce: "#27272a", moyen: "#71717a", clair: "#a1a1aa", pale: "#e4e4e7", trait: "#3f3f46" };
+const PALETTES = {
+  clair: { fonce: "#27272a", moyen: "#71717a", clair: "#a1a1aa", pale: "#d4d4d8", trait: "#3f3f46", aire: "#a1a1aa" },
+  sombre: { fonce: "#f4f4f5", moyen: "#a1a1aa", clair: "#71717a", pale: "#52525b", trait: "#e4e4e7", aire: "#71717a" },
+};
+// lue à chaque rendu : suit le thème clair ou sombre de l'application
+const C = new Proxy({} as typeof PALETTES.clair, { get: (_, k: string) => PALETTES[document.documentElement.classList.contains("dark") ? "sombre" : "clair"][k as keyof typeof PALETTES.clair] });
 
 type Modele = { id: string; nom: string; famille?: string | null; quant?: string | null; taille?: number | null; contexte?: number | null; params?: string | null; editeur?: string | null };
 type Infos = { url: string; type: string; moteur: string; version?: string | null; modeles: Modele[]; latence_ms?: number; cle_requise?: boolean; acceleration?: string | null; hote?: string; nom_machine?: string | null; deja?: boolean; ce_pc?: boolean };
@@ -21,6 +26,8 @@ type Requete = { id: number; modele: string; origine: string; n_prompt: number; 
 type Stats = { n: number; serie: { debut: number; ecriture: number | null; ttft: number | null; n: number }[]; ecriture_mediane: number | null; ttft_mediane: number | null; ttft_tranches: number[]; anatomie: Record<"reseau" | "attente" | "prefill" | "generation", number | null>; total_moyen: number | null; recentes: Requete[] };
 type Direct = { modele: Modele | null; contexte?: number | null; vram?: number | null; memoire?: number | null; slots_total?: number; slots_occupes?: number; derniere: Requete | null };
 
+// « hf.co/bartowski/SmolLM2-135M-Instruct-GGUF:Q4_0 » -> « SmolLM2-135M-Instruct »
+const nomCourt = (id: string) => id.replace(/^(hf\.co|huggingface\.co)\/[^/]+\//, "").replace(/-GGUF/i, "").replace(/:[^:]+$/, (q) => (id.startsWith("hf.co") ? "" : q));
 const adresse = (url: string) => url.replace(/^https?:\/\//, "");
 const local = (url: string) => /^(https?:\/\/)?(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|localhost)/.test(url);
 const nombre = (x: number | null | undefined, d = 1) => (x == null ? "–" : x.toLocaleString(langueActuelle(), { maximumFractionDigits: d }));
@@ -34,8 +41,8 @@ const GENRES = ["pc", "portable", "jetson", "raspberry", "pro"];
 function Bascule({ actif, changer, label }: { actif: boolean; changer: (v: boolean) => void; label: string }) {
   return (
     <button type="button" role="switch" aria-checked={actif} aria-label={label} onClick={() => changer(!actif)}
-      className="relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors" style={{ background: actif ? C.fonce : "color-mix(in srgb, var(--foreground) 16%, transparent)" }}>
-      <span className="absolute top-[2px] size-[14px] rounded-full bg-white shadow-sm transition-[left] duration-200" style={{ left: actif ? 14 : 2 }} />
+      className="relative h-[18px] w-[30px] shrink-0 rounded-full transition-colors" style={{ background: actif ? "var(--foreground)" : "color-mix(in srgb, var(--foreground) 18%, transparent)" }}>
+      <span className="absolute top-[2px] size-[14px] rounded-full bg-popover shadow-sm transition-[left] duration-200" style={{ left: actif ? 14 : 2 }} />
     </button>
   );
 }
@@ -69,7 +76,7 @@ function Vitesse({ s }: { s: Stats }) {
     <div className="relative">
       <svg viewBox={`0 0 ${L} ${H}`} className="block w-full" onMouseLeave={() => setSurvol(null)}
         onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setSurvol(Math.round(((e.clientX - r.left) / r.width) * (pts.length - 1))); }}>
-        <defs><linearGradient id="cnx-aire" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={C.clair} stopOpacity={0.55} /><stop offset="1" stopColor={C.clair} stopOpacity={0.04} /></linearGradient></defs>
+        <defs><linearGradient id="cnx-aire" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stopColor={C.aire} stopOpacity={0.45} /><stop offset="1" stopColor={C.aire} stopOpacity={0.03} /></linearGradient></defs>
         {[0.25, 0.5, 0.75].map((f) => <line key={f} x1={0} x2={L} y1={H * f} y2={H * f} stroke="currentColor" strokeOpacity={0.06} />)}
         {aire && <path d={aire} fill="url(#cnx-aire)" />}
         {avec.length > 1 && <polyline points={ligne} fill="none" stroke={C.trait} strokeWidth={1.6} strokeLinejoin="round" />}
@@ -269,7 +276,7 @@ function Detail({ c, modifier, supprimer, fermer }: { c: Connexion; modifier: (c
                 <li key={r.id} className="flex items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-foreground/[0.03]">
                   <LogoDepot depot={r.modele} taille={24} editeur={i.modeles.find((m) => m.id === r.modele)?.editeur ?? undefined} />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5"><span className="truncate text-[12.5px] font-medium">{r.modele}</span><Puce>{r.origine === "benchmark" ? "Benchmark" : fr("Discussion", "Chat")}</Puce></div>
+                    <div className="flex items-center gap-1.5"><span className="truncate text-[12.5px] font-medium">{nomCourt(r.modele)}</span><Puce>{r.origine === "benchmark" ? "Benchmark" : fr("Discussion", "Chat")}</Puce></div>
                     <div className="truncate text-[10.5px] text-muted-foreground tabular-nums">{r.erreur ? r.erreur : `${heure(r.cree)} · ${kilo(r.n_prompt)} → ${kilo(r.n_gen)} tok · TTFT ${sec(r.ttft)}`}</div>
                   </div>
                   <div className="text-right"><div className="text-[14px] font-semibold tabular-nums">{nombre(r.ecriture)}</div><div className="text-[9.5px] text-muted-foreground">tok/s</div></div>
@@ -493,7 +500,7 @@ export function FenetreConnexions() {
                   <Plus size={14} /> {fr("Ajouter une connexion", "Add a connection")}
                 </button>
               </div>
-              <div className="relative m-3 overflow-hidden rounded-2xl bg-[#18181b] p-3.5 text-white">
+              <div className="relative m-3 overflow-hidden rounded-2xl border-[0.5px] border-transparent bg-[#18181b] p-3.5 text-white dark:border-white/10 dark:bg-[#2a2a2e]">
                 <span aria-hidden className="pointer-events-none absolute -right-10 -top-10 size-[140px] rounded-full" style={{ background: "radial-gradient(circle, rgba(255,255,255,.16), transparent 70%)" }} />
                 <div className="relative text-[13.5px] font-semibold">{fr("Servir EdgesLab", "Serve EdgesLab")}</div>
                 <div className="relative mb-3 mt-1 text-[12px] leading-[1.45] text-[#a1a1aa]">{fr("Faire de ce PC un point d'accès : vos edges deviennent une API.", "Make this PC an endpoint: your edges become an API.")}</div>
