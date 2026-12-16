@@ -771,7 +771,7 @@ function DiscussionOuverte({ id }: { id: string }) {
             ))}
             {flux && (
               <div className="flex gap-3.5">
-                <Monogramme modele={d.modele} />
+                <span className="shrink-0">{a?.connexion ? <LogoDepot depot={d.modele ?? ""} editeur={editeurCnx || undefined} taille={28} /> : <LogoDepot depot={d.modele ?? ""} taille={28} />}</span>
                 <div className="grid min-w-0 flex-1 gap-2">
                   {flux.edge && (
                     <div className="petit faible">
@@ -1032,15 +1032,6 @@ function ChoixCible({ d, apres, actif }: { d: any; apres: () => void; actif: boo
   );
 }
 
-// avatar sobre de l'assistant : deux lettres du nom du modèle
-function Monogramme({ modele }: { modele?: string }) {
-  const n = nomModele(modele ?? "").replace(/[^a-zA-Z0-9]/g, "");
-  return (
-    <div className="flex size-7 shrink-0 items-center justify-center rounded-full border-[0.5px] border-border bg-background-subtle text-[11px] font-semibold text-foreground-secondary">
-      {n.slice(0, 1).toUpperCase()}{n.slice(1, 2).toLowerCase()}
-    </div>
-  );
-}
 
 function Message({ m, appareil, modele, format, derniere, relancer, editeur }: { m: any; appareil?: string; modele?: string; format?: string; derniere: boolean; relancer: () => void; editeur?: string }) {
   const [depannage, setDepannage] = useState(false);

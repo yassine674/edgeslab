@@ -664,9 +664,9 @@ export function FenetreConnexions() {
     <>
       {ouvert && (
         <div className="api-fond fixed inset-0 z-50 grid place-items-center bg-black/30 p-6 backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && setOuvert(false)}>
-          <div role="dialog" aria-modal="true" aria-label={fr("Connexions", "Connections")} className="api-fenetre flex h-[min(860px,100%)] w-[min(1240px,100%)] overflow-hidden rounded-[20px] border-[0.5px] border-border bg-popover shadow-[0_24px_80px_rgba(0,0,0,.22)] dark:bg-[#1f1f23] dark:shadow-[0_24px_80px_rgba(0,0,0,.6)]">
+          <div role="dialog" aria-modal="true" aria-label={fr("Machines API", "API machines")} className="api-fenetre flex h-[min(860px,100%)] w-[min(1240px,100%)] overflow-hidden rounded-[20px] border-[0.5px] border-border bg-popover shadow-[0_24px_80px_rgba(0,0,0,.22)] dark:bg-[#1f1f23] dark:shadow-[0_24px_80px_rgba(0,0,0,.6)]">
             <aside className="flex w-[290px] shrink-0 flex-col border-r-[0.5px] border-border bg-foreground/[0.015] dark:bg-black/25">
-              <div className="px-5 pb-3 pt-6 text-[17px] font-semibold tracking-[-0.01em]">{fr("Connexions", "Connections")}</div>
+              <div className="px-5 pb-3 pt-6 text-[17px] font-semibold tracking-[-0.01em]">{fr("Machines API", "API machines")}</div>
               <div className="min-h-0 flex-1 overflow-auto px-3">
                 {groupes.map(([titre, cs]) => cs.length > 0 && (
                   <div key={titre} className="mb-3">
