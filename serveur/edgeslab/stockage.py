@@ -123,12 +123,42 @@ CREATE TABLE IF NOT EXISTS reglages_appliques (      -- réglages recommandés p
     cree REAL NOT NULL,
     PRIMARY KEY (appareil, modele)
 );
+CREATE TABLE IF NOT EXISTS connexions (             -- machines du réseau qui font tourner leur propre moteur (llama.cpp, Ollama...)
+    id TEXT PRIMARY KEY,
+    nom TEXT NOT NULL,
+    url TEXT NOT NULL,                    -- adresse de base, ex. http://192.168.1.30:8080
+    type TEXT NOT NULL,                   -- openai | ollama
+    cle TEXT,                             -- clé API, si le serveur en demande une
+    genre TEXT NOT NULL DEFAULT 'pc',     -- logo : pc | portable | jetson | raspberry | pro
+    actif INTEGER NOT NULL DEFAULT 1,
+    masques TEXT NOT NULL DEFAULT '[]',   -- JSON : modèles cachés dans EdgesLab
+    infos TEXT NOT NULL DEFAULT '{}',     -- JSON : moteur, version, accélération, modèles, latence (dernière vérification)
+    cree REAL NOT NULL,
+    vu REAL
+);
+CREATE TABLE IF NOT EXISTS requetes_connexions (    -- chaque requête envoyée à une connexion : vitesse et anatomie
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    connexion TEXT NOT NULL,
+    modele TEXT NOT NULL,
+    origine TEXT NOT NULL,                -- discussion | benchmark | api
+    n_prompt INTEGER,
+    n_gen INTEGER,
+    ttft REAL,
+    ecriture REAL,
+    reseau REAL,
+    attente REAL,
+    prefill REAL,
+    generation REAL,
+    erreur TEXT,
+    cree REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS requetes_connexions_c ON requetes_connexions(connexion, cree);
 CREATE INDEX IF NOT EXISTS vitesses_appareil ON vitesses(appareil, cree);
 CREATE INDEX IF NOT EXISTS messages_discussion ON messages(discussion);
 CREATE INDEX IF NOT EXISTS taches_appareil ON taches(appareil, cree);
 """
 
-CHAMPS_JSON = {"membres", "connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur", "brouillon", "detail"}
+CHAMPS_JSON = {"membres", "connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur", "brouillon", "detail", "masques", "infos"}
 
 
 class Stockage:
@@ -188,6 +218,31 @@ class Stockage:
 
     def definir_reglage(self, cle, valeur):
         self._inserer("reglages_app", {"cle": cle, "valeur": json.dumps(valeur)})
+
+    # --- connexions (machines du réseau avec leur propre moteur) ---
+    def connexions(self):
+        return self._tous("SELECT * FROM connexions ORDER BY cree")
+
+    def connexion(self, id_):
+        return self._un("SELECT * FROM connexions WHERE id=?", (id_,))
+
+    def ajouter_connexion(self, **champs):
+        self._inserer("connexions", {"cree": time.time(), **champs})
+
+    def modifier_connexion(self, id_, **champs):
+        self._modifier("connexions", id_, champs)
+
+    def supprimer_connexion(self, id_):
+        with self._c() as c:
+            c.execute("DELETE FROM connexions WHERE id=?", (id_,))
+            c.execute("DELETE FROM requetes_connexions WHERE connexion=?", (id_,))
+
+    def ajouter_requete_connexion(self, **champs):
+        self._inserer("requetes_connexions", {"cree": time.time(), **champs})
+
+    def requetes_connexion(self, id_, depuis=0, limite=5000):
+        return self._tous("SELECT * FROM requetes_connexions WHERE connexion=? AND cree>=? ORDER BY cree DESC LIMIT ?",
+                          (id_, depuis, limite))
 
     @contextmanager
     def _c(self):

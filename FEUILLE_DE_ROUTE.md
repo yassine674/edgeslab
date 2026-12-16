@@ -614,3 +614,13 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Appli bureau : rendu par la carte graphique (DMA-BUF) réactivé ; mesuré même RAM (~550 Mo) et même processeur que le rendu logiciel, défilement fluide
 - [x] Mes modèles : menu « Affichage » (regrouper par famille / éditeur / aucun, tri, capacités, taille, MoE), gardé d une visite à l autre
 - [x] Mes modèles : boutons des cartes qui ne clignotent plus, bulle « Présent sur » (edges, état, lien vers l appareil), choix d appareil en liste décorée
+
+## Connexions : moteurs joints par leur adresse (2026-12-16)
+
+- [x] Bouton API de Mes modèles : fenêtre « Connexions » (réseau local / Internet), détail par connexion : moteur, adresse, latence, ce qui tourne (VRAM, slots), comportement 24 h / 7 j / 30 j (vitesse d'écriture, anatomie d'une requête, TTFT), activité récente, modèles servis (masquer sans supprimer).
+- [x] Ajout d'une connexion : adresse avec port détecté (Ollama, llama.cpp, vLLM, LM Studio, OpenAI compatible), clé facultative, recherche sur le réseau local.
+- [x] Discussions servies par une connexion (`cnx:<id>`), mesures enregistrées ; connexions listées dans « Vos edges ».
+- [x] Modèles des connexions dans Mes modèles (« Sur le réseau ») et dans le sélecteur de nouvelle discussion.
+- [ ] « Servir EdgesLab » désactivé par défaut (Ce PC / réseau local sur port 8485, clé, limites) + page d'analyse des requêtes.
+- [ ] Onglets déplaçables (clic prolongé) et écran séparé en déposant un onglet sur un autre.
+- [ ] Benchmark sur une connexion.

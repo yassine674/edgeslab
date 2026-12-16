@@ -1,3 +1,4 @@
+import { LogoDepot } from "../components/LogoDepot";
 import { ouvrirOnglet } from "../components/Onglets";
 import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, Trash2, WandSparkles, X, Zap, Download, SquareArrowOutUpRight, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -158,10 +159,14 @@ function Avatar({ nom, taille = 28 }: { nom: string; taille?: number }) {
 }
 
 // Choix du modèle (en-tête) : ceux déjà sur l'edge d'abord, puis ceux du PC ; à droite, chargé / vitesse / ne tient pas
-function MenuModeles({ modeles, valeur, onChange, compat, edge }: { modeles: any[]; valeur: string; onChange: (v: string) => void; compat: Record<string, any> | null; edge: string }) {
+function MenuModeles({ modeles, valeur, onChange, compat, edge, reseau = [] }: { modeles: any[]; valeur: string; onChange: (v: string) => void; compat: Record<string, any> | null; edge: string; reseau?: any[] }) {
   const { ouvert, setOuvert, ref } = useMenu();
   const [filtre, setFiltre] = useState("");
-  const choisi = modeles.find((m) => m.id === valeur);
+  // modèles servis par une connexion (moteur joint par son adresse) : valeur « cnx:<connexion>|<modèle> »
+  const cleReseau = (m: any) => `cnx:${m.connexion}|${m.id}`;
+  const reseauChoisi = reseau.find((m) => cleReseau(m) === valeur);
+  const choisi = modeles.find((m) => m.id === valeur) ?? (reseauChoisi ? { id: reseauChoisi.nom, format: reseauChoisi.quant } : undefined);
+  const reseauVisible = reseau.filter((m) => !m.hors_ligne && (!filtre || m.nom.toLowerCase().includes(filtre.toLowerCase())));
   const visibles = modeles.filter((m) => !filtre || m.id.toLowerCase().includes(filtre.toLowerCase()));
   const surEdge = visibles.filter((m) => compat?.[m.id]?.sur_edge || compat?.[m.id]?.charge);
   const surPc = visibles.filter((m) => !surEdge.includes(m));
@@ -200,7 +205,17 @@ function MenuModeles({ modeles, valeur, onChange, compat, edge }: { modeles: any
           <div className="min-h-0 overflow-auto">
             {surEdge.length > 0 && <><div className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-muted-foreground">{fr(`Sur ${edge}`, `On ${edge}`)}</div>{surEdge.map(ligne)}</>}
             {surPc.length > 0 && <><div className="px-2.5 pt-2 pb-1 text-[11.5px] text-muted-foreground">{surEdge.length ? fr("Sur le PC, envoyé au premier message", "On the PC, sent with the first message") : fr("Sur le PC", "On the PC")}</div>{surPc.map(ligne)}</>}
-            {!visibles.length && <p className="px-2.5 py-2 text-[12.5px] text-muted-foreground">{fr("Aucun modèle téléchargé ne correspond.", "No downloaded model matches.")}</p>}
+            {reseauVisible.length > 0 && <><div className="px-2.5 pt-2 pb-1 text-[11.5px] text-muted-foreground">{fr("Sur le réseau", "On the network")}</div>{reseauVisible.map((m) => (
+              <button key={cleReseau(m)} type="button" role="option" aria-selected={cleReseau(m) === valeur} onClick={() => { onChange(cleReseau(m)); setOuvert(false); setFiltre(""); }}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left ${cleReseau(m) === valeur ? "bg-accent" : "hover:bg-accent/60"}`}>
+                <LogoDepot depot={m.id} editeur={m.editeur ?? undefined} taille={26} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[13.5px] font-medium">{m.nom}{m.quant && <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">{m.quant}</span>}</span>
+                  <span className="block truncate text-[11.5px] text-muted-foreground">{m.connexion_nom}{m.taille ? ` · ${octets(m.taille)}` : ""}</span>
+                </span>
+                <span className="w-4 shrink-0">{cleReseau(m) === valeur && <Check size={15} />}</span>
+              </button>))}</>}
+            {!visibles.length && !reseauVisible.length && <p className="px-2.5 py-2 text-[12.5px] text-muted-foreground">{fr("Aucun modèle téléchargé ne correspond.", "No downloaded model matches.")}</p>}
           </div>
           <a href="/modeles/rechercher" onClick={(e) => lien(e, "/modeles/rechercher")} className="mt-1 flex shrink-0 items-center gap-2 rounded-lg border-t-[0.5px] border-border px-2.5 pt-2.5 pb-1.5 text-[13px] text-foreground-secondary hover:text-foreground hover:no-underline">
             <Download size={16} strokeWidth={1.7} />{fr("Chercher d'autres modèles", "Find more models")}
@@ -282,6 +297,9 @@ function NouvelleDiscussion() {
   const { ouvert: plus, setOuvert: setPlus, ref: refPlus } = useMenu();
   const [compat, setCompat] = useState<Record<string, any> | null>(null);
   const [groupes, setGroupes] = useState<any[]>([]);
+  const [reseau, setReseau] = useState<any[]>([]);
+  useEffect(() => { api<any[]>("/api/connexions/modeles").then(setReseau, () => {}); }, []);
+  const cnx = modele.startsWith("cnx:") ? { connexion: modele.slice(4).split("|")[0], id: modele.slice(4).split("|").slice(1).join("|") } : null;
   // « groupe:ID » = un groupe d'edges : un seul appareil, le modèle découpé entre eux (ou, au choix, les requêtes réparties)
   const groupe = appareil.startsWith("groupe:") ? groupes.find((g) => g.id === appareil.slice(7)) : null;
   const cible = groupe ? groupe.membres[0] ?? "" : appareil;
@@ -351,9 +369,18 @@ function NouvelleDiscussion() {
   const unSeul = !!groupe && !image && modeGroupe !== "decouper" && !(modeGroupe === "auto" && bilan?.ids);
   const noteGroupe = unSeul && membresG ? membresG : null;
   const groupeBloque = !!noteGroupe && !noteGroupe.some((m: any) => !m.exclu && m.en_ligne);
-  const pret = !!texte.trim() && !!choisi && !!appareil && enLigne && tient && (!stGroupe || streaming) && !groupeBloque && brouillonOk && !envoi;
+  const pret = cnx ? !!texte.trim() && !envoi : !!texte.trim() && !!choisi && !!appareil && enLigne && tient && (!stGroupe || streaming) && !groupeBloque && brouillonOk && !envoi;
 
   async function commencer() {
+    if (pret && cnx) {
+      setEnvoi(true);
+      try {
+        const d = await api<any>("/api/discussions", { corps: { appareil: `cnx:${cnx.connexion}`, modele: cnx.id, reglages: temporaire ? { temporaire: true } : {} } });
+        await api(`/api/discussions/${d.id}/messages`, { corps: { contenu: texte.trim() } });
+        naviguer(`/discuter/${d.id}`);
+      } catch (e: any) { toast(e.message, "erreur"); setEnvoi(false); }
+      return;
+    }
     if (!pret || !choisi) return;
     setEnvoi(true);
     try {
@@ -393,7 +420,7 @@ function NouvelleDiscussion() {
       <ListeDiscussions liste={liste} />
       <section className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-3">
-          {textes.length > 0 ? <MenuModeles modeles={textes} valeur={modele} onChange={setModele} compat={compat} edge={appareils[cible]?.nom ?? ""} /> : <span />}
+          {textes.length + reseau.length > 0 ? <MenuModeles modeles={textes} valeur={modele} onChange={setModele} compat={compat} edge={appareils[cible]?.nom ?? ""} reseau={reseau} /> : <span />}
           <button type="button" className={`flex size-9 items-center justify-center rounded-lg hover:bg-accent ${temporaire ? "bg-accent text-foreground" : "text-foreground-secondary"}`} aria-pressed={temporaire}
             title={fr("Discussion temporaire : elle n'apparaît pas dans l'historique et disparaît quand vous la quittez", "Temporary chat: not saved in history, deleted when you leave it")}
             onClick={() => setTemporaire(!temporaire)}>
@@ -463,7 +490,7 @@ function NouvelleDiscussion() {
                         </div>
                       )}
                     </div>
-                    <MenuAppareils appareils={approuves} groupes={groupes} valeur={appareil} onChange={setAppareil} modele={modele} compat={compat} />
+                    {cnx ? <span className="px-2 text-[13px] text-muted-foreground">{reseau.find((m) => m.connexion === cnx.connexion)?.connexion_nom}</span> : <MenuAppareils appareils={approuves} groupes={groupes} valeur={appareil} onChange={setAppareil} modele={modele} compat={compat} />}
                   </div>
                   <div className="flex items-center gap-1">
                     <Dictee appareil={cible} enLigne={enLigne} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
@@ -652,7 +679,9 @@ function DiscussionOuverte({ id }: { id: string }) {
   }
 
   if (!d) return <div className="h-full" />;
-  const a = appareils[d.appareil];
+  // discussion servie par une connexion (moteur joint par son adresse) : un pseudo-appareil toujours joignable
+  const a = String(d.appareil).startsWith("cnx:") ? { id: d.appareil, nom: d.reglages?.connexion_nom ?? "Connexion", en_ligne: true, connexion: true } as any : appareils[d.appareil];
+  const nomCnx = [...d.messages].reverse().find((m: any) => m.mesures?.appareil?.nom)?.mesures.appareil.nom;
   const derniere = [...d.messages].reverse().find((m: any) => m.role === "assistant" && m.mesures);
   const vitesseLive = flux && flux.n > 2 ? (flux.n - 1) / ((performance.now() - flux.debut) / 1000) : null;
   const fiche = stock.find((m) => m.id === d.modele);
@@ -809,8 +838,8 @@ function DiscussionOuverte({ id }: { id: string }) {
                   <span className="truncate font-medium">{nomModele(d.modele)}</span>
                   {fiche?.format && !nomModele(d.modele).includes(fiche.format) && <span className="text-[11px] text-muted-foreground">{fiche.format}</span>}
                 </span>
-                <MenuAppareils appareils={Object.values(appareils).filter((x: any) => x.statut === "approuve")} groupes={groupesD}
-                  valeur={d.reglages?.groupe ? `groupe:${d.reglages.groupe}` : d.appareil} onChange={(v) => { if (!tache) changerCible(v); }} modele={d.modele} compat={null} />
+                {a?.connexion ? <span className="px-2 text-[13px] text-muted-foreground">{nomCnx ?? ""}</span> : <MenuAppareils appareils={Object.values(appareils).filter((x: any) => x.statut === "approuve")} groupes={groupesD}
+                  valeur={d.reglages?.groupe ? `groupe:${d.reglages.groupe}` : d.appareil} onChange={(v) => { if (!tache) changerCible(v); }} modele={d.modele} compat={null} />}
                 {d.reglages?.groupe && <ChoixCible d={d} apres={charger} actif={!tache} />}
                 {!d.reglages?.groupe && d.modele.includes(":") && (() => {
                   const [depotD, formatD] = [d.modele.slice(0, d.modele.lastIndexOf(":")), d.modele.slice(d.modele.lastIndexOf(":") + 1)];
@@ -1031,7 +1060,7 @@ function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; 
               </button>
             )}
             {derniere && <button className={action} title={fr("Régénérer", "Regenerate")} onClick={relancer}><RefreshCw size={15} /></button>}
-            {x.ecriture_tokens_s != null && cible && !x.diagnostic?.length && (
+            {x.ecriture_tokens_s != null && cible && !String(cible).startsWith("cnx:") && !x.diagnostic?.length && (
               <button className="ml-1 flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => setDepannage(true)}>
                 <WandSparkles size={14} /> {fr("Optimiser", "Optimize")}
               </button>

@@ -1,3 +1,4 @@
+import { LogoAppareil } from "./Logos";
 import { IconePleine } from "./IconesPleines";
 import { BarreOnglets, ouvrir, suivreVolets, useOngletActif } from "./Onglets";
 // Coquille d'EdgesLab dans le moule de Cherry Studio (AGPL-3.0) : leur barre latérale (src/renderer/components/Sidebar)
@@ -101,6 +102,13 @@ function CoquillePleine({ children }: { children: ReactNode }) {
   useEffect(() => {
     api<typeof groupes>("/api/groupes").then(setGroupes, () => {});
   }, [chemin, liste.length]);
+  // moteurs joints par leur adresse (fenêtre Connexions de Mes modèles) : ils sont aussi des edges
+  const [connexions, setConnexions] = useState<{ id: string; nom: string; genre: string; actif: number; infos: { moteur: string; modeles: unknown[] } }[]>([]);
+  useEffect(() => {
+    const lire = () => api<typeof connexions>("/api/connexions").then(setConnexions, () => {});
+    lire(); addEventListener("edgeslab:connexions", lire);
+    return () => removeEventListener("edgeslab:connexions", lire);
+  }, [chemin]);
   // à l'ouverture de l'appli, la barre est toujours dépliée (la largeur dépliée choisie est gardée)
   const [largeur, setLargeur] = useState(() => { const l = Number(localStorage.getItem(CLE_LARGEUR)); return l >= 120 ? l : 200; });
   const replie = largeur < 120;
@@ -148,6 +156,16 @@ function CoquillePleine({ children }: { children: ReactNode }) {
       renderIcon: () => <span className="inline-flex size-5 items-center justify-center text-foreground-secondary"><IconeGroupe taille={18} /></span>,
       isActive: false,
       onOpen: () => ouvrir(`/discuter?appareil=groupe:${g.id}`),
+    })),
+    ...connexions.filter((c) => c.actif).map((c, i) => ({
+      key: `connexion:${c.id}`,
+      label: c.nom,
+      sectionTitle: i === 0 && !liste.length && !groupes.length ? t("Vos edges") : undefined,
+      description: `${c.infos.moteur} · ${c.infos.modeles.length} ${t("modèles")}`,
+      statusLabel: c.infos.moteur,
+      renderIcon: () => <LogoAppareil famille={c.genre} taille={20} />,
+      isActive: false,
+      onOpen: () => ouvrir(`/modeles?connexion=${c.id}`),
     })),
   ];
 

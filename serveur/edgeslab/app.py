@@ -44,6 +44,7 @@ from .catalogue import CATEGORIES, Catalogue, ErreurCatalogue
 from .essais import TESTS, Essais
 from .evenements import Diffuseur
 from .execution import Execution
+from .connexions import Connexions
 from .media import CATALOGUE as MEDIA, Media
 from .stock import VERSION_LLAMA, ErreurStock, Stock, identifiant
 from .stockage import Stockage
@@ -87,6 +88,7 @@ async def cycle(app):
     etat.execution = Execution(etat.stockage, etat.concentrateur, etat.stock, etat.taches)
     for a in etat.stockage.appareils():
         etat.concentrateur.derives[a["id"]] = AN.deriver(etat.stockage.vitesses(a["id"], 400))
+    etat.connexions = Connexions(etat.stockage, etat.taches)
     etat.essais = Essais(etat.stockage, etat.concentrateur, etat.execution)
     etat.media = Media(etat.stockage, etat.concentrateur, etat.stock, etat.execution, etat.taches, DONNEES / "images",
                        MEDIA_OUTILS)
@@ -108,6 +110,7 @@ async def cycle(app):
     await tache_accueil
     await etat.concentrateur.arreter()
     await etat.catalogue.fermer()
+    await etat.connexions.fermer()
     await etat.stock.fermer()
 
 
@@ -1606,6 +1609,11 @@ async def api_discussions(appareil: str | None = None):
 
 @app.post("/api/discussions")
 async def api_creer_discussion(corps: dict):
+    if str(corps.get("appareil") or "").startswith("cnx:"):
+        # discussion servie par une connexion : le modèle est celui de la machine, pas du stock du PC
+        etat.connexions._connexion(corps["appareil"][4:])
+        id_ = etat.stockage.creer_discussion(corps["appareil"], corps.get("modele") or "", corps.get("reglages") or {})
+        return etat.stockage.discussion(id_)
     if not etat.stockage.modele(corps.get("modele", "")):
         raise HTTPException(404, "modèle absent du stock du PC")
     reglages = corps.get("reglages") or {}
@@ -1695,11 +1703,66 @@ async def api_message(id_: str, corps: dict):
     d = etat.stockage.discussion(id_)
     if not d:
         raise HTTPException(404, "discussion introuvable")
+    if d["appareil"].startswith("cnx:"):
+        return {"tache": etat.connexions.lancer_reponse(id_, corps.get("contenu") or "", bool(corps.get("relancer")))}
     modele = etat.stockage.modele(d["modele"]) or {}
     if modele.get("categorie") == "generation":      # Discuter avec un modèle d'images : le message est la description de l'image
         return {"tache": etat.media.lancer_dans_discussion(id_, corps["contenu"], corps.get("reglages_image"))}
     tache = etat.execution.lancer_reponse(id_, corps.get("contenu") or "", corps.get("image"), bool(corps.get("relancer")))
     return {"tache": tache}
+
+
+# --- connexions : machines qui font tourner leur propre moteur -------------------------------
+@app.get("/api/connexions")
+async def api_connexions():
+    return etat.connexions.liste()
+
+
+@app.get("/api/connexions/modeles")
+async def api_connexions_modeles():
+    return etat.connexions.modeles_visibles()
+
+
+@app.post("/api/connexions/sonder")
+async def api_connexions_sonder(corps: dict):
+    return await etat.connexions.sonder(corps.get("adresse") or "", corps.get("cle") or None)
+
+
+@app.get("/api/connexions/scanner")
+async def api_connexions_scanner():
+    return await etat.connexions.scanner()
+
+
+@app.post("/api/connexions")
+async def api_connexions_ajouter(corps: dict):
+    return await etat.connexions.ajouter(corps.get("adresse") or "", corps.get("nom"), corps.get("cle") or None,
+                                         corps.get("genre") or "pc")
+
+
+@app.patch("/api/connexions/{id_}")
+async def api_connexions_modifier(id_: str, corps: dict):
+    return etat.connexions.modifier(id_, corps)
+
+
+@app.delete("/api/connexions/{id_}")
+async def api_connexions_supprimer(id_: str):
+    etat.stockage.supprimer_connexion(id_)
+    return {"ok": True}
+
+
+@app.post("/api/connexions/{id_}/verifier")
+async def api_connexions_verifier(id_: str):
+    return await etat.connexions.verifier(id_)
+
+
+@app.get("/api/connexions/{id_}/direct")
+async def api_connexions_direct(id_: str):
+    return await etat.connexions.direct(id_)
+
+
+@app.get("/api/connexions/{id_}/stats")
+async def api_connexions_stats(id_: str, periode: str = "7j"):
+    return etat.connexions.stats(id_, periode)
 
 
 # --- tâches et tests ------------------------------------------------------------------------

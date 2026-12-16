@@ -5,8 +5,9 @@ import { ArrowLeft, Check, ChevronDown, Layers, ListFilter, Brain, Code2, Eye, I
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, estLLM, rechargerStock, toast, useEtat, type ModeleStock } from "../api";
 import { MarqueAppareil } from "../components/commun";
-import { PanneauApi } from "../components/PanneauApi";
+import { FenetreConnexions } from "../components/Connexions";
 import { LogoDepot } from "../components/LogoDepot";
+import { LogoAppareil } from "../components/Logos";
 import { langueActuelle, t, useLangue } from "../i18n";
 import { lien, naviguer, octets, parametres, useRoute } from "../outils";
 import { Trouver } from "./Trouver";
@@ -58,6 +59,12 @@ const FILTRES = [
 
 export function Collection() {
   useLangue();
+  const [reseau, setReseau] = useState<any[]>([]);
+  useEffect(() => {
+    const lire = () => api<any[]>("/api/connexions/modeles").then(setReseau, () => {});
+    lire(); addEventListener("edgeslab:connexions", lire);
+    return () => removeEventListener("edgeslab:connexions", lire);
+  }, []);
   const stockTout = useEtat((e) => e.stock);
   const appareils = useEtat((e) => e.appareils);
   const [installations, setInstallations] = useState<{ appareil: string; modele: string }[]>([]);
@@ -234,12 +241,33 @@ export function Collection() {
               {fr(`${stock.length} modèles téléchargés sur le PC · ${octets(stock.reduce((s, m) => s + m.taille_octets, 0))}`, `${stock.length} models on the PC`)}
             </p>
           </div>
-          <PanneauApi />
+          <FenetreConnexions initiale={new URLSearchParams(location.search).get("connexion")} />
           <button type="button" onClick={() => aller("/modeles/rechercher")}
             className="flex h-9 items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13.5px] font-medium text-white hover:opacity-90 dark:text-zinc-900">
             <Plus size={16} /> {fr("Ajouter un modèle", "Add a model")}
           </button>
         </div>
+
+        {/* modèles servis par les connexions (moteurs joints par leur adresse) */}
+        {reseau.length > 0 && (
+          <div className="mt-6">
+            <div className="mb-2 text-[12px] font-medium text-muted-foreground">{fr("Sur le réseau", "On the network")}</div>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2.5">
+              {reseau.map((m) => (
+                <button key={`${m.connexion}|${m.id}`} type="button" disabled={m.hors_ligne}
+                  onClick={() => aller(`/discuter?modele=${encodeURIComponent(`cnx:${m.connexion}|${m.id}`)}`)}
+                  className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-3 py-2.5 text-left hover:bg-foreground/[0.03] disabled:opacity-50">
+                  <LogoDepot depot={m.id} editeur={m.editeur ?? undefined} taille={30} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-medium">{m.nom}{m.quant && <span className="ml-1.5 font-normal text-muted-foreground">{m.quant}</span>}</span>
+                    <span className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground"><LogoAppareil famille={m.genre} taille={13} />{m.connexion_nom}{m.taille ? ` · ${octets(m.taille)}` : ""}</span>
+                  </span>
+                  <span className="text-[11.5px] text-muted-foreground">{m.hors_ligne ? fr("hors ligne", "offline") : fr("Discuter", "Chat")}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* type de modèle : onglets ; à droite, le filtre par nom */}
         <div className="mt-7 flex items-end gap-4 border-b-[0.5px] border-border">
