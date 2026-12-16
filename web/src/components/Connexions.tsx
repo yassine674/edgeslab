@@ -453,7 +453,7 @@ function Barres({ s }: { s: StatsServir }) {
   const p = survol != null ? s.serie[survol] : null;
   return (
     <div className="relative">
-      <svg viewBox={`0 0 ${L} ${H}`} className="block w-full" onMouseLeave={() => setSurvol(null)}>
+      <svg viewBox={`0 0 ${L} ${H}`} preserveAspectRatio="none" className="block h-[96px] w-full" onMouseLeave={() => setSurvol(null)}>
         {[0.33, 0.66].map((f) => <line key={f} x1={0} x2={L} y1={H * f} y2={H * f} stroke="currentColor" strokeOpacity={0.06} />)}
         {s.serie.map((x, i) => {
           const h = (x.n / max) * (H - 6), he = (x.erreurs / max) * (H - 6);
@@ -504,31 +504,26 @@ function VueServir({ fermer, changer }: { fermer: () => void; changer: (e: EtatS
   ];
   return (
     <div className="api-contenu flex min-w-0 flex-1 flex-col overflow-auto px-7 pb-7 pt-6 [&>*]:shrink-0">
-      <div className="flex items-start gap-4">
-        <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-[#18181b] text-white dark:bg-white dark:text-[#18181b]"><Link2 size={24} /></span>
+      <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="text-[19px] font-semibold tracking-[-0.01em]">{fr("Servir EdgesLab", "Serve EdgesLab")}</div>
-          <div className="mt-0.5 text-[12.5px] text-muted-foreground">
-            {e.actif ? (e.mode === "reseau" ? (e.reseau_ouvert ? fr("Actif · ouvert au réseau local", "Active · open to the local network") : e.erreur ?? fr("Ouverture…", "Opening…")) : fr("Actif · seulement sur ce PC", "Active · this PC only"))
-              : fr("Désactivé · les outils compatibles OpenAI ne peuvent pas joindre EdgesLab", "Off · OpenAI-compatible tools cannot reach EdgesLab")}
+          <div className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
+            <span className={`size-1.5 rounded-full ${e.actif && (e.mode === "pc" || e.reseau_ouvert) ? "bg-emerald-500" : "bg-foreground/25"}`} />
+            {e.actif ? (e.mode === "reseau" ? (e.reseau_ouvert ? fr("En service sur le réseau local", "Serving on the local network") : e.erreur ?? fr("Ouverture…", "Opening…")) : fr("En service sur ce PC", "Serving on this PC"))
+              : fr("Arrêté · les outils compatibles OpenAI ne peuvent pas joindre EdgesLab", "Stopped · OpenAI-compatible tools cannot reach EdgesLab")}
           </div>
+        </div>
+        <div className="flex rounded-lg bg-foreground/[0.05] p-0.5">
+          {([["pc", fr("Ce PC", "This PC")], ["reseau", fr("Réseau local", "Local network")]] as const).map(([m, t]) => (
+            <button key={m} type="button" onClick={() => modifier({ mode: m })}
+              className={`h-7 rounded-md px-3 text-[12px] ${e.mode === m ? "bg-popover font-medium shadow-sm dark:bg-white/10" : "text-muted-foreground hover:text-foreground"}`}>{t}</button>
+          ))}
         </div>
         <Bascule actif={e.actif} changer={(v) => modifier({ actif: v })} label={fr("Activer", "Enable")} />
         <button type="button" onClick={fermer} aria-label={fr("Fermer", "Close")} className="api-presse grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"><X size={16} /></button>
       </div>
 
-      <div className="mt-5 grid grid-cols-2 gap-2.5">
-        {([["pc", fr("Ce PC", "This PC"), fr("Les applications de ce PC (Open WebUI, Cherry Studio, scripts) utilisent vos edges. Rien n'est ouvert au réseau.", "Apps on this PC use your edges. Nothing is opened to the network.")],
-          ["reseau", fr("Réseau local", "Local network"), fr("Les machines de votre réseau aussi, sur le port 8486 : clé obligatoire, deux points d'accès, 30 requêtes par minute et par machine.", "Machines on your network too, on port 8486: key required, two endpoints, 30 requests per minute per machine.")]] as const).map(([m, t, d]) => (
-          <button key={m} type="button" onClick={() => modifier({ mode: m })}
-            className={`api-presse rounded-xl border-[0.5px] p-3.5 text-left transition-colors ${e.mode === m ? "border-foreground/40 bg-foreground/[0.04]" : "border-border hover:bg-foreground/[0.02]"} dark:bg-white/[0.02]`}>
-            <div className="flex items-center gap-2 text-[13.5px] font-medium"><span className={`grid size-3.5 place-items-center rounded-full border ${e.mode === m ? "border-foreground" : "border-foreground/30"}`}>{e.mode === m && <span className="size-1.5 rounded-full bg-foreground" />}</span>{t}</div>
-            <div className="mt-1 pl-[22px] text-[12px] leading-[1.45] text-muted-foreground">{d}</div>
-          </button>
-        ))}
-      </div>
-
-      <div className="mt-3 grid grid-cols-4 overflow-hidden rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
+      <div className="mt-5 grid grid-cols-4 overflow-hidden rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
         {cases.map(([n, v], k) => (
           <div key={n} className={`min-w-0 px-3.5 py-2.5 ${k ? "border-l-[0.5px] border-border" : ""}`}>
             <div className="text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">{n}</div>
@@ -536,9 +531,10 @@ function VueServir({ fermer, changer }: { fermer: () => void; changer: (e: EtatS
           </div>
         ))}
       </div>
-      {e.mode === "reseau" && (
+      {(
         <div className="mt-2 flex items-center gap-3 text-[11.5px] text-muted-foreground">
-          <span>{fr("Si une machine n'arrive pas à se connecter, le pare-feu de ce PC bloque le port 8486.", "If a machine cannot connect, this PC's firewall blocks port 8486.")}</span>
+          <span>{e.mode === "reseau" ? fr("Clé obligatoire, 30 requêtes par minute et par machine. Si une machine n'arrive pas à se connecter, le pare-feu de ce PC bloque le port 8486.", "Key required, 30 requests per minute per machine. If a machine cannot connect, this PC's firewall blocks port 8486.")
+            : fr("Seules les applications de ce PC (Open WebUI, Cherry Studio, scripts) peuvent l'utiliser. Rien n'est ouvert au réseau.", "Only apps on this PC can use it. Nothing is opened to the network.")}</span>
           {e.cle && <button type="button" onClick={() => modifier({ nouvelle_cle: true })} className="ml-auto shrink-0 hover:text-foreground hover:underline">{fr("Nouvelle clé", "New key")}</button>}
         </div>
       )}
@@ -554,32 +550,30 @@ function VueServir({ fermer, changer }: { fermer: () => void; changer: (e: EtatS
         </div>
       </div>
       {!s ? <div className="mt-3 h-[300px] animate-pulse rounded-xl bg-foreground/[0.03]" /> : (<>
-        <div className="mt-3 grid grid-cols-5 overflow-hidden rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
+        <div className="mt-3 rounded-xl border-[0.5px] border-border p-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
+        <div className="grid grid-cols-5">
           {[[fr("Requêtes", "Requests"), String(s.n), s.erreurs ? `${s.erreurs} ${s.erreurs > 1 ? fr("erreurs", "errors") : fr("erreur", "error")}` : fr("aucune erreur", "no error")],
             [fr("Machines", "Machines"), String(s.clients), ""],
             [fr("Tokens générés", "Generated tokens"), kilo(s.tokens), ""],
             [fr("Écriture médiane", "Median decode"), s.ecriture_mediane != null ? nombre(s.ecriture_mediane) : "–", "tok/s"],
             ["TTFT", sec(s.ttft_mediane), fr("médian", "median")]].map(([n, v, sous], k) => (
-            <div key={n} className={`px-3.5 py-3 ${k ? "border-l-[0.5px] border-border" : ""}`}>
+            <div key={n} className={`py-0.5 ${k ? "pl-4" : ""}`}>
               <div className="text-[11px] text-muted-foreground">{n}</div>
               <div className="mt-0.5 text-[20px] font-semibold tabular-nums">{v}</div>
               <div className="text-[10.5px] text-muted-foreground">{sous || "\u00a0"}</div>
             </div>
           ))}
         </div>
+          {s.n > 0 && <div className="mt-3"><Barres s={s} /></div>}
+        </div>
         {s.n === 0 ? (
           <div className="mt-3 rounded-xl border-[0.5px] border-dashed border-border px-5 py-8 text-center text-[13px] text-muted-foreground">
             {e.actif ? fr(`En attente de requêtes sur ${adresse}`, `Waiting for requests on ${adresse}`) : fr("Activez le service pour recevoir des requêtes.", "Enable the service to receive requests.")}
           </div>
         ) : (
-          <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px] gap-3">
-            <div className="flex min-w-0 flex-col gap-3">
-              <div className="rounded-xl border-[0.5px] border-border p-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
-                <div className="mb-2 flex items-center text-[12.5px] font-medium">{fr("Requêtes reçues", "Requests received")}
-                  <span className="ml-auto flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground"><span className="size-2 rounded-[2px]" style={{ background: C.fonce }} />{fr("erreurs", "errors")}</span></div>
-                <Barres s={s} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
+          <div className="mt-3 grid grid-cols-[minmax(0,1fr)_280px] gap-3">
+            <div className="order-2 flex min-w-0 flex-col gap-3">
+              <div className="flex flex-col gap-3">
                 {([[fr("Par machine", "By machine"), s.par_client], [fr("Par modèle", "By model"), s.par_modele]] as const).map(([t, l]) => (
                   <div key={t} className="rounded-xl border-[0.5px] border-border p-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
                     <div className="mb-2 text-[12.5px] font-medium">{t}</div>
@@ -597,9 +591,9 @@ function VueServir({ fermer, changer }: { fermer: () => void; changer: (e: EtatS
                 ))}
               </div>
             </div>
-            <div className="flex min-h-0 flex-col rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
+            <div className="order-1 flex min-h-0 flex-col rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
               <div className="px-4 pb-1 pt-3.5 text-[12.5px] font-medium">{fr("Requêtes récentes", "Recent requests")}</div>
-              <ul className="m-0 min-h-0 flex-1 list-none overflow-auto p-0 px-2 pb-2" style={{ maxHeight: 360 }}>
+              <ul className="m-0 min-h-0 flex-1 list-none overflow-auto p-0 px-2 pb-2" style={{ maxHeight: 420 }}>
                 {s.recentes.map((r) => (
                   <li key={r.id} className="flex items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-foreground/[0.03]">
                     <LogoDepot depot={(r.modele ?? "").split("@")[0]} taille={24} />
@@ -698,14 +692,13 @@ export function FenetreConnexions() {
                   <Plus size={14} /> {fr("Ajouter une connexion", "Add a connection")}
                 </button>
               </div>
-              <div className="relative m-3 overflow-hidden rounded-2xl border-[0.5px] border-transparent bg-[#18181b] p-3.5 text-white dark:border-white/10 dark:bg-[#2a2a2e]">
-                <span aria-hidden className="pointer-events-none absolute -right-10 -top-10 size-[140px] rounded-full" style={{ background: "radial-gradient(circle, rgba(255,255,255,.16), transparent 70%)" }} />
-                <div className="relative text-[13.5px] font-semibold">{fr("Servir EdgesLab", "Serve EdgesLab")}</div>
-                <div className="relative mb-3 mt-1 text-[12px] leading-[1.45] text-[#a1a1aa]">
+              <div className={`relative m-3 rounded-2xl border-[0.5px] p-3.5 transition-colors ${vue === "servir" ? "border-foreground/25 bg-foreground/[0.05]" : "border-border bg-foreground/[0.025] dark:border-white/[0.08]"}`}>
+                <div className="relative flex items-center gap-1.5 text-[13.5px] font-semibold">{servir?.actif && <span className="size-1.5 rounded-full bg-emerald-500" />}{fr("Servir EdgesLab", "Serve EdgesLab")}</div>
+                <div className="relative mb-3 mt-1 text-[12px] leading-[1.45] text-muted-foreground">
                   {servir?.actif ? <>{servir.mode === "reseau" ? fr("Actif sur le réseau local", "Active on the local network") : fr("Actif sur ce PC", "Active on this PC")}</> : fr("Faire de ce PC un point d'accès : vos edges deviennent une API.", "Make this PC an endpoint: your edges become an API.")}
                 </div>
                 <button type="button" onClick={() => setVue("servir")}
-                  className="api-presse relative inline-flex h-[30px] items-center gap-1 rounded-[9px] bg-white px-3 text-[12px] font-semibold text-[#18181b]">{servir?.actif ? fr("Voir l'activité", "See activity") : fr("Activer et voir l'activité", "Enable and see activity")} <ArrowRight size={13} /></button>
+                  className="api-presse relative inline-flex h-[30px] items-center gap-1 rounded-[9px] bg-foreground px-3 text-[12px] font-semibold text-background">{servir?.actif ? fr("Voir l'activité", "See activity") : fr("Activer et voir l'activité", "Enable and see activity")} <ArrowRight size={13} /></button>
               </div>
             </aside>
             {vue === "servir" ? <VueServir fermer={() => setOuvert(false)} changer={setServir} />

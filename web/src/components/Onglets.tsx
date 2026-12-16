@@ -154,7 +154,7 @@ export function BarreOnglets({ replie, largeur, basculer }: { replie: boolean; l
     addEventListener("click", f);
     return () => removeEventListener("click", f);
   }, [menu]);
-  // appui long (250 ms) : l'onglet se soulève et suit le pointeur
+  // comme un navigateur : on appuie, on tire, l'onglet suit le pointeur
   type Glisse = { id: string; x: number; dx: number; largeur: number; cible: { n: number } | { sur: string } | null };
   const [g, setG] = useState<Glisse | null>(null);
   const gRef = useRef<Glisse | null>(null);
@@ -175,18 +175,16 @@ export function BarreOnglets({ replie, largeur, basculer }: { replie: boolean; l
     return { n: liste.length };
   };
   const appuyer = (o: Onglet, ev: React.PointerEvent) => {
-    if (ev.button !== 0) return;
+    if (ev.button !== 0 || (ev.target as HTMLElement).closest('[role="button"]')) return;
     const x0 = ev.clientX, y0 = ev.clientY;
     const r = cases.current.get(o.id)!.getBoundingClientRect();
     let actif = false;
     const lancer = (x: number) => { actif = true; setG({ id: o.id, x, dx: x0 - r.left, largeur: r.width, cible: viser(o, x) }); };
-    const minuterie = setTimeout(() => lancer(x0), 250);
     const bouger = (e: PointerEvent) => {
-      if (!actif) { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 6) { clearTimeout(minuterie); fin(); } return; }
+      if (!actif) { if (Math.abs(e.clientX - x0) > 4 || Math.abs(e.clientY - y0) > 4) lancer(e.clientX); else return; }
       setG((p) => p && { ...p, x: e.clientX, cible: viser(o, e.clientX) });
     };
     const fin = () => {
-      clearTimeout(minuterie);
       removeEventListener("pointermove", bouger); removeEventListener("pointerup", lacher); removeEventListener("pointercancel", fin);
     };
     const lacher = () => {

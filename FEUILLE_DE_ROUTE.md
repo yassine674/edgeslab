@@ -622,5 +622,5 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Discussions servies par une connexion (`cnx:<id>`), mesures enregistrées ; connexions listées dans « Vos edges ».
 - [x] Modèles des connexions dans Mes modèles (« Sur le réseau ») et dans le sélecteur de nouvelle discussion.
 - [x] « Servir EdgesLab » désactivé par défaut : Ce PC (/v1 sur 8484) ou réseau local (port 8486, clé Bearer, 2 points d'accès, 30 req/min par IP, IP privées seules), arrêt auto après inactivité, page d'analyse (KPI, graphe, par machine, par modèle, requêtes récentes).
-- [x] Onglets déplaçables : appui long (250 ms) pour soulever l'onglet, trait d'insertion entre deux onglets, dépôt au centre d'un onglet = écran partagé (« Séparer » au clic droit pour défaire).
+- [x] Onglets déplaçables comme un navigateur (appuyer et tirer), trait d'insertion entre deux onglets, dépôt au centre d'un onglet = écran partagé (« Séparer » au clic droit pour défaire).
 - [ ] Benchmark sur une connexion.
