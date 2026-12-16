@@ -1,7 +1,7 @@
 // Onglets en haut de la fenêtre, dans le moule de Cherry Studio (AppShellTabBar.tsx) :
 // chaque page ouverte reste en onglet, la navigation à l'intérieur d'une page met à jour son onglet.
 import { PanelLeftClose, FlaskConical, Gauge, House, MessagesSquare, MonitorSmartphone, Package, Plus, Settings2, X } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useEtat } from "../api";
 import { t } from "../i18n";
 import { naviguer, useRoute } from "../outils";
@@ -65,6 +65,21 @@ export function partager(chemin = "/discuter") {
 // un autre onglet rejoint l'onglet actif, à droite
 function aCote(o: Onglet) {
   poser({ ...etat, onglets: etat.onglets.filter((x) => x !== o).map((x) => (x.id === etat.actif ? { ...x, cote: o.chemin } : x)) });
+}
+// glisser-déposer : déplacer un onglet à la place n, ou le poser sur un autre (écran partagé)
+function deplacer(id: string, n: number) {
+  const liste = [...etat.onglets];
+  const i = liste.findIndex((x) => x.id === id);
+  if (i < 0) return;
+  const [o] = liste.splice(i, 1);
+  liste.splice(n > i ? n - 1 : n, 0, o);
+  poser({ ...etat, onglets: liste });
+}
+function fusionner(id: string, cible: string) {
+  const o = etat.onglets.find((x) => x.id === id), c = etat.onglets.find((x) => x.id === cible);
+  if (!o || !c || o.cote || c.cote) return;
+  poser({ onglets: etat.onglets.filter((x) => x !== o).map((x) => (x === c ? { ...x, cote: o.chemin } : x)), actif: c.id });
+  naviguer(c.chemin);
 }
 function separer(o: Onglet) {
   if (!o.cote) return;
@@ -139,6 +154,52 @@ export function BarreOnglets({ replie, largeur, basculer }: { replie: boolean; l
     addEventListener("click", f);
     return () => removeEventListener("click", f);
   }, [menu]);
+  // appui long (250 ms) : l'onglet se soulève et suit le pointeur
+  type Glisse = { id: string; x: number; dx: number; largeur: number; cible: { n: number } | { sur: string } | null };
+  const [g, setG] = useState<Glisse | null>(null);
+  const gRef = useRef<Glisse | null>(null);
+  gRef.current = g;
+  const cases = useRef(new Map<string, HTMLDivElement>());
+  const ignorerClic = useRef(false);
+  const viser = (o: Onglet, x: number): Glisse["cible"] => {
+    const liste = etat.onglets;
+    for (let i = 0; i < liste.length; i++) {
+      const el = cases.current.get(liste[i].id);
+      if (!el) continue;
+      const r = el.getBoundingClientRect();
+      if (x > r.right) continue;
+      const f = (x - r.left) / r.width;
+      if (liste[i].id !== o.id && !o.cote && !liste[i].cote && f > 0.3 && f < 0.7) return { sur: liste[i].id };
+      return { n: f < 0.5 ? i : i + 1 };
+    }
+    return { n: liste.length };
+  };
+  const appuyer = (o: Onglet, ev: React.PointerEvent) => {
+    if (ev.button !== 0) return;
+    const x0 = ev.clientX, y0 = ev.clientY;
+    const r = cases.current.get(o.id)!.getBoundingClientRect();
+    let actif = false;
+    const lancer = (x: number) => { actif = true; setG({ id: o.id, x, dx: x0 - r.left, largeur: r.width, cible: viser(o, x) }); };
+    const minuterie = setTimeout(() => lancer(x0), 250);
+    const bouger = (e: PointerEvent) => {
+      if (!actif) { if (Math.hypot(e.clientX - x0, e.clientY - y0) > 6) { clearTimeout(minuterie); fin(); } return; }
+      setG((p) => p && { ...p, x: e.clientX, cible: viser(o, e.clientX) });
+    };
+    const fin = () => {
+      clearTimeout(minuterie);
+      removeEventListener("pointermove", bouger); removeEventListener("pointerup", lacher); removeEventListener("pointercancel", fin);
+    };
+    const lacher = () => {
+      fin();
+      if (!actif) return;
+      ignorerClic.current = true; setTimeout(() => (ignorerClic.current = false), 0);
+      const p = gRef.current;
+      setG(null);
+      if (p?.cible && "sur" in p.cible) fusionner(p.id, p.cible.sur);
+      else if (p?.cible && "n" in p.cible) deplacer(p.id, p.cible.n);
+    };
+    addEventListener("pointermove", bouger); addEventListener("pointerup", lacher); addEventListener("pointercancel", fin);
+  };
   const titre = (c: string) => {
     const s = section(c), id = c.split("?")[0].split("/")[2];
     if (s === "appareils" && id && appareils[id]) return appareils[id].nom;
@@ -160,9 +221,13 @@ export function BarreOnglets({ replie, largeur, basculer }: { replie: boolean; l
           const I = SECTIONS[section(o.chemin)]?.icone ?? House;
           const voisinActif = actif || e.onglets[i - 1]?.id === e.actif;
           return (
-            <div key={o.id} className="flex min-w-0 max-w-[184px] flex-1 basis-0 items-center">
+            <div key={o.id} ref={(el) => { if (el) cases.current.set(o.id, el); else cases.current.delete(o.id); }}
+              className={`relative flex min-w-0 max-w-[184px] flex-1 basis-0 items-center ${g?.id === o.id ? "opacity-30" : ""}`}>
+              {g?.cible && "n" in g.cible && g.cible.n === i && <span aria-hidden className="absolute -left-0.5 top-1.5 bottom-1.5 w-0.5 rounded-full bg-foreground" />}
+              {g?.cible && "n" in g.cible && g.cible.n === i + 1 && i === e.onglets.length - 1 && <span aria-hidden className="absolute -right-0.5 top-1.5 bottom-1.5 w-0.5 rounded-full bg-foreground" />}
+              {g?.cible && "sur" in g.cible && g.cible.sur === o.id && <span aria-hidden className="pointer-events-none absolute inset-y-1 left-1 right-0 rounded-[10px] border border-dashed border-foreground/50 bg-foreground/[0.04]" />}
               {i > 0 && <span aria-hidden className={`mx-0.5 h-4 w-px bg-border transition-opacity ${voisinActif ? "opacity-0" : ""}`} />}
-              <button type="button" onClick={() => activer(o)} onAuxClick={(ev) => ev.button === 1 && fermer(o)}
+              <button type="button" onPointerDown={(ev) => appuyer(o, ev)} onClick={() => !ignorerClic.current && activer(o)} onAuxClick={(ev) => ev.button === 1 && fermer(o)}
                 onContextMenu={(ev) => { ev.preventDefault(); setMenu({ o, x: ev.clientX, y: ev.clientY }); }}
                 className={`group flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-[10px] px-2.5 text-[12.5px] transition-colors ${actif ? "onglet-actif font-medium text-foreground" : "text-muted-foreground hover:bg-foreground/6 hover:text-foreground"}`}>
                 <I size={14} strokeWidth={1.7} className="shrink-0" />
@@ -182,6 +247,20 @@ export function BarreOnglets({ replie, largeur, basculer }: { replie: boolean; l
         </button>
       </div>
       <BarreFenetre />
+      {g && (() => {
+        const o = e.onglets.find((x) => x.id === g.id);
+        if (!o) return null;
+        const I = SECTIONS[section(o.chemin)]?.icone ?? House;
+        const sur = g.cible && "sur" in g.cible;
+        return (
+          <div className="pointer-events-none fixed top-1.5 z-50 flex h-8 items-center gap-1.5 rounded-[10px] border-[0.5px] border-border bg-popover px-2.5 text-[12.5px] font-medium shadow-lg"
+            style={{ left: g.x - g.dx, width: g.largeur, transform: "rotate(-1.5deg) scale(1.03)" }}>
+            <I size={14} strokeWidth={1.7} className="shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{titre(o.chemin)}</span>
+            {sur && <span className="shrink-0 text-[10.5px] font-normal text-muted-foreground">{t("Écran partagé")}</span>}
+          </div>
+        );
+      })()}
       {menu && (
         <div className="fixed z-50 min-w-[170px] rounded-lg border-[0.5px] border-border bg-popover p-1 text-[13px] shadow-xl" style={{ left: menu.x, top: menu.y }}>
           {menu.o.cote ? (
