@@ -9,6 +9,7 @@ import { Techniques } from "../components/Techniques";
 import { langueActuelle, nomTest, t, useLangue } from "../i18n";
 import { depuis, lien, naviguer, nomModele } from "../outils";
 import { MenuAppareils, useMenu } from "./Discussion";
+import { useConnexions } from "../components/Connexions";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
@@ -92,11 +93,24 @@ function Saisie({ approuves, groupes, temporaire }: { approuves: Appareil[]; gro
     if (cible) api<Record<string, any>>(`/api/stock/compat?appareil=${encodeURIComponent(cible)}`).then(setCompat, () => setCompat(null));
   }, [cible, stock.length]);
   const choisi = stock.find((m) => m.id === modele);
+  // une connexion (API) comme appareil : son premier modèle visible répond
+  const [reseau, setReseau] = useState<any[]>([]);
+  useEffect(() => { api<any[]>("/api/connexions/modeles").then(setReseau, () => {}); }, []);
+  const cnxModele = appareil.startsWith("cnx:") ? reseau.find((m) => `cnx:${m.connexion}` === appareil && !m.hors_ligne) : null;
   const enLigne = groupe ? groupe.membres.some((id: string) => appareils[id]?.en_ligne) : !!appareils[cible]?.en_ligne;
-  const pret = !!texte.trim() && !!choisi && !!appareil && enLigne && brouillonOk && !envoi;
+  const pret = cnxModele ? !!texte.trim() && !envoi : !!texte.trim() && !!choisi && !!appareil && enLigne && brouillonOk && !envoi;
   const icone = "flex size-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground";
 
   async function envoyer() {
+    if (pret && cnxModele) {
+      setEnvoi(true);
+      try {
+        const d = await api<any>("/api/discussions", { corps: { appareil, modele: cnxModele.id, reglages: temporaire ? { temporaire: true } : {} } });
+        await api(`/api/discussions/${d.id}/messages`, { corps: { contenu: texte.trim() } });
+        naviguer(`/discuter/${d.id}`);
+      } catch (e: any) { toast(e.message, "erreur"); setEnvoi(false); }
+      return;
+    }
     if (!pret || !choisi) return;
     setEnvoi(true);
     try {
@@ -237,6 +251,8 @@ function Tuile({ href, logo, nom, detail, point, pale }: { href: string; logo: R
 }
 
 export function Accueil() {
+  // le moteur d'inférence de ce PC, s'il est joint comme connexion (API)
+  const cePc = useConnexions().find((c) => /\/\/(127\.|localhost)/.test(c.url));
   useLangue();
   const appareils = useEtat((e) => e.appareils);
   const taches = useEtat((e) => e.taches);
@@ -342,7 +358,7 @@ export function Accueil() {
             return <Tuile key={g.id} href={`/appareils?groupe=${g.id}`} logo={<LogoGroupe />} nom={g.nom}
               detail={fr(`${g.membres.length} edges`, `${g.membres.length} edges`)} point={actifs ? "ok" : "hors"} pale={!actifs} />;
           })}
-          <Tuile href="/parametres" logo={<LogoPC />} nom={fr("Ce PC", "This PC")} detail={fr("Passerelle", "Gateway")} point="ok" />
+          <Tuile href={cePc ? `/modeles?connexion=${cePc.id}` : "/modeles?connexion=ajouter"} logo={<LogoPC />} nom={fr("Ce PC", "This PC")} detail={cePc ? `API · ${cePc.infos.moteur}` : fr("Passerelle", "Gateway")} point="ok" />
           <Tuile href="/appareils?ajouter=1" logo={<LogoActivite type="ajouter" taille={56} className="logo-appareil" />} nom={fr("Ajouter", "Add")} detail="" />
         </div>
 

@@ -76,6 +76,7 @@ export function Regler() {
   const [cibles, setCibles] = useState<Cible[]>([]);
   useEffect(() => { api<Cible[]>("/api/guide/appareils").then(setCibles, () => {}); }, []);
   const pour = params.get("appareil") ?? "";
+  const retour = params.get("discussion") ? `/discuter/${params.get("discussion")}` : "/modeles/rechercher";
   const cible = cibles.find((c) => c.id === pour) ?? cibles.find((c) => !c.groupe && appareils[c.id]?.en_ligne) ?? cibles[0];
 
   // fiche courte du modèle (taille, contexte, techniques) depuis la recherche
@@ -89,8 +90,10 @@ export function Regler() {
   return (
     <div className="h-full overflow-auto" data-testid="regler-page">
       <div className="mx-auto w-full max-w-[1240px] px-8 pb-12 pt-5">
-        <a href="/modeles/rechercher" onClick={(e) => lien(e, "/modeles/rechercher")} className="inline-flex items-center gap-1.5 text-[13px] !text-foreground-secondary !no-underline hover:!text-foreground">
-          <ArrowLeft size={14} /> {fr("Ajouter un modèle", "Add a model")}
+        {/* retour là d'où l'on vient : la discussion ouverte, sinon la page précédente, sinon la recherche */}
+        <a href={retour} onClick={(e) => { if (!params.get("discussion") && history.length > 1) { e.preventDefault(); history.back(); } else lien(e, retour); }}
+          className="inline-flex items-center gap-1.5 text-[13px] !text-foreground-secondary !no-underline hover:!text-foreground">
+          <ArrowLeft size={14} /> {params.get("discussion") ? fr("Retour à la discussion", "Back to the chat") : fr("Retour", "Back")}
         </a>
         <div className="mt-4 flex items-center gap-3.5">
           <LogoDepot depot={depot} taille={44} />

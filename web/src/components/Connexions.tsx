@@ -8,6 +8,7 @@ import { langueActuelle } from "../i18n";
 import { naviguer, octets } from "../outils";
 import { LogoAppareil } from "./Logos";
 import { LogoDepot } from "./LogoDepot";
+import { MarqueAppareil } from "./commun";
 
 const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
 // palette chaude, proche du noir et blanc
@@ -395,12 +396,25 @@ function Ajout({ ajoute, fermer }: { ajoute: (c: Connexion) => void; fermer: () 
   );
 }
 
+// liste partagée (barre latérale, choix de l'appareil, Mes modèles), relue quand une connexion change
+export function useConnexions() {
+  const [l, setL] = useState<Connexion[]>([]);
+  useEffect(() => {
+    const lire = () => api<Connexion[]>("/api/connexions").then(setL, () => {});
+    lire(); addEventListener("edgeslab:connexions", lire);
+    return () => removeEventListener("edgeslab:connexions", lire);
+  }, []);
+  return l;
+}
+export const nomConnexion = (cs: Connexion[], appareil: string) => cs.find((c) => `cnx:${c.id}` === appareil);
+
 // ---------- fenêtre ----------
 
 export function FenetreConnexions({ initiale }: { initiale?: string | null }) {
   const [ouvert, setOuvert] = useState(!!initiale);
   const [liste, setListe] = useState<Connexion[] | null>(null);
-  const [vue, setVue] = useState<string>(initiale ?? "");  // id de connexion, ou "ajouter"
+  const [vue, setVue] = useState<string>(initiale ?? "");
+  useEffect(() => { if (initiale) { setVue(initiale); setOuvert(true); } }, [initiale]);  // id de connexion, ou "ajouter"
   const charger = () => api<Connexion[]>("/api/connexions").then((l) => { setListe(l); setVue((v) => v || (l[0]?.id ?? "ajouter")); }, () => setListe([]));
   useEffect(() => {
     if (!ouvert) return;
@@ -473,4 +487,10 @@ export function FenetreConnexions({ initiale }: { initiale?: string | null }) {
       )}
     </>
   );
+}
+
+// petite marque d'une connexion (barre latérale, menus, barre de saisie) : la même icône que les edges
+export function MarqueConnexion({ genre, petite = true }: { genre?: string; petite?: boolean }) {
+  const famille = genre === "portable" ? "mac" : genre;
+  return <MarqueAppareil a={{ id: "", fiche: { famille } } as any} petite={petite} />;
 }

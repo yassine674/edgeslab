@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronDown, Layers, ListFilter, Brain, Code2, Eye, I
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, estLLM, rechargerStock, toast, useEtat, type ModeleStock } from "../api";
 import { MarqueAppareil } from "../components/commun";
-import { FenetreConnexions } from "../components/Connexions";
+import { FenetreConnexions, MarqueConnexion, useConnexions } from "../components/Connexions";
 import { LogoDepot } from "../components/LogoDepot";
 import { LogoAppareil } from "../components/Logos";
 import { langueActuelle, t, useLangue } from "../i18n";
@@ -92,6 +92,11 @@ export function Collection() {
     try { await api("/api/stock/preparer", { methode: "POST", corps: { depot: p.depot, format: p.format } }); } catch (e: any) { toast(e.message, "erreur"); }
   }
   const stock = stockTout.filter((m) => estLLM(m) || m.categorie === "parole" || m.categorie === "generation");
+  const connexions = useConnexions();
+  // modèles servis par une connexion (API) : un groupe par connexion, filtrés comme les autres
+  const reseauVu = connexions.filter((c) => c.actif && (!source || source === `cnx:${c.id}`))
+    .map((c) => [c, reseau.filter((m) => m.connexion === c.id && (!cherche || m.nom.toLowerCase().includes(cherche.toLowerCase())))] as const)
+    .filter(([, ms]) => ms.length > 0 && (filtre === "" || filtre === "texte"));
   const edges = Object.values(appareils).filter((a) => a.statut === "approuve").sort((a, b) => Number(b.en_ligne) - Number(a.en_ligne) || a.nom.localeCompare(b.nom));
   const sur = (m: ModeleStock) => installations.filter((i) => i.modele === m.id).map((i) => appareils[i.appareil]).filter(Boolean);
 
@@ -241,33 +246,12 @@ export function Collection() {
               {fr(`${stock.length} modèles téléchargés sur le PC · ${octets(stock.reduce((s, m) => s + m.taille_octets, 0))}`, `${stock.length} models on the PC`)}
             </p>
           </div>
-          <FenetreConnexions initiale={new URLSearchParams(location.search).get("connexion")} />
+          <FenetreConnexions initiale={params.get("connexion")} />
           <button type="button" onClick={() => aller("/modeles/rechercher")}
             className="flex h-9 items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13.5px] font-medium text-white hover:opacity-90 dark:text-zinc-900">
             <Plus size={16} /> {fr("Ajouter un modèle", "Add a model")}
           </button>
         </div>
-
-        {/* modèles servis par les connexions (moteurs joints par leur adresse) */}
-        {reseau.length > 0 && (
-          <div className="mt-6">
-            <div className="mb-2 text-[12px] font-medium text-muted-foreground">{fr("Sur le réseau", "On the network")}</div>
-            <div className="grid grid-cols-[repeat(auto-fill,minmax(260px,1fr))] gap-2.5">
-              {reseau.map((m) => (
-                <button key={`${m.connexion}|${m.id}`} type="button" disabled={m.hors_ligne}
-                  onClick={() => aller(`/discuter?modele=${encodeURIComponent(`cnx:${m.connexion}|${m.id}`)}`)}
-                  className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-3 py-2.5 text-left hover:bg-foreground/[0.03] disabled:opacity-50">
-                  <LogoDepot depot={m.id} editeur={m.editeur ?? undefined} taille={30} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-medium">{m.nom}{m.quant && <span className="ml-1.5 font-normal text-muted-foreground">{m.quant}</span>}</span>
-                    <span className="flex items-center gap-1.5 truncate text-[11px] text-muted-foreground"><LogoAppareil famille={m.genre} taille={13} />{m.connexion_nom}{m.taille ? ` · ${octets(m.taille)}` : ""}</span>
-                  </span>
-                  <span className="text-[11.5px] text-muted-foreground">{m.hors_ligne ? fr("hors ligne", "offline") : fr("Discuter", "Chat")}</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
 
         {/* type de modèle : onglets ; à droite, le filtre par nom */}
         <div className="mt-7 flex items-end gap-4 border-b-[0.5px] border-border">
@@ -331,7 +315,7 @@ export function Collection() {
           <div className="relative mb-1.5">
             <button type="button" onClick={() => setMenuApp(!menuApp)} aria-expanded={menuApp}
               className={`flex h-8 items-center gap-2 rounded-[10px] border-[0.5px] border-border pr-2 pl-2 text-[13px] ${source ? "bg-foreground/10 text-foreground" : "bg-foreground/[0.03] text-foreground-secondary hover:text-foreground"}`}>
-              {source && appareils[source] ? <><span className="grid size-5 place-items-center"><MarqueAppareil a={appareils[source]} petite /></span>{appareils[source].nom}</> : <><Layers size={14} />{fr("Tous les appareils", "All devices")}</>}
+              {source.startsWith("cnx:") ? <><LogoAppareil famille={connexions.find((c) => `cnx:${c.id}` === source)?.genre} taille={18} />{connexions.find((c) => `cnx:${c.id}` === source)?.nom}</> : source && appareils[source] ? <><span className="grid size-5 place-items-center"><MarqueAppareil a={appareils[source]} petite /></span>{appareils[source].nom}</> : <><Layers size={14} />{fr("Tous les appareils", "All devices")}</>}
               <ChevronDown size={14} className="text-muted-foreground" />
             </button>
             {menuApp && <>
@@ -349,6 +333,15 @@ export function Collection() {
                     </span>
                     <span className="text-[12px] text-muted-foreground tabular-nums">{x.n}</span>
                     {source === x.id && <Check size={14} />}
+                  </button>
+                ))}
+                {connexions.filter((c) => c.actif).map((c) => (
+                  <button key={c.id} type="button" onClick={() => { setMenuApp(false); naviguer(`/modeles?source=cnx:${c.id}`); }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left ${source === `cnx:${c.id}` ? "bg-accent" : "hover:bg-foreground/5"}`}>
+                    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-foreground/5"><MarqueConnexion genre={c.genre} /></span>
+                    <span className="min-w-0 flex-1 leading-tight"><span className="block truncate">{c.nom}</span><span className="block text-[11.5px] text-muted-foreground">API · {c.infos.moteur}</span></span>
+                    <span className="text-[12px] text-muted-foreground tabular-nums">{c.infos.modeles.length - c.masques.length}</span>
+                    {source === `cnx:${c.id}` && <Check size={14} />}
                   </button>
                 ))}
               </div>
@@ -395,7 +388,41 @@ export function Collection() {
               </div>
             </div>
           ))}
-          {groupes.length === 0 && (
+          {reseauVu.map(([c, ms]) => (
+            <div key={c.id}>
+              <div className="mt-6 mb-2.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
+                <MarqueConnexion genre={c.genre} />{fr("Via API", "Via API")} · {c.nom} <span className="font-normal opacity-70">{ms.length}</span>
+                <button type="button" onClick={() => naviguer(`/modeles?connexion=${c.id}`)} className="ml-1 font-normal hover:text-foreground hover:underline">{fr("Gérer", "Manage")}</button>
+              </div>
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
+                {ms.map((m) => {
+                  const discuter = `/discuter?modele=${encodeURIComponent(`cnx:${m.connexion}|${m.id}`)}`;
+                  return (
+                    <div key={m.id} className={`group relative flex flex-col rounded-2xl border-[0.5px] border-border bg-foreground/[0.02] p-4 hover:bg-foreground/[0.04] ${m.hors_ligne ? "opacity-60" : ""}`}>
+                      <a href={discuter} onClick={(e) => lien(e, discuter)} className="flex min-w-0 items-center gap-3 !no-underline">
+                        <LogoDepot depot={m.id} editeur={m.editeur ?? undefined} taille={34} />
+                        <span className="min-w-0 leading-tight">
+                          <span className="block truncate text-[14px] font-medium text-foreground">{m.nom}</span>
+                          <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">{m.editeur ?? m.famille ?? "–"}</span>
+                        </span>
+                      </a>
+                      <span className="absolute top-3 right-3 flex rounded-[10px] border-[0.5px] border-border bg-popover p-0.5 opacity-0 shadow-sm transition-opacity group-hover:opacity-100">
+                        <a href={discuter} onClick={(e) => lien(e, discuter)} title={t("Discuter")} className="grid size-7 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"><MessageSquare size={14} strokeWidth={1.7} /></a>
+                      </span>
+                      <div className="mt-3 text-[12.5px] text-foreground-secondary tabular-nums">{[m.params, m.contexte ? fr(`contexte ${contexte(m.contexte)}`, `${contexte(m.contexte)} context`) : ""].filter(Boolean).join(" · ") || "\u00a0"}</div>
+                      <div className="mt-3.5 flex items-center gap-2 border-t-[0.5px] border-border pt-3">
+                        <span className="rounded-md bg-foreground/[0.06] px-1.5 py-0.5 text-[11.5px] text-foreground-secondary">{m.quant || "–"}</span>
+                        <span className="text-[12px] text-muted-foreground tabular-nums">{m.taille ? octets(m.taille) : ""}</span>
+                        <span className="flex-1" />
+                        <span className="flex items-center gap-1.5 text-[12px] text-foreground-secondary"><MarqueConnexion genre={c.genre} />{c.nom}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+          {groupes.length === 0 && !reseauVu.length && (
             <div className="py-16 text-center text-[13.5px] text-muted-foreground">
               {stock.length === 0 ? fr("Aucun modèle pour l'instant.", "No model yet.") : fr("Aucun modèle ici.", "No model here.")}
               <div className="mt-3"><button type="button" onClick={() => aller("/modeles/rechercher")} className="rounded-[10px] bg-foreground px-3.5 py-2 text-[13px] font-medium text-white dark:text-zinc-900">{fr("Ajouter un modèle", "Add a model")}</button></div>

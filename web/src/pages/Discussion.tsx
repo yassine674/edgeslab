@@ -1,3 +1,5 @@
+import { LogoAppareil } from "../components/Logos";
+import { MarqueConnexion, nomConnexion, useConnexions, type Connexion } from "../components/Connexions";
 import { LogoDepot } from "../components/LogoDepot";
 import { ouvrirOnglet } from "../components/Onglets";
 import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, Trash2, WandSparkles, X, Zap, Download, SquareArrowOutUpRight, SlidersHorizontal } from "lucide-react";
@@ -229,6 +231,8 @@ function MenuModeles({ modeles, valeur, onChange, compat, edge, reseau = [] }: {
 // Choix de l'edge ou du groupe (barre de saisie) : état de chaque edge pour le modèle choisi
 export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, compat }: { appareils: any[]; groupes: any[]; valeur: string; onChange: (v: string) => void; modele: string; compat: Record<string, any> | null }) {
   const { ouvert, setOuvert, ref } = useMenu();
+  const connexions = useConnexions().filter((c) => c.actif);
+  const cnx = nomConnexion(connexions, valeur);
   const groupe = valeur.startsWith("groupe:") ? groupes.find((g) => g.id === valeur.slice(7)) : null;
   const a = appareils.find((x) => x.id === valeur);
   const prefixe = modele.replace("/", "--").replace(":", "--");
@@ -254,9 +258,9 @@ export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, co
   return (
     <div ref={ref} className="relative">
       <button type="button" aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)} className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] hover:bg-accent">
-        {groupe ? <IconeGroupe taille={16} className="text-foreground-secondary" /> : <IconeEdge taille={16} className="text-foreground-secondary" />}
-        <span>{groupe?.nom ?? a?.nom ?? fr("Choisir un edge", "Pick an edge")}</span>
-        <span className={`size-1.5 rounded-full ${enLigne ? "bg-green-500" : "bg-foreground-tertiary/50"}`} />
+        {cnx ? <MarqueConnexion genre={cnx.genre} /> : groupe ? <IconeGroupe taille={16} className="text-foreground-secondary" /> : <IconeEdge taille={16} className="text-foreground-secondary" />}
+        <span>{cnx?.nom ?? groupe?.nom ?? a?.nom ?? fr("Choisir un appareil", "Pick a device")}</span>
+        {!cnx && <span className={`size-1.5 rounded-full ${enLigne ? "bg-green-500" : "bg-foreground-tertiary/50"}`} />}
         <ChevronDown size={14} className="text-muted-foreground" />
       </button>
       {ouvert && (
@@ -271,6 +275,19 @@ export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, co
           {groupes.length > 0 && <div className="mx-2 my-1 h-px bg-border" />}
           {groupes.length > 0 && <div className="px-2.5 pt-1 pb-1 text-[11.5px] text-muted-foreground">{fr("Groupes", "Groups")}</div>}
           {groupes.map((g) => ligne(`groupe:${g.id}`, <IconeGroupe taille={16} />, g.nom, `${g.membres.length} edges · ${fr("Auto, découpage ou load balancing", "Auto, split or load balancing")}`, true, (g.membres_detail ?? []).some((m: any) => m.en_ligne) || g.membres.some((id: string) => appareils.find((x) => x.id === id)?.en_ligne)))}
+          {connexions.length > 0 && <div className="mx-2 my-1 h-px bg-border" />}
+          {connexions.length > 0 && <div className="px-2.5 pt-1 pb-1 text-[11.5px] text-muted-foreground">API</div>}
+          {connexions.map((c) => (
+            <button key={c.id} type="button" role="option" aria-selected={valeur === `cnx:${c.id}`} onClick={() => { onChange(`cnx:${c.id}`); setOuvert(false); }}
+              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left ${valeur === `cnx:${c.id}` ? "bg-accent" : "hover:bg-accent/60"}`}>
+              <MarqueConnexion genre={c.genre} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-[13.5px]">{c.nom}</span>
+                <span className="block truncate text-[11.5px] text-muted-foreground">{c.infos.moteur} · {c.infos.modeles.length - c.masques.length} {fr("modèles", "models")}</span>
+              </span>
+              <span className="w-4 shrink-0">{valeur === `cnx:${c.id}` && <Check size={15} />}</span>
+            </button>
+          ))}
         </div>
       )}
     </div>
@@ -300,6 +317,18 @@ function NouvelleDiscussion() {
   const [reseau, setReseau] = useState<any[]>([]);
   useEffect(() => { api<any[]>("/api/connexions/modeles").then(setReseau, () => {}); }, []);
   const cnx = modele.startsWith("cnx:") ? { connexion: modele.slice(4).split("|")[0], id: modele.slice(4).split("|").slice(1).join("|") } : null;
+  // choisir une connexion comme appareil prend son premier modèle ; choisir un modèle du réseau prend sa connexion
+  const choisirAppareil = (v: string) => {
+    setAppareil(v);
+    if (v.startsWith("cnx:")) { const m = reseau.find((x) => `cnx:${x.connexion}` === v && !x.hors_ligne); if (m) setModele(`cnx:${m.connexion}|${m.id}`); }
+    else if (modele.startsWith("cnx:")) setModele(textes[0]?.id ?? "");
+  };
+  const choisirModele = (v: string) => {
+    setModele(v);
+    if (v.startsWith("cnx:")) setAppareil(`cnx:${v.slice(4).split("|")[0]}`);
+    else if (appareil.startsWith("cnx:")) setAppareil(approuves.find((x) => x.en_ligne)?.id ?? approuves[0]?.id ?? "");
+  };
+  useEffect(() => { if (cnx && appareil !== `cnx:${cnx.connexion}`) setAppareil(`cnx:${cnx.connexion}`); }, [modele]);
   // « groupe:ID » = un groupe d'edges : un seul appareil, le modèle découpé entre eux (ou, au choix, les requêtes réparties)
   const groupe = appareil.startsWith("groupe:") ? groupes.find((g) => g.id === appareil.slice(7)) : null;
   const cible = groupe ? groupe.membres[0] ?? "" : appareil;
@@ -420,7 +449,7 @@ function NouvelleDiscussion() {
       <ListeDiscussions liste={liste} />
       <section className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-3">
-          {textes.length + reseau.length > 0 ? <MenuModeles modeles={textes} valeur={modele} onChange={setModele} compat={compat} edge={appareils[cible]?.nom ?? ""} reseau={reseau} /> : <span />}
+          {textes.length + reseau.length > 0 ? <MenuModeles modeles={appareil.startsWith("cnx:") ? [] : textes} valeur={modele} onChange={choisirModele} compat={compat} edge={appareils[cible]?.nom ?? ""} reseau={appareil.startsWith("cnx:") ? reseau.filter((m) => `cnx:${m.connexion}` === appareil) : reseau} /> : <span />}
           <button type="button" className={`flex size-9 items-center justify-center rounded-lg hover:bg-accent ${temporaire ? "bg-accent text-foreground" : "text-foreground-secondary"}`} aria-pressed={temporaire}
             title={fr("Discussion temporaire : elle n'apparaît pas dans l'historique et disparaît quand vous la quittez", "Temporary chat: not saved in history, deleted when you leave it")}
             onClick={() => setTemporaire(!temporaire)}>
@@ -490,7 +519,7 @@ function NouvelleDiscussion() {
                         </div>
                       )}
                     </div>
-                    {cnx ? <span className="px-2 text-[13px] text-muted-foreground">{reseau.find((m) => m.connexion === cnx.connexion)?.connexion_nom}</span> : <MenuAppareils appareils={approuves} groupes={groupes} valeur={appareil} onChange={setAppareil} modele={modele} compat={compat} />}
+                    <MenuAppareils appareils={approuves} groupes={groupes} valeur={appareil} onChange={choisirAppareil} modele={modele} compat={compat} />
                   </div>
                   <div className="flex items-center gap-1">
                     <Dictee appareil={cible} enLigne={enLigne} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
@@ -554,6 +583,7 @@ export function Discussion() {
 
 function DiscussionOuverte({ id }: { id: string }) {
   useLangue();
+  const connexionsD = useConnexions();
   const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
   const appareils = useEtat((e) => e.appareils);
   const stock = useEtat((e) => e.stock);
@@ -679,9 +709,10 @@ function DiscussionOuverte({ id }: { id: string }) {
   }
 
   if (!d) return <div className="h-full" />;
-  // discussion servie par une connexion (moteur joint par son adresse) : un pseudo-appareil toujours joignable
-  const a = String(d.appareil).startsWith("cnx:") ? { id: d.appareil, nom: d.reglages?.connexion_nom ?? "Connexion", en_ligne: true, connexion: true } as any : appareils[d.appareil];
-  const nomCnx = [...d.messages].reverse().find((m: any) => m.mesures?.appareil?.nom)?.mesures.appareil.nom;
+  // discussion servie par une connexion (API) : un pseudo-appareil toujours joignable, avec son logo et son nom
+  const cnxD = nomConnexion(connexionsD, d.appareil);
+  const editeurCnx = cnxD?.infos.modeles.find((m) => m.id === d.modele)?.editeur ?? undefined;
+  const a = String(d.appareil).startsWith("cnx:") ? { id: d.appareil, nom: cnxD?.nom ?? "API", en_ligne: true, connexion: cnxD ?? true } as any : appareils[d.appareil];
   const derniere = [...d.messages].reverse().find((m: any) => m.role === "assistant" && m.mesures);
   const vitesseLive = flux && flux.n > 2 ? (flux.n - 1) / ((performance.now() - flux.debut) / 1000) : null;
   const fiche = stock.find((m) => m.id === d.modele);
@@ -726,7 +757,7 @@ function DiscussionOuverte({ id }: { id: string }) {
               </div>
             )}
             {d.messages.map((m: any, i: number) => (
-              <Message key={m.id} m={m} appareil={d.appareil} modele={d.modele} format={fiche?.format}
+              <Message key={m.id} m={m} appareil={d.appareil} modele={d.modele} format={fiche?.format} editeur={a?.connexion ? editeurCnx ?? "" : undefined}
                 derniere={i === d.messages.length - 1 && !tache} relancer={relancer} />
             ))}
             {flux && (
@@ -838,10 +869,11 @@ function DiscussionOuverte({ id }: { id: string }) {
                   <span className="truncate font-medium">{nomModele(d.modele)}</span>
                   {fiche?.format && !nomModele(d.modele).includes(fiche.format) && <span className="text-[11px] text-muted-foreground">{fiche.format}</span>}
                 </span>
-                {a?.connexion ? <span className="px-2 text-[13px] text-muted-foreground">{nomCnx ?? ""}</span> : <MenuAppareils appareils={Object.values(appareils).filter((x: any) => x.statut === "approuve")} groupes={groupesD}
+                {a?.connexion ? <a href={`/modeles?connexion=${String(d.appareil).slice(4)}`} onClick={(e) => lien(e, `/modeles?connexion=${String(d.appareil).slice(4)}`)} title={fr("Voir la connexion", "See the connection")}
+                  className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] !text-foreground !no-underline hover:bg-accent"><MarqueConnexion genre={cnxD?.genre} />{a.nom}</a> : <MenuAppareils appareils={Object.values(appareils).filter((x: any) => x.statut === "approuve")} groupes={groupesD}
                   valeur={d.reglages?.groupe ? `groupe:${d.reglages.groupe}` : d.appareil} onChange={(v) => { if (!tache) changerCible(v); }} modele={d.modele} compat={null} />}
                 {d.reglages?.groupe && <ChoixCible d={d} apres={charger} actif={!tache} />}
-                {!d.reglages?.groupe && d.modele.includes(":") && (() => {
+                {!d.reglages?.groupe && !a?.connexion && d.modele.includes(":") && (() => {
                   const [depotD, formatD] = [d.modele.slice(0, d.modele.lastIndexOf(":")), d.modele.slice(d.modele.lastIndexOf(":") + 1)];
                   const url = `/modeles/optimiser?${new URLSearchParams({ depot: depotD, appareil: d.appareil, format: formatD, etape: "deployer", discussion: d.id })}`;
                   return <a href={url} onClick={(e) => lien(e, url)} title={fr("Changer les réglages de cette discussion", "Change this chat's settings")}
@@ -884,7 +916,8 @@ function DiscussionOuverte({ id }: { id: string }) {
         </div>
       </section>
 
-      {panneau && a && <PanneauInference a={a} d={d} fiche={fiche} vitesseLive={vitesseLive} derniere={derniere} fermer={() => basculerPanneau(false)} />}
+      {panneau && a?.connexion && <PanneauConnexion c={cnxD} d={d} derniere={derniere} vitesseLive={vitesseLive} fermer={() => basculerPanneau(false)} />}
+      {panneau && a && !a.connexion && <PanneauInference a={a} d={d} fiche={fiche} vitesseLive={vitesseLive} derniere={derniere} fermer={() => basculerPanneau(false)} />}
     </div>
   );
 }
@@ -1000,7 +1033,7 @@ function Monogramme({ modele }: { modele?: string }) {
   );
 }
 
-function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; appareil?: string; modele?: string; format?: string; derniere: boolean; relancer: () => void }) {
+function Message({ m, appareil, modele, format, derniere, relancer, editeur }: { m: any; appareil?: string; modele?: string; format?: string; derniere: boolean; relancer: () => void; editeur?: string }) {
   const [depannage, setDepannage] = useState(false);
   const idEdge = m.mesures?.appareil?.id ?? appareil;
   const nomEdge = useEtat((e) => (idEdge ? e.appareils[idEdge]?.nom : undefined));
@@ -1014,7 +1047,7 @@ function Message({ m, appareil, modele, format, derniere, relancer }: { m: any; 
   const cible = x.appareil?.id ?? appareil;
   return (
     <div className="flex gap-3.5">
-      <Monogramme modele={modele} />
+      {editeur !== undefined ? <span className="shrink-0"><LogoDepot depot={modele ?? ""} editeur={editeur || undefined} taille={28} /></span> : <Monogramme modele={modele} />}
       <div className="grid min-w-0 flex-1 gap-2">
         <div className="flex items-baseline gap-2 pt-0.5">
           <span className="text-[14px] font-medium">{nomModele(modele ?? "")}</span>
@@ -1463,6 +1496,36 @@ function PanneauInference({ a: a0, d, fiche, vitesseLive, derniere, fermer }: { 
         </Groupe>
 
       </>)}
+    </aside>
+  );
+}
+
+// Panneau latéral d'une discussion servie par une connexion (API) : l'appareil, son moteur et les mesures de la réponse
+function PanneauConnexion({ c, d, derniere, vitesseLive, fermer }: { c?: Connexion; d: any; derniere: any; vitesseLive: number | null; fermer: () => void }) {
+  const fr = (u: string, v: string) => (langueActuelle() === "fr" ? u : v);
+  const x = derniere?.mesures ?? {};
+  const ligne = (n: string, v: ReactNode) => <div className="flex items-baseline justify-between border-b-[0.5px] border-border py-2 text-[13px] last:border-b-0"><span className="text-muted-foreground">{n}</span><span className="font-medium tabular-nums">{v}</span></div>;
+  const s = (v?: number) => (v == null ? "–" : v < 1 ? `${Math.round(v * 1000)} ms` : `${nombre(v, 2)} s`);
+  return (
+    <aside className="flex w-[300px] shrink-0 flex-col gap-4 overflow-auto border-l-[0.5px] border-border p-5">
+      <div className="flex items-center gap-3">
+        <span className="grid size-11 place-items-center rounded-xl bg-foreground/[0.04]"><LogoAppareil famille={c?.genre} taille={30} /></span>
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[14px] font-semibold">{c?.nom ?? "API"}</div>
+          <div className="truncate font-mono text-[11px] text-muted-foreground">{c?.url.replace(/^https?:\/\//, "")}</div>
+        </div>
+        <button type="button" onClick={fermer} aria-label={fr("Fermer", "Close")} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><X size={15} /></button>
+      </div>
+      <div>
+        {ligne(fr("Moteur d'inférence", "Inference engine"), `${c?.infos.moteur ?? "–"}${c?.infos.version ? ` ${c.infos.version}` : ""}`)}
+        {ligne(fr("Modèle", "Model"), nomModele(d.modele))}
+        {ligne(fr("Écriture", "Decode"), vitesseLive != null || x.ecriture_tokens_s != null ? `${nombre(vitesseLive ?? x.ecriture_tokens_s, 1)} tok/s` : "–")}
+        {ligne("Prefill", x.prefill_tokens_s != null ? `${nombre(x.prefill_tokens_s, 0)} tok/s` : "–")}
+        {ligne("TTFT", s(x.ttft_s))}
+        {ligne(fr("Tokens générés", "Generated tokens"), x.n_gen ?? "–")}
+        {ligne(fr("Durée", "Duration"), s(x.duree_s))}
+      </div>
+      {c && <a href={`/modeles?connexion=${c.id}`} onClick={(e) => lien(e, `/modeles?connexion=${c.id}`)} className="text-[12.5px] !text-foreground-secondary hover:!text-foreground">{fr("Voir le comportement de la connexion", "See the connection's behaviour")}</a>}
     </aside>
   );
 }
