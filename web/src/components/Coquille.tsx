@@ -1,4 +1,4 @@
-import { MarqueConnexion, useConnexions } from "./Connexions";
+import { FenetreConnexions, MarqueConnexion, ouvrirConnexion, useConnexions } from "./Connexions";
 import { IconePleine } from "./IconesPleines";
 import { BarreOnglets, ouvrir, suivreVolets, useOngletActif } from "./Onglets";
 // Coquille d'EdgesLab dans le moule de Cherry Studio (AGPL-3.0) : leur barre latérale (src/renderer/components/Sidebar)
@@ -159,8 +159,8 @@ function CoquillePleine({ children }: { children: ReactNode }) {
       description: `${c.infos.moteur} · ${c.infos.modeles.length - c.masques.length} ${t("modèles")}`,
       statusLabel: c.infos.moteur,
       renderIcon: () => <span className="inline-flex size-5 items-center justify-center"><MarqueConnexion genre={c.genre} /></span>,
-      isActive: chemin.startsWith("/modeles") && new URLSearchParams(location.search).get("connexion") === c.id,
-      onOpen: () => ouvrir(`/modeles?connexion=${c.id}`),
+      isActive: false,
+      onOpen: () => ouvrirConnexion(c.id),
     })),
   ];
 
@@ -181,6 +181,7 @@ function CoquillePleine({ children }: { children: ReactNode }) {
   return (
     <div data-ui="app.shell" className={`flex h-screen w-screen flex-col overflow-hidden bg-sidebar text-foreground`}>
       <BarreHorsLigne />
+      <FenetreConnexions />
       <BarreOnglets replie={replie} largeur={largeur} basculer={basculer} />
       <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
         <div className="flex shrink-0">

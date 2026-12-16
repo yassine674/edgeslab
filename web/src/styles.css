@@ -4757,3 +4757,4 @@ html.volet main[data-ui="app.content"] { border: 0; border-radius: 0; box-shadow
 @keyframes api-entre { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
 @keyframes api-pouls { 50% { opacity: 0.35; } }
 @media (prefers-reduced-motion: reduce) { .api-fond, .api-fenetre, .api-contenu, .api-pouls { animation: none; } }
+.logo-sans-fond svg > rect:first-of-type { fill: transparent !important; opacity: 1 !important; }

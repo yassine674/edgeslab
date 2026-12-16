@@ -13,6 +13,7 @@ import uuid
 from urllib.parse import urlparse
 
 import httpx
+from fastapi import HTTPException
 
 from .appareils import ErreurAppareil
 
@@ -351,6 +352,37 @@ class Connexions:
                    "prefill_tokens_s": timings.get("prompt_per_second") or (n_prompt / prefill if n_prompt and prefill else None),
                    "duree_s": fin - t0, "appareil": {"id": f"cnx:{id_}", "nom": c["nom"]}}
         return {"texte": "".join(texte), "raisonnement": "".join(pense), "mesures": mesures}
+
+    def telecharger(self, id_, depot, format_=None):
+        """Fait télécharger un GGUF de Hugging Face par le moteur distant lui-même (Ollama : hf.co/<dépôt>:<quant> ;
+        LM Studio : /api/v1/models/download). llama.cpp et vLLM servent le modèle reçu au lancement : impossible."""
+        c = self._connexion(id_)
+        moteur = (c.get("infos") or {}).get("moteur")
+        if moteur not in ("Ollama", "LM Studio"):
+            raise HTTPException(400, f"{moteur} ne sait pas télécharger de modèle : seuls Ollama et LM Studio le permettent.")
+        base, entetes = c["url"], ({"Authorization": f"Bearer {c['cle']}"} if c.get("cle") else {})
+        nom = f"hf.co/{depot}:{format_}" if format_ else f"hf.co/{depot}"
+
+        async def travail(ctx):
+            await ctx.progression(0.0, {"etape": "demande", "cible": c["nom"]}, force=True)
+            if moteur == "Ollama":
+                async with self.http.stream("POST", f"{base}/api/pull", json={"model": nom, "stream": True}, headers=entetes, timeout=None) as r:
+                    async for ligne in r.aiter_lines():
+                        if not ligne.strip():
+                            continue
+                        e = json.loads(ligne)
+                        if e.get("error"):
+                            raise RuntimeError(e["error"])
+                        if e.get("total"):
+                            await ctx.progression(e.get("completed", 0) / e["total"], {"octets": e.get("completed", 0), "total": e["total"], "etape": e.get("status")})
+            else:
+                r = await self.http.post(f"{base}/api/v1/models/download", json={"model": f"https://huggingface.co/{depot}", "quantization": format_}, headers=entetes)
+                r.raise_for_status()
+            await self.verifier(id_)
+            return {"modele": nom, "connexion": id_}
+
+        return self.taches.lancer("telechargement", travail, appareil=f"cnx:{id_}", modele=nom,
+                                  parametres={"depot": depot, "format": format_, "connexion": id_})
 
     def lancer_reponse(self, discussion_id, contenu, relancer=False):
         d = self.stockage.discussion(discussion_id)

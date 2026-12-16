@@ -6,15 +6,15 @@ import { useEffect, useMemo, useState } from "react";
 import { api, toast } from "../api";
 import { langueActuelle } from "../i18n";
 import { naviguer, octets } from "../outils";
-import { LogoAppareil } from "./Logos";
+import { LogoAppareil, LogoPC } from "./Logos";
 import { LogoDepot } from "./LogoDepot";
 import { MarqueAppareil } from "./commun";
 
 const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
-// palette chaude, proche du noir et blanc
-const C = { fonce: "#3b3128", moyen: "#8a7258", clair: "#c4b29a", pale: "#e6dccd", trait: "#5a4632" };
+// palette de l'application : gris neutres (zinc), comme le reste de l'interface
+const C = { fonce: "#27272a", moyen: "#71717a", clair: "#a1a1aa", pale: "#e4e4e7", trait: "#3f3f46" };
 
-type Modele = { id: string; nom: string; quant?: string | null; taille?: number | null; contexte?: number | null; params?: string | null; editeur?: string | null };
+type Modele = { id: string; nom: string; famille?: string | null; quant?: string | null; taille?: number | null; contexte?: number | null; params?: string | null; editeur?: string | null };
 type Infos = { url: string; type: string; moteur: string; version?: string | null; modeles: Modele[]; latence_ms?: number; cle_requise?: boolean; acceleration?: string | null; hote?: string; nom_machine?: string | null; deja?: boolean; ce_pc?: boolean };
 export type Connexion = { id: string; nom: string; url: string; genre: string; actif: number; masques: string[]; infos: Infos; cree: number; a_cle: boolean; ecriture: number | null; serie: number[]; en_cours: number };
 type Requete = { id: number; modele: string; origine: string; n_prompt: number; n_gen: number; ttft: number | null; ecriture: number | null; reseau: number | null; attente: number | null; prefill: number | null; generation: number | null; erreur: string | null; cree: number };
@@ -74,11 +74,21 @@ function Vitesse({ s }: { s: Stats }) {
         {aire && <path d={aire} fill="url(#cnx-aire)" />}
         {avec.length > 1 && <polyline points={ligne} fill="none" stroke={C.trait} strokeWidth={1.6} strokeLinejoin="round" />}
         {avec.length === 1 && <circle cx={x(avec[0].i)} cy={y(avec[0].ecriture!)} r={3} fill={C.trait} />}
+        {/* tendance : la médiane sur toute la période, puis le dernier point prolongé jusqu'à maintenant (prévision) */}
+        {s.ecriture_mediane != null && <line x1={0} x2={L} y1={y(s.ecriture_mediane)} y2={y(s.ecriture_mediane)} stroke={C.clair} strokeDasharray="1 4" strokeLinecap="round" />}
+        {avec.length > 0 && avec[avec.length - 1].i < pts.length - 1 && (
+          <line x1={x(avec[avec.length - 1].i)} x2={L} y1={y(avec[avec.length - 1].ecriture!)} y2={y(s.ecriture_mediane ?? avec[avec.length - 1].ecriture!)} stroke={C.trait} strokeOpacity={0.45} strokeWidth={1.4} strokeDasharray="4 4" />
+        )}
         {ttft && <polyline points={ttft} fill="none" stroke={C.moyen} strokeWidth={1.2} strokeDasharray="3 3" />}
         {survol != null && <line x1={x(survol)} x2={x(survol)} y1={0} y2={H} stroke="currentColor" strokeOpacity={0.18} />}
       </svg>
+      <div className="mt-1 flex justify-between text-[10.5px] text-muted-foreground">
+        <span>{pts[0] ? new Date(pts[0].debut * 1000).toLocaleString(langueActuelle(), { weekday: "short", hour: "2-digit", minute: "2-digit" }) : ""}</span>
+        <span>{fr("pointillés : tendance prévue", "dashed: expected trend")}</span>
+        <span>{fr("maintenant", "now")}</span>
+      </div>
       {p && p.n > 0 && (
-        <div className="pointer-events-none absolute top-1 rounded-md border-[0.5px] border-border bg-background px-2 py-1 text-[11px] shadow-sm" style={{ left: `min(calc(${(survol! / Math.max(1, pts.length - 1)) * 100}% + 8px), calc(100% - 190px))` }}>
+        <div className="pointer-events-none absolute top-1 rounded-md border-[0.5px] border-border bg-popover px-2 py-1 text-[11px] shadow-sm" style={{ left: `min(calc(${(survol! / Math.max(1, pts.length - 1)) * 100}% + 8px), calc(100% - 190px))` }}>
           {new Date(p.debut * 1000).toLocaleString(langueActuelle(), { weekday: "short", hour: "2-digit", minute: "2-digit" })} · <b>{nombre(p.ecriture)} tok/s</b> · TTFT {sec(p.ttft)} · {p.n} {fr("requêtes", "requests")}
         </div>
       )}
@@ -163,7 +173,7 @@ function Detail({ c, modifier, supprimer, fermer }: { c: Connexion; modifier: (c
   return (
     <div className="api-contenu flex min-w-0 flex-1 flex-col overflow-auto px-7 pb-7 pt-6 [&>*]:shrink-0">
       <div className="flex items-start gap-4">
-        <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-foreground/[0.04]"><LogoAppareil famille={c.genre} taille={40} /></span>
+        <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-foreground/[0.04]"><LogoAppareil famille={c.genre} taille={40} className="logo-sans-fond" /></span>
         <div className="min-w-0 flex-1">
           <div className="text-[19px] font-semibold tracking-[-0.01em]">{c.nom}</div>
           <div className="mt-0.5 text-[12.5px] text-muted-foreground">
@@ -219,7 +229,7 @@ function Detail({ c, modifier, supprimer, fermer }: { c: Connexion; modifier: (c
         <div className="text-[14px] font-semibold">{fr("Comportement", "Behaviour")}</div>
         <div className="ml-auto flex rounded-lg bg-foreground/[0.05] p-0.5">
           {(["24h", "7j", "30j"] as const).map((p) => (
-            <button key={p} type="button" onClick={() => setPeriode(p)} className={`h-6 rounded-md px-2.5 text-[11.5px] ${periode === p ? "bg-background font-medium shadow-sm" : "text-muted-foreground"}`}>
+            <button key={p} type="button" onClick={() => setPeriode(p)} className={`h-6 rounded-md px-2.5 text-[11.5px] ${periode === p ? "bg-popover font-medium shadow-sm" : "text-muted-foreground"}`}>
               {p === "24h" ? "24 h" : p === "7j" ? fr("7 jours", "7 days") : fr("30 jours", "30 days")}
             </button>
           ))}
@@ -339,7 +349,7 @@ function Ajout({ ajoute, fermer }: { ajoute: (c: Connexion) => void; fermer: () 
       {trouve && (
         <div className="api-contenu mt-4 rounded-xl border-[0.5px] border-border p-4">
           <div className="flex items-center gap-3">
-            <span className="grid size-11 place-items-center rounded-xl bg-foreground/[0.04]"><LogoAppareil famille={genre} taille={30} /></span>
+            <span className="grid size-11 place-items-center rounded-xl bg-foreground/[0.04]"><LogoAppareil famille={genre} taille={30} className="logo-sans-fond" /></span>
             <div className="min-w-0 flex-1">
               <div className="text-[13px] text-muted-foreground">{trouve.moteur} {fr("trouvé", "found")} · <span className="font-mono">{adresse(trouve.url)}</span></div>
               <input value={nom} onChange={(e) => setNom(e.target.value)} className="mt-0.5 w-full bg-transparent text-[16px] font-semibold !outline-none" />
@@ -348,7 +358,7 @@ function Ajout({ ajoute, fermer }: { ajoute: (c: Connexion) => void; fermer: () 
           <div className="mt-3 flex flex-wrap gap-1.5">
             {GENRES.map((g) => (
               <button key={g} type="button" onClick={() => setGenre(g)} aria-label={g}
-                className={`grid size-9 place-items-center rounded-lg border-[0.5px] ${genre === g ? "border-foreground/40 bg-foreground/[0.05]" : "border-border opacity-60 hover:opacity-100"}`}><LogoAppareil famille={g} taille={22} /></button>
+                className={`grid size-9 place-items-center rounded-lg border-[0.5px] ${genre === g ? "border-foreground/40 bg-foreground/[0.05]" : "border-border opacity-60 hover:opacity-100"}`}><LogoAppareil famille={g} taille={22} className="logo-sans-fond" /></button>
             ))}
           </div>
           <div className="mt-3 grid grid-cols-4 overflow-hidden rounded-lg border-[0.5px] border-border">
@@ -379,7 +389,7 @@ function Ajout({ ajoute, fermer }: { ajoute: (c: Connexion) => void; fermer: () 
           const choisi = trouve?.url === s.url;
           return (
             <li key={s.url} className="flex items-center gap-3 border-b-[0.5px] border-border py-2.5 last:border-b-0">
-              <span className="grid size-9 place-items-center rounded-lg bg-foreground/[0.04]"><LogoAppareil famille={s.ce_pc ? "pc" : "pc"} taille={22} /></span>
+              <span className="grid size-9 place-items-center rounded-lg bg-foreground/[0.04]"><LogoAppareil famille="pc" taille={22} className="logo-sans-fond" /></span>
               <div className="min-w-0 flex-1">
                 <div className="font-mono text-[12.5px]">{adresse(s.url)}{s.nom_machine && <span className="ml-2 font-sans text-muted-foreground">{s.nom_machine}</span>}</div>
                 <div className="text-[11px] text-muted-foreground">{s.moteur} · {s.modeles.length} {fr("modèles", "models")}{s.latence_ms != null ? ` · ${nombre(s.latence_ms, 0)} ms` : ""}</div>
@@ -410,11 +420,26 @@ export const nomConnexion = (cs: Connexion[], appareil: string) => cs.find((c) =
 
 // ---------- fenêtre ----------
 
-export function FenetreConnexions({ initiale }: { initiale?: string | null }) {
-  const [ouvert, setOuvert] = useState(!!initiale);
+// la fenêtre s'ouvre par-dessus la page en cours, d'où qu'on la demande (barre latérale, accueil, discussion)
+export const ouvrirConnexion = (id?: string) => window.dispatchEvent(new CustomEvent("edgeslab:ouvrir-connexion", { detail: id ?? "" }));
+
+export function BoutonApi() {
+  return (
+    <button type="button" onClick={() => ouvrirConnexion()} className="api-presse flex h-9 items-center gap-1.5 rounded-[10px] border-[0.5px] border-border px-3 text-[13px] text-foreground-secondary hover:bg-foreground/[0.05] hover:text-foreground">
+      <Link2 size={15} /> API
+    </button>
+  );
+}
+
+export function FenetreConnexions() {
+  const [ouvert, setOuvert] = useState(false);
   const [liste, setListe] = useState<Connexion[] | null>(null);
-  const [vue, setVue] = useState<string>(initiale ?? "");
-  useEffect(() => { if (initiale) { setVue(initiale); setOuvert(true); } }, [initiale]);  // id de connexion, ou "ajouter"
+  const [vue, setVue] = useState<string>("");
+  useEffect(() => {
+    const f = (e: Event) => { setVue((e as CustomEvent).detail ?? ""); setOuvert(true); };
+    addEventListener("edgeslab:ouvrir-connexion", f);
+    return () => removeEventListener("edgeslab:ouvrir-connexion", f);
+  }, []);  // id de connexion, ou "ajouter"
   const charger = () => api<Connexion[]>("/api/connexions").then((l) => { setListe(l); setVue((v) => v || (l[0]?.id ?? "ajouter")); }, () => setListe([]));
   useEffect(() => {
     if (!ouvert) return;
@@ -438,12 +463,9 @@ export function FenetreConnexions({ initiale }: { initiale?: string | null }) {
 
   return (
     <>
-      <button type="button" onClick={() => setOuvert(true)} className="api-presse flex h-9 items-center gap-1.5 rounded-[10px] border-[0.5px] border-border px-3 text-[13px] text-foreground-secondary hover:bg-foreground/[0.05] hover:text-foreground">
-        <Link2 size={15} /> API
-      </button>
       {ouvert && (
         <div className="api-fond fixed inset-0 z-50 grid place-items-center bg-black/30 p-6 backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && setOuvert(false)}>
-          <div role="dialog" aria-modal="true" aria-label={fr("Connexions", "Connections")} className="api-fenetre flex h-[min(860px,100%)] w-[min(1240px,100%)] overflow-hidden rounded-[20px] border-[0.5px] border-border bg-background shadow-[0_24px_80px_rgba(0,0,0,.22)]">
+          <div role="dialog" aria-modal="true" aria-label={fr("Connexions", "Connections")} className="api-fenetre flex h-[min(860px,100%)] w-[min(1240px,100%)] overflow-hidden rounded-[20px] border-[0.5px] border-border bg-popover shadow-[0_24px_80px_rgba(0,0,0,.22)]">
             <aside className="flex w-[290px] shrink-0 flex-col border-r-[0.5px] border-border bg-foreground/[0.015]">
               <div className="px-5 pb-3 pt-6 text-[17px] font-semibold tracking-[-0.01em]">{fr("Connexions", "Connections")}</div>
               <div className="min-h-0 flex-1 overflow-auto px-3">
@@ -453,7 +475,7 @@ export function FenetreConnexions({ initiale }: { initiale?: string | null }) {
                     {cs.map((c) => (
                       <button key={c.id} type="button" onClick={() => setVue(c.id)}
                         className={`api-presse flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left ${vue === c.id ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.03]"} ${c.actif ? "" : "opacity-55"}`}>
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-background shadow-[0_0_0_0.5px_var(--border)]"><LogoAppareil famille={c.genre} taille={24} /></span>
+                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-popover shadow-[0_0_0_0.5px_var(--border)]"><LogoAppareil famille={c.genre} taille={24} className="logo-sans-fond" /></span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-1.5"><span className="truncate text-[13px] font-medium">{c.nom}</span><Puce>{MOTEURS[c.infos.moteur] ?? c.infos.moteur}</Puce></span>
                           <span className="block truncate font-mono text-[10.5px] text-muted-foreground">{adresse(c.url)}</span>
@@ -491,6 +513,9 @@ export function FenetreConnexions({ initiale }: { initiale?: string | null }) {
 
 // petite marque d'une connexion (barre latérale, menus, barre de saisie) : la même icône que les edges
 export function MarqueConnexion({ genre, petite = true }: { genre?: string; petite?: boolean }) {
-  const famille = genre === "portable" ? "mac" : genre;
-  return <MarqueAppareil a={{ id: "", fiche: { famille } } as any} petite={petite} />;
+  const t = petite ? 24 : 30;
+  // le PC garde son logo de l'accueil, en petite tuile ; les autres appareils prennent l'icône des edges
+  if (!genre || genre === "pc" || genre === "portable")
+    return <span className="inline-grid shrink-0 place-items-center" style={{ width: t, height: t }}><LogoPC taille={t} className="logo-sans-fond" /></span>;
+  return <MarqueAppareil a={{ id: "", fiche: { famille: genre } } as any} petite={petite} />;
 }

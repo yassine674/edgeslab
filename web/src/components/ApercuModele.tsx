@@ -8,6 +8,7 @@ import { langueActuelle } from "../i18n";
 import { Avatar } from "./Avatar";
 import { attente, compact, lien, octets, parametres, vitesse as lisible } from "../outils";
 import { Squelette, Verdict } from "./commun";
+import { MarqueConnexion, useConnexions } from "./Connexions";
 
 const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
 
@@ -59,6 +60,14 @@ export function ApercuModele({ depot, appareil, fermer, voisin }: { depot: strin
     } catch (e: any) {
       toast(e.message, "erreur");
     }
+  };
+
+  const versApi = useConnexions().filter((c) => c.actif && ["Ollama", "LM Studio"].includes(c.infos.moteur));
+  const telechargerApi = async (id: string, nom: string, format: string) => {
+    try {
+      await api(`/api/connexions/${id}/telecharger`, { corps: { depot, format } });
+      toast(`${format} : ${fr(`téléchargement sur ${nom}`, `downloading to ${nom}`)}`);
+    } catch (e: any) { toast(e.message, "erreur"); }
   };
 
   const [auteur, brut] = depot.split("/");
@@ -134,6 +143,15 @@ export function ApercuModele({ depot, appareil, fermer, voisin }: { depot: strin
                           <button type="button" className="btn" onClick={() => telecharger(conseille)}><Download size={13} /> {fr("Télécharger", "Download")}</button>
                         )}
                       </div>
+                      {/* appareils API dont le moteur sait télécharger lui-même (Ollama, LM Studio) */}
+                      {versApi.length > 0 && (
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground">
+                          {fr("Ou télécharger sur", "Or download to")}
+                          {versApi.map((c) => (
+                            <button key={c.id} type="button" className="btn" onClick={() => telechargerApi(c.id, c.nom, conseille)}><MarqueConnexion genre={c.genre} /> {c.nom}</button>
+                          ))}
+                        </div>
+                      )}
                     </>
                   ) : p.refus_streaming ? (
                     <p>{fr(`Trop gros pour la mémoire, et son fichier (${octets(p.refus_streaming.requis)}) dépasse la place libre du disque (${octets(p.refus_streaming.libre)}).`,

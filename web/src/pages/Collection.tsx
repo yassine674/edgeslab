@@ -5,7 +5,7 @@ import { ArrowLeft, Check, ChevronDown, Layers, ListFilter, Brain, Code2, Eye, I
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, estLLM, rechargerStock, toast, useEtat, type ModeleStock } from "../api";
 import { MarqueAppareil } from "../components/commun";
-import { FenetreConnexions, MarqueConnexion, useConnexions } from "../components/Connexions";
+import { BoutonApi, MarqueConnexion, ouvrirConnexion, useConnexions } from "../components/Connexions";
 import { LogoDepot } from "../components/LogoDepot";
 import { LogoAppareil } from "../components/Logos";
 import { langueActuelle, t, useLangue } from "../i18n";
@@ -246,7 +246,7 @@ export function Collection() {
               {fr(`${stock.length} modèles téléchargés sur le PC · ${octets(stock.reduce((s, m) => s + m.taille_octets, 0))}`, `${stock.length} models on the PC`)}
             </p>
           </div>
-          <FenetreConnexions initiale={params.get("connexion")} />
+          <BoutonApi />
           <button type="button" onClick={() => aller("/modeles/rechercher")}
             className="flex h-9 items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13.5px] font-medium text-white hover:opacity-90 dark:text-zinc-900">
             <Plus size={16} /> {fr("Ajouter un modèle", "Add a model")}
@@ -392,7 +392,7 @@ export function Collection() {
             <div key={c.id}>
               <div className="mt-6 mb-2.5 flex items-center gap-2 text-[12.5px] font-medium text-muted-foreground">
                 <MarqueConnexion genre={c.genre} />{fr("Via API", "Via API")} · {c.nom} <span className="font-normal opacity-70">{ms.length}</span>
-                <button type="button" onClick={() => naviguer(`/modeles?connexion=${c.id}`)} className="ml-1 font-normal hover:text-foreground hover:underline">{fr("Gérer", "Manage")}</button>
+                <button type="button" onClick={() => ouvrirConnexion(c.id)} className="ml-1 font-normal hover:text-foreground hover:underline">{fr("Gérer", "Manage")}</button>
               </div>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
                 {ms.map((m) => {

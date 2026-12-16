@@ -9,7 +9,7 @@ import { Techniques } from "../components/Techniques";
 import { langueActuelle, nomTest, t, useLangue } from "../i18n";
 import { depuis, lien, naviguer, nomModele } from "../outils";
 import { MenuAppareils, useMenu } from "./Discussion";
-import { useConnexions } from "../components/Connexions";
+import { ouvrirConnexion, useConnexions } from "../components/Connexions";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
@@ -236,9 +236,9 @@ function EnCours({ taches, appareils, approuves }: { taches: Tache[]; appareils:
   );
 }
 
-function Tuile({ href, logo, nom, detail, point, pale }: { href: string; logo: React.ReactNode; nom: string; detail: string; point?: "ok" | "occupe" | "hors"; pale?: boolean }) {
+function Tuile({ href, logo, nom, detail, point, pale, auClic }: { auClic?: () => void; href: string; logo: React.ReactNode; nom: string; detail: string; point?: "ok" | "occupe" | "hors"; pale?: boolean }) {
   return (
-    <a href={href} onClick={(e) => lien(e, href)}
+    <a href={href} onClick={(e) => { if (auClic) { e.preventDefault(); auClic(); } else lien(e, href); }}
       className={`flex flex-col items-center gap-2 rounded-2xl px-1 py-2 text-center transition-transform duration-200 hover:scale-105 active:scale-95 ${pale ? "opacity-55" : ""}`}>
       <span className="relative">
         {logo}
@@ -358,7 +358,7 @@ export function Accueil() {
             return <Tuile key={g.id} href={`/appareils?groupe=${g.id}`} logo={<LogoGroupe />} nom={g.nom}
               detail={fr(`${g.membres.length} edges`, `${g.membres.length} edges`)} point={actifs ? "ok" : "hors"} pale={!actifs} />;
           })}
-          <Tuile href={cePc ? `/modeles?connexion=${cePc.id}` : "/modeles?connexion=ajouter"} logo={<LogoPC />} nom={fr("Ce PC", "This PC")} detail={cePc ? `API · ${cePc.infos.moteur}` : fr("Passerelle", "Gateway")} point="ok" />
+          <Tuile href="#" auClic={() => ouvrirConnexion(cePc?.id ?? "ajouter")} logo={<LogoPC />} nom={fr("Ce PC", "This PC")} detail={cePc ? `API · ${cePc.infos.moteur}` : fr("Passerelle", "Gateway")} point="ok" />
           <Tuile href="/appareils?ajouter=1" logo={<LogoActivite type="ajouter" taille={56} className="logo-appareil" />} nom={fr("Ajouter", "Add")} detail="" />
         </div>
 

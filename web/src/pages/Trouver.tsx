@@ -1,12 +1,13 @@
 // Ajouter un modèle : recherche Hugging Face en grand, usages en pastilles, recommandations pour l'appareil choisi,
 // cartes au format de « Mes modèles » avec capacités, techniques et jauge mémoire, classées « adapté à l'edge ».
-import { Boxes, Brain, Check, ChevronDown, Code2, Combine, Eye, Layers, MessageSquare, Minimize2, PanelLeftDashed, ScrollText, SlidersHorizontal, Waves, Wrench, X } from "lucide-react";
+import { Boxes, Brain, Check, ChevronDown, Code2, Combine, Download, Eye, Layers, MessageSquare, Minimize2, PanelLeftDashed, ScrollText, SlidersHorizontal, Waves, Wrench, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { LogoDepot } from "../components/LogoDepot";
-import { api, useEtat } from "../api";
+import { api, toast, useEtat } from "../api";
 import { langueActuelle, useLangue } from "../i18n";
 import { lien, octets, vitesse } from "../outils";
 import { MarqueAppareil } from "../components/commun";
+import { MarqueConnexion, useConnexions, type Connexion } from "../components/Connexions";
 
 const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
 
@@ -73,6 +74,17 @@ export function Trouver() {
   // par défaut : l'appareil en ligne qui a le plus de mémoire utilisable
   const parDefaut = [...cibles].filter((c) => !c.groupe && appareils[c.id]?.en_ligne).sort((a, b) => b.budget.utilisable - a.budget.utilisable)[0];
   const cible = cibles.find((c) => c.id === pour) ?? parDefaut ?? cibles[0];
+  // appareil API (Ollama, LM Studio) : il télécharge lui-même depuis Hugging Face ; sa mémoire n'est pas connue,
+  // donc la recherche n'est pas filtrée par ce qui tient
+  const versApi = useConnexions().filter((c) => c.actif && ["Ollama", "LM Studio"].includes(c.infos.moteur));
+  const [api_, setApi] = useState<Connexion | null>(null);
+  const telechargerApi = async (depot: string) => {
+    if (!api_) return;
+    try {
+      await api(`/api/connexions/${api_.id}/telecharger`, { corps: { depot } });
+      toast(fr(`Téléchargement sur ${api_.nom}`, `Downloading to ${api_.nom}`));
+    } catch (e: any) { toast(e.message, "erreur"); }
+  };
 
   const [usage, setUsage] = useState<string>("tous");
   const [saisie, setSaisie] = useState("");
@@ -94,12 +106,12 @@ export function Trouver() {
     setEchec(false);
     const cap = USAGES.find((u) => u.id === usage)?.cap ?? "";
     const p = Object.entries({
-      q, cap, pour: cible.id, tient: "1", usage: usage === "tous" ? "" : usage, techno: f.techno.join(","), params: f.params,
+      q, cap, pour: api_ ? "" : cible.id, tient: api_ ? "" : "1", usage: usage === "tous" ? "" : usage, techno: f.techno.join(","), params: f.params,
       ctx_min: f.ctx_min ? String(f.ctx_min) : "", vitesse_min: f.vitesse_min ? String(f.vitesse_min) : "", mode: f.mode, tri: f.tri,
     }).filter(([, v]) => v);
     api<{ resultats: Resultat[]; debit_disque_go_s?: number }>(`/api/explorer?${new URLSearchParams(p)}`)
       .then((r) => { if (n === jeton.current) { setListe(r.resultats); setDisque(r.debit_disque_go_s ?? null); } }, () => n === jeton.current && setEchec(true));
-  }, [cible?.id, usage, q, f]);
+  }, [cible?.id, api_?.id, usage, q, f]);
 
   const [voir, setVoir] = useState<Resultat | null>(null);
   // la version exacte (format) n'est connue qu'en lisant la fiche : demandée à l'ouverture du détail
@@ -195,8 +207,9 @@ export function Trouver() {
           <h2 style={{ margin: 0 }} className="text-[15px] font-semibold">{q ? fr(`Résultats pour « ${q} »`, `Results for "${q}"`) : fr("Recommandés pour", "Recommended for")}</h2>
           <div className="relative">
             <button type="button" onClick={() => setMenuApp(!menuApp)} className="flex h-8 items-center gap-2 rounded-[10px] border-[0.5px] border-border bg-foreground/[0.03] px-2 text-[13px] hover:bg-foreground/[0.06]">
+              {api_ ? <><MarqueConnexion genre={api_.genre} />{api_.nom} <span className="text-muted-foreground">· API · {api_.infos.moteur}</span></> : <>
               {cible && appareils[cible.id] ? <span className="grid size-5 place-items-center"><MarqueAppareil a={appareils[cible.id]} petite /></span> : <Layers size={14} />}
-              {cible?.nom ?? "—"} <span className="text-muted-foreground">· {cible ? libre(cible) : ""}</span>
+              {cible?.nom ?? "—"} <span className="text-muted-foreground">· {cible ? libre(cible) : ""}</span></>}
               <ChevronDown size={14} className="text-muted-foreground" />
             </button>
             {menuApp && <>
@@ -205,8 +218,8 @@ export function Trouver() {
                 {cibles.map((c) => {
                   const a = appareils[c.id];
                   return (
-                    <button key={c.id} type="button" onClick={() => { setPour(c.id); setMenuApp(false); }}
-                      className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left ${cible?.id === c.id ? "bg-accent" : "hover:bg-foreground/5"}`}>
+                    <button key={c.id} type="button" onClick={() => { setPour(c.id); setApi(null); setMenuApp(false); }}
+                      className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left ${!api_ && cible?.id === c.id ? "bg-accent" : "hover:bg-foreground/5"}`}>
                       <span className="relative grid size-7 shrink-0 place-items-center rounded-lg bg-foreground/5">
                         {a ? <><MarqueAppareil a={a} petite /><span className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-[var(--popover)] ${a.en_ligne ? "bg-green-500" : "bg-zinc-400"}`} /></> : <Layers size={15} className="text-muted-foreground" />}
                       </span>
@@ -214,10 +227,22 @@ export function Trouver() {
                         <span className="block truncate">{c.nom}</span>
                         <span className="block text-[11.5px] text-muted-foreground">{c.groupe ? fr("Groupe · ", "Group · ") : ""}{libre(c)}</span>
                       </span>
-                      {cible?.id === c.id && <Check size={14} />}
+                      {!api_ && cible?.id === c.id && <Check size={14} />}
                     </button>
                   );
                 })}
+                {versApi.length > 0 && <div className="px-2 pt-2 pb-1 text-[11.5px] text-muted-foreground">API</div>}
+                {versApi.map((c) => (
+                  <button key={c.id} type="button" onClick={() => { setApi(c); setMenuApp(false); }}
+                    className={`flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left ${api_?.id === c.id ? "bg-accent" : "hover:bg-foreground/5"}`}>
+                    <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-foreground/5"><MarqueConnexion genre={c.genre} /></span>
+                    <span className="min-w-0 flex-1 leading-tight">
+                      <span className="block truncate">{c.nom}</span>
+                      <span className="block text-[11.5px] text-muted-foreground">{c.infos.moteur} · {fr("télécharge depuis Hugging Face", "downloads from Hugging Face")}</span>
+                    </span>
+                    {api_?.id === c.id && <Check size={14} />}
+                  </button>
+                ))}
               </div>
             </>}
           </div>
@@ -319,11 +344,16 @@ export function Trouver() {
               <a href={`/modeles/fiche?depot=${encodeURIComponent(voir.depot)}`} onClick={(e) => lien(e, `/modeles/fiche?depot=${encodeURIComponent(voir.depot)}`)}
                 className="rounded-lg px-2.5 py-1.5 text-[13px] !text-foreground-secondary !no-underline hover:bg-accent">{fr("Voir la fiche complète", "Full page")}</a>
               <span className="flex-1" />
-              <a href={`/modeles/optimiser?depot=${encodeURIComponent(voir.depot)}&appareil=${encodeURIComponent(cible.id)}`}
+              {api_ ? (
+                <button type="button" onClick={() => telechargerApi(voir.depot)}
+                  className="flex h-9 items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13.5px] font-medium text-white hover:opacity-90 dark:text-zinc-900">
+                  <Download size={15} /> {fr(`Télécharger sur ${api_.nom}`, `Download to ${api_.nom}`)}
+                </button>
+              ) : <a href={`/modeles/optimiser?depot=${encodeURIComponent(voir.depot)}&appareil=${encodeURIComponent(cible.id)}`}
                 onClick={(e) => lien(e, `/modeles/optimiser?depot=${encodeURIComponent(voir.depot)}&appareil=${encodeURIComponent(cible.id)}`)}
                 className="flex h-9 items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13.5px] font-medium !text-white !no-underline hover:opacity-90 dark:!text-zinc-900">
                 <SlidersHorizontal size={15} /> {fr("Choisir la version et télécharger", "Choose version and download")}
-              </a>
+              </a>}
             </div>
           </div>
         </div>

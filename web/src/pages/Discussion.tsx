@@ -1,9 +1,8 @@
-import { LogoAppareil } from "../components/Logos";
-import { MarqueConnexion, nomConnexion, useConnexions, type Connexion } from "../components/Connexions";
+import { MarqueConnexion, nomConnexion, ouvrirConnexion, useConnexions, type Connexion } from "../components/Connexions";
 import { LogoDepot } from "../components/LogoDepot";
 import { ouvrirOnglet } from "../components/Onglets";
 import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, Trash2, WandSparkles, X, Zap, Download, SquareArrowOutUpRight, SlidersHorizontal } from "lucide-react";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { api, estLLM, suivreTache, toast, useEtat, useSeries } from "../api";
@@ -148,21 +147,22 @@ export function useMenu() {
     document.addEventListener("keydown", echap);
     return () => { document.removeEventListener("mousedown", fermer); document.removeEventListener("keydown", echap); };
   }, [ouvert]);
-  return { ouvert, setOuvert, ref };
+  // place du menu : du côté où il y a le plus de place, jamais coupé (au pire, il défile)
+  const [place, setPlace] = useState<CSSProperties>({});
+  useLayoutEffect(() => {
+    if (!ouvert || !ref.current) return;
+    const r = ref.current.getBoundingClientRect();
+    const dessus = r.top - 12, dessous = innerHeight - r.bottom - 12;
+    const bas = dessous >= 360 || dessous >= dessus;
+    setPlace(bas ? { top: "100%", bottom: "auto", marginTop: 6, maxHeight: Math.max(160, dessous) } : { bottom: "100%", top: "auto", marginBottom: 6, maxHeight: Math.max(160, dessus) });
+  }, [ouvert]);
+  return { ouvert, setOuvert, ref, place };
 }
 
-function Avatar({ nom, taille = 28 }: { nom: string; taille?: number }) {
-  const n = nomModele(nom).replace(/[^a-zA-Z0-9]/g, "");
-  return (
-    <span className="flex shrink-0 items-center justify-center rounded-full border-[0.5px] border-border bg-background-subtle font-semibold text-foreground-secondary" style={{ width: taille, height: taille, fontSize: taille * 0.39 }}>
-      {n.slice(0, 1).toUpperCase()}{n.slice(1, 2).toLowerCase()}
-    </span>
-  );
-}
 
 // Choix du modèle (en-tête) : ceux déjà sur l'edge d'abord, puis ceux du PC ; à droite, chargé / vitesse / ne tient pas
-function MenuModeles({ modeles, valeur, onChange, compat, edge, reseau = [] }: { modeles: any[]; valeur: string; onChange: (v: string) => void; compat: Record<string, any> | null; edge: string; reseau?: any[] }) {
-  const { ouvert, setOuvert, ref } = useMenu();
+function MenuModeles({ modeles, valeur, onChange, compat, reseau = [] }: { modeles: any[]; valeur: string; onChange: (v: string) => void; compat: Record<string, any> | null; edge: string; reseau?: any[] }) {
+  const { ouvert, setOuvert, ref, place } = useMenu();
   const [filtre, setFiltre] = useState("");
   // modèles servis par une connexion (moteur joint par son adresse) : valeur « cnx:<connexion>|<modèle> »
   const cleReseau = (m: any) => `cnx:${m.connexion}|${m.id}`;
@@ -178,7 +178,7 @@ function MenuModeles({ modeles, valeur, onChange, compat, edge, reseau = [] }: {
     return (
       <button key={m.id} type="button" role="option" aria-selected={m.id === valeur} onClick={() => { onChange(m.id); setOuvert(false); setFiltre(""); }}
         className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left ${m.id === valeur ? "bg-accent" : "hover:bg-accent/60"}`}>
-        <Avatar nom={m.id} />
+        <LogoDepot depot={m.depot ?? m.id} taille={26} />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13.5px] font-medium">{nom}{m.format && !nom.includes(m.format) && <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">{m.format}</span>}</span>
           <span className="block truncate text-[11.5px] text-muted-foreground">{m.depot?.split("/")[0]} · {octets(m.taille_octets)}</span>
@@ -198,15 +198,15 @@ function MenuModeles({ modeles, valeur, onChange, compat, edge, reseau = [] }: {
         <ChevronDown size={16} className="text-muted-foreground" />
       </button>
       {ouvert && (
-        <div role="listbox" className="absolute top-11 left-0 z-40 flex max-h-[70vh] w-[440px] flex-col rounded-xl border-[0.5px] border-border bg-popover p-1.5 shadow-xl">
+        <div role="listbox" style={place} className="absolute left-0 z-40 flex w-[440px] flex-col rounded-xl border-[0.5px] border-border bg-popover p-1.5 shadow-xl">
           <label className="mb-1 flex shrink-0 items-center gap-2 border-b-[0.5px] border-border px-2.5 pt-1 pb-2.5 text-muted-foreground">
             <Search size={16} strokeWidth={1.7} />
             <input autoFocus value={filtre} onChange={(e) => setFiltre(e.target.value)} placeholder={fr("Chercher un modèle", "Search a model")}
               style={{ outline: "none", border: 0, boxShadow: "none" }} className="min-w-0 flex-1 bg-transparent text-[14px] text-foreground placeholder:text-muted-foreground" />
           </label>
           <div className="min-h-0 overflow-auto">
-            {surEdge.length > 0 && <><div className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-muted-foreground">{fr(`Sur ${edge}`, `On ${edge}`)}</div>{surEdge.map(ligne)}</>}
-            {surPc.length > 0 && <><div className="px-2.5 pt-2 pb-1 text-[11.5px] text-muted-foreground">{surEdge.length ? fr("Sur le PC, envoyé au premier message", "On the PC, sent with the first message") : fr("Sur le PC", "On the PC")}</div>{surPc.map(ligne)}</>}
+            {/* une seule liste : l'état sur l'appareil choisi (chargé, vitesse, ne tient pas) est dit sur chaque ligne */}
+            {surEdge.length + surPc.length > 0 && <><div className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-muted-foreground">{fr("Mes modèles", "My models")}</div>{[...surEdge, ...surPc].map(ligne)}</>}
             {reseauVisible.length > 0 && <><div className="px-2.5 pt-2 pb-1 text-[11.5px] text-muted-foreground">{fr("Sur le réseau", "On the network")}</div>{reseauVisible.map((m) => (
               <button key={cleReseau(m)} type="button" role="option" aria-selected={cleReseau(m) === valeur} onClick={() => { onChange(cleReseau(m)); setOuvert(false); setFiltre(""); }}
                 className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left ${cleReseau(m) === valeur ? "bg-accent" : "hover:bg-accent/60"}`}>
@@ -230,7 +230,7 @@ function MenuModeles({ modeles, valeur, onChange, compat, edge, reseau = [] }: {
 
 // Choix de l'edge ou du groupe (barre de saisie) : état de chaque edge pour le modèle choisi
 export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, compat }: { appareils: any[]; groupes: any[]; valeur: string; onChange: (v: string) => void; modele: string; compat: Record<string, any> | null }) {
-  const { ouvert, setOuvert, ref } = useMenu();
+  const { ouvert, setOuvert, ref, place } = useMenu();
   const connexions = useConnexions().filter((c) => c.actif);
   const cnx = nomConnexion(connexions, valeur);
   const groupe = valeur.startsWith("groupe:") ? groupes.find((g) => g.id === valeur.slice(7)) : null;
@@ -264,7 +264,7 @@ export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, co
         <ChevronDown size={14} className="text-muted-foreground" />
       </button>
       {ouvert && (
-        <div role="listbox" className="absolute bottom-10 left-0 z-40 max-h-[60vh] w-[320px] overflow-auto rounded-xl border-[0.5px] border-border bg-popover p-1.5 shadow-xl">
+        <div role="listbox" style={place} className="absolute left-0 z-40 w-[320px] overflow-auto rounded-xl border-[0.5px] border-border bg-popover p-1.5 shadow-xl">
           <div className="px-2.5 pt-1 pb-1 text-[11.5px] text-muted-foreground">{fr("Edges", "Edges")}</div>
           {appareils.map((x) => {
             const e = etat(x);
@@ -472,10 +472,19 @@ function NouvelleDiscussion() {
                   <div className="mt-2 mb-7 text-[13px] text-muted-foreground">{fr("Elle n'apparaîtra pas dans l'historique et sera supprimée quand vous la quitterez.", "It won't appear in history and is deleted when you leave it.")}</div>
                 </>
               ) : (
-                <>
-                  <div className="mb-3.5 flex size-14 items-center justify-center rounded-full border-[0.5px] border-border bg-background-subtle text-[19px] font-semibold text-foreground-secondary">
-                    {nomModele(modele).replace(/[^a-zA-Z0-9]/g, "").slice(0, 1).toUpperCase()}{nomModele(modele).replace(/[^a-zA-Z0-9]/g, "").slice(1, 2).toLowerCase()}
-                  </div>
+                cnx ? (() => {
+                  const m = reseau.find((x) => x.connexion === cnx.connexion && x.id === cnx.id);
+                  return (
+                    <>
+                      <div className="mb-3.5"><LogoDepot depot={cnx.id} editeur={m?.editeur ?? undefined} taille={56} /></div>
+                      <h1 className="text-[26px] font-semibold">{m?.nom ?? cnx.id}</h1>
+                      <div className="mt-2 mb-7 flex items-center gap-2 text-[13px] text-muted-foreground">
+                        <MarqueConnexion genre={m?.genre} />API · {m?.connexion_nom}{m?.quant ? ` · ${m.quant}` : ""}{m?.taille ? ` · ${octets(m.taille)}` : ""}
+                      </div>
+                    </>
+                  );
+                })() : <>
+                  <div className="mb-3.5"><LogoDepot depot={choisi?.depot ?? modele} taille={56} /></div>
                   <h1 className="text-[26px] font-semibold">{nomModele(modele)}</h1>
                   <div className="mt-2 mb-7 flex items-center gap-2 text-[13px] text-muted-foreground">
                     <span className={`size-1.5 rounded-full ${etatOk ? "bg-green-500" : enLigne ? "bg-destructive" : "bg-foreground-tertiary/50"}`} />
@@ -869,7 +878,7 @@ function DiscussionOuverte({ id }: { id: string }) {
                   <span className="truncate font-medium">{nomModele(d.modele)}</span>
                   {fiche?.format && !nomModele(d.modele).includes(fiche.format) && <span className="text-[11px] text-muted-foreground">{fiche.format}</span>}
                 </span>
-                {a?.connexion ? <a href={`/modeles?connexion=${String(d.appareil).slice(4)}`} onClick={(e) => lien(e, `/modeles?connexion=${String(d.appareil).slice(4)}`)} title={fr("Voir la connexion", "See the connection")}
+                {a?.connexion ? <a href="#" onClick={(e) => { e.preventDefault(); ouvrirConnexion(String(d.appareil).slice(4)); }} title={fr("Voir la connexion", "See the connection")}
                   className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] !text-foreground !no-underline hover:bg-accent"><MarqueConnexion genre={cnxD?.genre} />{a.nom}</a> : <MenuAppareils appareils={Object.values(appareils).filter((x: any) => x.statut === "approuve")} groupes={groupesD}
                   valeur={d.reglages?.groupe ? `groupe:${d.reglages.groupe}` : d.appareil} onChange={(v) => { if (!tache) changerCible(v); }} modele={d.modele} compat={null} />}
                 {d.reglages?.groupe && <ChoixCible d={d} apres={charger} actif={!tache} />}
@@ -1047,7 +1056,7 @@ function Message({ m, appareil, modele, format, derniere, relancer, editeur }: {
   const cible = x.appareil?.id ?? appareil;
   return (
     <div className="flex gap-3.5">
-      {editeur !== undefined ? <span className="shrink-0"><LogoDepot depot={modele ?? ""} editeur={editeur || undefined} taille={28} /></span> : <Monogramme modele={modele} />}
+      {editeur !== undefined ? <span className="shrink-0"><LogoDepot depot={modele ?? ""} editeur={editeur || undefined} taille={28} /></span> : <span className="shrink-0"><LogoDepot depot={modele ?? ""} taille={28} /></span>}
       <div className="grid min-w-0 flex-1 gap-2">
         <div className="flex items-baseline gap-2 pt-0.5">
           <span className="text-[14px] font-medium">{nomModele(modele ?? "")}</span>
@@ -1500,32 +1509,77 @@ function PanneauInference({ a: a0, d, fiche, vitesseLive, derniere, fermer }: { 
   );
 }
 
-// Panneau latéral d'une discussion servie par une connexion (API) : l'appareil, son moteur et les mesures de la réponse
+// Panneau latéral d'une discussion servie par une connexion (API) : même forme que celui des edges
+// (en cours, connexion en direct, dernière réponse, sur la discussion), avec ce qu'un moteur distant laisse lire.
 function PanneauConnexion({ c, d, derniere, vitesseLive, fermer }: { c?: Connexion; d: any; derniere: any; vitesseLive: number | null; fermer: () => void }) {
   const fr = (u: string, v: string) => (langueActuelle() === "fr" ? u : v);
   const x = derniere?.mesures ?? {};
-  const ligne = (n: string, v: ReactNode) => <div className="flex items-baseline justify-between border-b-[0.5px] border-border py-2 text-[13px] last:border-b-0"><span className="text-muted-foreground">{n}</span><span className="font-medium tabular-nums">{v}</span></div>;
-  const s = (v?: number) => (v == null ? "–" : v < 1 ? `${Math.round(v * 1000)} ms` : `${nombre(v, 2)} s`);
+  const [direct, setDirect] = useState<any>(null);
+  const [stats, setStats] = useState<any>(null);
+  useEffect(() => {
+    if (!c) return;
+    let fini = false;
+    const lire = () => {
+      api<any>(`/api/connexions/${c.id}/direct`).then((r) => !fini && setDirect(r), () => {});
+      api<any>(`/api/connexions/${c.id}/stats?periode=24h`).then((r) => !fini && setStats(r), () => {});
+    };
+    lire(); const t = setInterval(lire, 5000);
+    return () => { fini = true; clearInterval(t); };
+  }, [c?.id, derniere?.id]);
+  const m = c?.infos.modeles.find((z) => z.id === d.modele);
+  const vitesse = vitesseLive ?? x.ecriture_tokens_s;
+  const reponses = d.messages.filter((z: any) => z.mesures?.ecriture_tokens_s != null).map((z: any) => z.mesures);
+  const recentes = (stats?.recentes ?? []).filter((r: any) => r.ecriture).slice(0, 20).reverse();
+  const charge = direct?.modele && (direct.modele.id === d.modele || direct.modele.nom === d.modele);
   return (
-    <aside className="flex w-[300px] shrink-0 flex-col gap-4 overflow-auto border-l-[0.5px] border-border p-5">
-      <div className="flex items-center gap-3">
-        <span className="grid size-11 place-items-center rounded-xl bg-foreground/[0.04]"><LogoAppareil famille={c?.genre} taille={30} /></span>
-        <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-semibold">{c?.nom ?? "API"}</div>
-          <div className="truncate font-mono text-[11px] text-muted-foreground">{c?.url.replace(/^https?:\/\//, "")}</div>
+    <aside className="flex w-[340px] shrink-0 flex-col overflow-auto border-l-[0.5px] border-border">
+      <div className="sticky top-0 z-10 flex h-12 shrink-0 items-center justify-between bg-background px-4">
+        <a href="#" onClick={(e) => { e.preventDefault(); if (c) ouvrirConnexion(c.id); }} className="flex min-w-0 items-center gap-2 text-[13px] font-medium !text-foreground !no-underline">
+          <MarqueConnexion genre={c?.genre} /><span className="truncate">{c?.nom ?? "API"}</span><span className="text-[11.5px] font-normal text-muted-foreground">API</span>
+        </a>
+        <button className="flex size-7 items-center justify-center rounded-md text-muted-foreground hover:bg-accent" aria-label={t("Fermer")} onClick={fermer}><X size={15} /></button>
+      </div>
+
+      <Groupe titre={fr("En cours", "Running")}>
+        <Rang k={m?.nom ?? nomModele(d.modele)} sous={[m?.famille, m?.params].filter(Boolean).join(" · ")} v={m?.quant ?? "–"} />
+        <div className="px-3.5 pt-3 pb-3">
+          <span className={`text-2xl font-semibold tabular-nums ${vitesse ? "" : "text-muted-foreground"}`}>{vitesse ? nombre(vitesse, 1) : "–"}<span className="ml-1.5 text-[12px] font-normal text-muted-foreground">t/s {vitesseLive ? fr("en direct", "live") : vitesse ? fr("mesuré", "measured") : fr("pas encore mesuré", "not measured yet")}</span></span>
+          {stats?.ecriture_mediane ? <div className="mt-1 text-[11px] text-muted-foreground">{fr("médiane 24 h", "24 h median")} {nombre(stats.ecriture_mediane, 1)} t/s</div> : null}
         </div>
-        <button type="button" onClick={fermer} aria-label={fr("Fermer", "Close")} className="grid size-7 place-items-center rounded-md text-muted-foreground hover:bg-accent"><X size={15} /></button>
-      </div>
-      <div>
-        {ligne(fr("Moteur d'inférence", "Inference engine"), `${c?.infos.moteur ?? "–"}${c?.infos.version ? ` ${c.infos.version}` : ""}`)}
-        {ligne(fr("Modèle", "Model"), nomModele(d.modele))}
-        {ligne(fr("Écriture", "Decode"), vitesseLive != null || x.ecriture_tokens_s != null ? `${nombre(vitesseLive ?? x.ecriture_tokens_s, 1)} tok/s` : "–")}
-        {ligne("Prefill", x.prefill_tokens_s != null ? `${nombre(x.prefill_tokens_s, 0)} tok/s` : "–")}
-        {ligne("TTFT", s(x.ttft_s))}
-        {ligne(fr("Tokens générés", "Generated tokens"), x.n_gen ?? "–")}
-        {ligne(fr("Durée", "Duration"), s(x.duree_s))}
-      </div>
-      {c && <a href={`/modeles?connexion=${c.id}`} onClick={(e) => lien(e, `/modeles?connexion=${c.id}`)} className="text-[12.5px] !text-foreground-secondary hover:!text-foreground">{fr("Voir le comportement de la connexion", "See the connection's behaviour")}</a>}
+        <Rang k={fr("Chargé en mémoire", "Loaded in memory")} v={charge ? fr("oui", "yes") : fr("non", "no")} />
+        {charge && direct?.vram ? <Rang k="VRAM" v={octets(direct.vram)} /> : null}
+        {charge && direct?.contexte ? <Rang k={fr("Contexte", "Context")} v={`${entier(direct.contexte)} tokens`} /> : null}
+        {direct?.slots_total ? <Rang k="Slots" v={`${direct.slots_occupes ?? 0} / ${direct.slots_total}`} /> : null}
+        {m?.taille ? <Rang k={fr("Fichier", "File")} v={octets(m.taille)} /> : null}
+      </Groupe>
+
+      <Groupe titre={fr("Connexion en direct", "Live connection")}>
+        <Rang k={fr("Moteur d'inférence", "Inference engine")} v={`${c?.infos.moteur ?? "–"}${c?.infos.version ? ` ${c.infos.version}` : ""}`} />
+        <Rang k={fr("Adresse", "Address")} v={c?.url.replace(/^https?:\/\//, "") ?? "–"} />
+        {c?.infos.latence_ms != null && <Rang k={fr("Réponse réseau", "Network latency")} v={`${nombre(c.infos.latence_ms, 0)} ms`} />}
+        {c?.infos.acceleration && <Rang k={fr("Accélération", "Acceleration")} v={c.infos.acceleration} />}
+        {recentes.length > 1 && <Jauge k={fr("Vitesse des dernières requêtes", "Speed of recent requests")} v={`${stats.n} ${fr("en 24 h", "in 24 h")}`} valeurs={recentes.map((r: any) => r.ecriture)} max={Math.max(...recentes.map((r: any) => r.ecriture)) * 1.1} />}
+        {stats?.ttft_mediane != null && <Rang k={fr("TTFT médian", "Median TTFT")} v={duree(stats.ttft_mediane)} />}
+      </Groupe>
+
+      <Groupe titre={fr("Dernière réponse", "Last answer")}>
+        {x.ttft_s == null && x.n_gen == null && !vitesseLive ? (
+          <div className="px-3.5 py-3 text-[12.5px] text-muted-foreground">{fr("Les mesures (vitesse, TTFT, prefill, durée) s'affichent ici après la première réponse.", "Speed, TTFT, prefill and duration appear here after the first answer.")}</div>
+        ) : (<>
+          {x.ttft_s != null && <Rang k="TTFT" v={duree(x.ttft_s)} />}
+          {x.n_prompt != null && <Rang k="Prompt" v={`${entier(x.n_prompt)} tokens${x.prefill_tokens_s ? ` · ${nombre(x.prefill_tokens_s, 1)} t/s` : ""}`} />}
+          {x.n_gen != null && <Rang k={fr("Génération", "Generation")} v={`${entier(x.n_gen)} tokens`} />}
+          {x.duree_s != null && <Rang k={fr("Durée totale", "Total time")} v={duree(x.duree_s)} />}
+        </>)}
+      </Groupe>
+
+      {reponses.length > 1 && (
+        <Groupe titre={fr(`Sur la discussion · ${reponses.length} réponses`, `This chat · ${reponses.length} answers`)}>
+          <Jauge k={fr("Vitesse par réponse", "Speed per answer")} v={`${nombre(Math.min(...reponses.map((z: any) => z.ecriture_tokens_s)), 1)}–${nombre(Math.max(...reponses.map((z: any) => z.ecriture_tokens_s)), 1)} t/s`}
+            valeurs={reponses.map((z: any) => z.ecriture_tokens_s)} max={Math.max(...reponses.map((z: any) => z.ecriture_tokens_s)) * 1.1} />
+          <Rang k={fr("Tokens générés", "Tokens generated")} v={entier(reponses.reduce((n: number, z: any) => n + (z.n_gen ?? 0), 0))} />
+        </Groupe>
+      )}
     </aside>
   );
 }

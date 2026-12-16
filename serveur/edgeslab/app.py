@@ -1760,6 +1760,11 @@ async def api_connexions_direct(id_: str):
     return await etat.connexions.direct(id_)
 
 
+@app.post("/api/connexions/{id_}/telecharger")
+async def api_connexions_telecharger(id_: str, corps: dict):
+    return {"tache": etat.connexions.telecharger(id_, corps.get("depot", ""), corps.get("format"))}
+
+
 @app.get("/api/connexions/{id_}/stats")
 async def api_connexions_stats(id_: str, periode: str = "7j"):
     return etat.connexions.stats(id_, periode)

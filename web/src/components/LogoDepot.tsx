@@ -7,8 +7,16 @@ import { useIcon } from "@cherrystudio/ui/components/icons/use-icon";
 
 const REQUANTIFIEURS = /^(unsloth|bartowski|mradermacher|lmstudio-community|ggml-org|thebloke|second-state|quantfactory|maziyarpanahi|noctrex|devquasar|tensorblock|gaianet|bullerwins)$/i;
 
-export function LogoDepot({ depot, taille = 34, editeur }: { depot: string; taille?: number; editeur?: string }) {
-  const [auteur, nom] = depot.split("/");
+// éditeur d'origine deviné par le nom du modèle, quand le dépôt est celui d'un requantifieur (ou un nom Ollama)
+const ORIGINES: [RegExp, string][] = [[/smol/i, "HuggingFaceTB"], [/qwen|qwq/i, "Qwen"], [/llama/i, "meta-llama"], [/gemma/i, "google"],
+  [/mistral|mixtral|ministral|devstral/i, "mistralai"], [/phi-?\d/i, "microsoft"], [/granite/i, "ibm-granite"], [/deepseek/i, "deepseek-ai"],
+  [/lfm/i, "LiquidAI"], [/whisper/i, "openai"], [/minicpm/i, "openbmb"], [/olmo/i, "allenai"], [/falcon/i, "tiiuae"], [/tinyllama/i, "TinyLlama"]];
+
+export function LogoDepot({ depot, taille = 34, editeur: editeurDonne }: { depot: string; taille?: number; editeur?: string }) {
+  const propre = depot.replace(/^(hf\.co|huggingface\.co)\//, "");
+  const [auteur, nom] = propre.includes("/") ? propre.split("/") : [undefined, propre];
+  const devine = (!editeurDonne && (!auteur || REQUANTIFIEURS.test(auteur))) ? ORIGINES.find(([r]) => r.test(nom ?? propre))?.[1] : undefined;
+  const editeur = editeurDonne ?? devine;
   const Icone = useIcon(resolveIconRef(nom ?? depot, (editeur ?? auteur ?? "").toLowerCase()));
   const [echec, setEchec] = useState(false);
   if (Icone) return <Icone.Avatar size={taille} />;
