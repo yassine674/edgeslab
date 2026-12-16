@@ -4,11 +4,12 @@ import { Check, FileDown, Flame, Gauge, GitCompareArrows, MessageSquareText, Plu
 import { useEffect, useMemo, useState } from "react";
 import { api, estLLM, toast, useEtat, type Tache } from "../api";
 import { DetailApi, ms, nb } from "../components/BenchApi";
-import { useConnexions, type Connexion } from "../components/Connexions";
+import { MarqueConnexion, useConnexions, type Connexion } from "../components/Connexions";
 import { Statut } from "../components/Statut";
 import { DebitEnvoi } from "../components/DebitEnvoi";
 import { LogoDepot } from "../components/LogoDepot";
-import { LogoAppareil, LogoGroupe, LogoPC, LogoTest } from "../components/Logos";
+import { IconeEdge, IconeGroupe } from "../components/IconeEdge";
+import { LogoTest } from "../components/Logos";
 import { langueActuelle, nomTest, useLangue } from "../i18n";
 import { lien, naviguer, nomModele, octets, surAppareil, useRoute } from "../outils";
 import { MenuAppareils, MenuModeles } from "./Discussion";
@@ -78,11 +79,11 @@ export function Benchmark() {
   const courant = ouvert ? liste.find((x) => x.id === ouvert) ?? tachesVivantes[ouvert] : null;
 
   const cible = (x: Tache) => {
-    if (x.appareil?.startsWith("cnx:")) return { nom: connexions.find((c) => `cnx:${c.id}` === x.appareil)?.nom ?? "API", logo: (t: number) => <LogoPC taille={t} /> };
+    if (x.appareil?.startsWith("cnx:")) return { nom: connexions.find((c) => `cnx:${c.id}` === x.appareil)?.nom ?? "API", logo: () => <MarqueConnexion genre={connexions.find((c) => `cnx:${c.id}` === x.appareil)?.genre} /> };
     const aides: string[] = (x.parametres as any)?.reglages?.aides ?? [];
     const g = aides.length ? groupes.find((g) => [x.appareil, ...aides].every((m) => g.ids.includes(m!))) : undefined;
     const a = x.appareil ? appareils[x.appareil] : undefined;
-    return { nom: g ? g.nom : a?.nom || x.appareil || "?", logo: (t: number) => (g ? <LogoGroupe taille={t} /> : <LogoAppareil famille={a?.fiche?.famille} taille={t} />) };
+    return { nom: g ? g.nom : a?.nom || x.appareil || "?", logo: (t: number) => (g ? <IconeGroupe taille={t + 2} /> : <IconeEdge taille={t + 2} />) };
   };
   const jours = useMemo(() => {
     const debut = new Date(); debut.setHours(0, 0, 0, 0);
@@ -225,37 +226,15 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
   };
 
   const etiquette = "mb-2 text-[12px] font-medium text-muted-foreground";
-  const champ = "min-h-11 w-full rounded-[12px] border-[0.5px] border-border px-1.5 dark:border-white/10";
   return (
-    <div className="grid gap-7">
+    <div className="grid gap-6">
       <div>
         <div className="text-[22px] font-semibold tracking-[-0.015em]">{fr("Nouveau benchmark", "New benchmark")}</div>
         <div className="mt-1 text-[13px] text-muted-foreground">{fr("Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, sans cache de prompt.", "Same conditions for all: temperature 0, fixed seed, fixed answer length, no prompt cache.")}</div>
       </div>
 
-      <div className="grid grid-cols-2 gap-4">
-        <div><div className={etiquette}>{fr("Appareil", "Device")}</div>
-          <div className={`${champ} flex items-center`}>
-            <MenuAppareils appareils={approuves} groupes={groupes} valeur={cible} onChange={(v) => { setCible(v); setChoisi(""); }} modele={modele} compat={compat} />
-          </div>
-        </div>
-        <div><div className={etiquette}>{fr("Modèle", "Model")}</div>
-          <div className={`${champ} flex items-center`}>
-            <MenuModeles modeles={cnx ? [] : stock} valeur={valeur} onChange={(v) => { setChoisi(v); if (v.startsWith("cnx:")) setCible(`cnx:${v.slice(4).split("|")[0]}`); }} compat={compat} reseau={cnx ? reseauIci : []} />
-          </div>
-        </div>
-      </div>
-
-      {a && fiche && !fiche.ici && a.en_ligne && (
-        <div className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-4 py-3 text-[13px] dark:border-white/10">
-          <Send size={16} className="text-muted-foreground" />
-          <div className="flex-1">{envoi ? <DebitEnvoi progression={envoi.progression} taille={fiche.taille} /> : fr(`Ce modèle n'est pas encore sur ${a.nom}.`, `This model is not on ${a.nom} yet.`)}</div>
-          {!envoi && <button type="button" className="btn" onClick={() => api("/api/stock/envoyer", { corps: { appareil: a.id, modele } }).catch((e) => toast(e.message, "erreur"))}>{fr("Envoyer", "Send")} · {octets(fiche.taille)}</button>}
-        </div>
-      )}
-
       <div>
-        <div className={etiquette}>{fr("Que voulez-vous savoir ?", "What do you want to know?")}</div>
+        <div className={etiquette}>{fr("Question", "Question")}</div>
         <div className="grid grid-cols-2 gap-3">
           {QUESTIONS.map((x) => {
             const ok = permises(x), sel = x.id === q.id;
@@ -273,24 +252,39 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 rounded-xl bg-foreground/[0.03] px-4 py-3">
-        {variantesQ.length > 1 && (
-          <div className="flex rounded-lg bg-foreground/[0.06] p-0.5">
-            {variantesQ.map((x) => <button key={x.type} type="button" onClick={() => setVariantes({ ...variantes, [q.id]: x.type })}
-              className={`h-7 rounded-md px-3 text-[12.5px] ${x.type === v.type ? "bg-popover font-medium shadow-sm dark:bg-white/10" : "text-muted-foreground"}`}>{x.nom()}</button>)}
-          </div>
-        )}
-        {cnx && (
-          <label className="flex items-center gap-2 text-[12.5px] text-muted-foreground">{fr("Essais", "Runs")}
-            <select className="h-7 rounded-md border-[0.5px] border-border bg-transparent px-1.5 text-[12.5px]" value={essais} onChange={(e) => setEssais(Number(e.target.value))}>{[1, 3, 5].map((n) => <option key={n}>{n}</option>)}</select>
-          </label>
-        )}
-        <div className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
-          {cnx ? fr("Prompt court pour l'écriture, prompt long (~1 000 tokens) pour la lecture.", "Short prompt for decode, long prompt (~1,000 tokens) for prefill.") : v.detail()} <span className="tabular-nums">· {cnx ? `≈ ${essais} min` : v.duree}</span>
+      <div className="rounded-[20px] border-[0.5px] border-border bg-popover p-2 shadow-[0_2px_12px_rgba(0,0,0,.04)] dark:border-white/10 dark:bg-white/[0.03]">
+        <div className="flex flex-wrap items-center gap-2 px-2 pb-1 pt-1.5">
+          <LogoTest question={q.id} taille={22} />
+          <span className="text-[13.5px] font-medium">{q.nom()}</span>
+          {variantesQ.length > 1 && (
+            <div className="ml-1 flex rounded-lg bg-foreground/[0.05] p-0.5">
+              {variantesQ.map((x) => <button key={x.type} type="button" onClick={() => setVariantes({ ...variantes, [q.id]: x.type })}
+                className={`h-6 rounded-md px-2.5 text-[12px] ${x.type === v.type ? "bg-popover font-medium shadow-sm dark:bg-white/10" : "text-muted-foreground"}`}>{x.nom()}</button>)}
+            </div>
+          )}
+          <span className="ml-auto text-[12px] tabular-nums text-muted-foreground">{cnx ? `≈ ${essais} min` : v.duree}</span>
         </div>
-        <button type="button" disabled={!modele || !enLigne || part || (!!a && !fiche?.ici)} onClick={lancer}
-          className="h-9 rounded-[10px] bg-foreground px-4 text-[13px] font-medium text-background disabled:opacity-40">{fr("Lancer", "Run")}</button>
+        <div className="px-2 pb-2 text-[12.5px] text-muted-foreground">{cnx ? fr("Prompt court pour l'écriture, prompt long (~1 000 tokens) pour la lecture.", "Short prompt for decode, long prompt (~1,000 tokens) for prefill.") : v.detail()}</div>
+        <div className="flex flex-wrap items-center gap-1 border-t-[0.5px] border-border pt-1.5 dark:border-white/10">
+          <MenuAppareils appareils={approuves} groupes={groupes} valeur={cible} onChange={(v) => { setCible(v); setChoisi(""); }} modele={modele} compat={compat} />
+          <MenuModeles petit modeles={cnx ? [] : stock} valeur={valeur} onChange={(v) => { setChoisi(v); if (v.startsWith("cnx:")) setCible(`cnx:${v.slice(4).split("|")[0]}`); }} compat={compat} reseau={cnx ? reseauIci : []} />
+          {cnx && (
+            <label className="ml-1 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">{fr("Essais", "Runs")}
+              <select className="h-7 rounded-md bg-transparent px-1 text-[12.5px]" value={essais} onChange={(e) => setEssais(Number(e.target.value))}>{[1, 3, 5].map((n) => <option key={n}>{n}</option>)}</select>
+            </label>
+          )}
+          <button type="button" disabled={!modele || !enLigne || part || (!!a && !fiche?.ici)} onClick={lancer}
+            className="ml-auto h-9 rounded-full bg-foreground px-5 text-[13px] font-medium text-background disabled:opacity-35">{fr("Lancer", "Run")}</button>
+        </div>
       </div>
+      {a && fiche && !fiche.ici && a.en_ligne && (
+        <div className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-4 py-3 text-[13px] dark:border-white/10">
+          <Send size={16} className="text-muted-foreground" />
+          <div className="flex-1">{envoi ? <DebitEnvoi progression={envoi.progression} taille={fiche.taille} /> : fr(`Ce modèle n'est pas encore sur ${a.nom}.`, `This model is not on ${a.nom} yet.`)}</div>
+          {!envoi && <button type="button" className="btn" onClick={() => api("/api/stock/envoyer", { corps: { appareil: a.id, modele } }).catch((e) => toast(e.message, "erreur"))}>{fr("Envoyer", "Send")} · {octets(fiche.taille)}</button>}
+        </div>
+      )}
+
       {!enLigne && cible && <p className="-mt-4 text-[12.5px] text-muted-foreground">{groupe ? fr("Il faut au moins deux edges du groupe en ligne.", "At least two edges of the group must be online.") : fr("Cette cible est hors ligne.", "This target is offline.")}</p>}
     </div>
   );

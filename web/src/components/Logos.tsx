@@ -47,6 +47,11 @@ const LOGOS_TESTS: Record<string, string> = {
   endurance: `<svg viewBox="0 0 56 56" width="100%" height="100%">${G("te", "#FDBA74", "#EA580C")}<rect width="56" height="56" fill="#FFF0E6"/><path d="M28 10c2 7 11 11 11 21a11 11 0 0 1-22 0c0-5 3-8 5-10 0 4 2 6 4 6-1-6 0-12 2-17z" fill="url(#te)"/><path d="M28 31c1 3 5 4 5 8a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 0-5 1-7z" fill="#FFF0E6" opacity=".85"/></svg>`,
   reglages: `<svg viewBox="0 0 56 56" width="100%" height="100%">${G("tr", "#67E8F9", "#0891B2")}<rect width="56" height="56" fill="#E5F7FA"/><path d="M13 18h30M13 28h30M13 38h30" stroke="#0891B2" stroke-opacity=".3" stroke-width="3" stroke-linecap="round"/><circle cx="34" cy="18" r="4.6" fill="url(#tr)"/><circle cx="21" cy="28" r="4.6" fill="url(#tr)"/><circle cx="38" cy="38" r="4.6" fill="url(#tr)"/></svg>`,
 };
+const TEINTES: Record<string, string> = { vitesse: "#10b981", conversation: "#8b5cf6", endurance: "#f97316", reglages: "#06b6d4" };
 export function LogoTest({ question, taille = 30, className }: { question: string; taille?: number; className?: string }) {
-  return <Svg src={LOGOS_TESTS[question] ?? LOGOS_TESTS.vitesse} taille={taille} className={`logo-activite ${className ?? ""}`} />;
+  return (
+    <span className="logo-test shrink-0" style={{ ["--teinte" as any]: TEINTES[question] ?? TEINTES.vitesse }}>
+      <Svg src={LOGOS_TESTS[question] ?? LOGOS_TESTS.vitesse} taille={taille} className={className} />
+    </span>
+  );
 }
