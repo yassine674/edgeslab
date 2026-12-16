@@ -1,5 +1,5 @@
 import { ouvrirOnglet } from "../components/Onglets";
-import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, Trash2, WandSparkles, X, Zap, Download, SquareArrowOutUpRight } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, Trash2, WandSparkles, X, Zap, Download, SquareArrowOutUpRight, SlidersHorizontal } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -812,6 +812,12 @@ function DiscussionOuverte({ id }: { id: string }) {
                 <MenuAppareils appareils={Object.values(appareils).filter((x: any) => x.statut === "approuve")} groupes={groupesD}
                   valeur={d.reglages?.groupe ? `groupe:${d.reglages.groupe}` : d.appareil} onChange={(v) => { if (!tache) changerCible(v); }} modele={d.modele} compat={null} />
                 {d.reglages?.groupe && <ChoixCible d={d} apres={charger} actif={!tache} />}
+                {!d.reglages?.groupe && d.modele.includes(":") && (() => {
+                  const [depotD, formatD] = [d.modele.slice(0, d.modele.lastIndexOf(":")), d.modele.slice(d.modele.lastIndexOf(":") + 1)];
+                  const url = `/modeles/optimiser?${new URLSearchParams({ depot: depotD, appareil: d.appareil, format: formatD, etape: "deployer", discussion: d.id })}`;
+                  return <a href={url} onClick={(e) => lien(e, url)} title={fr("Changer les réglages de cette discussion", "Change this chat's settings")}
+                    className="grid size-8 place-items-center rounded-full text-muted-foreground !no-underline hover:bg-foreground/[0.06] hover:text-foreground"><SlidersHorizontal size={15} /></a>;
+                })()}
                 {(() => {
                   const mx = derniere?.mesures ?? {};
                   const utilise = (mx.en_cache ?? 0) + (mx.tokens_prompt ?? 0) + (mx.tokens_generes ?? 0);

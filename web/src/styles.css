@@ -4715,3 +4715,45 @@ html.volet main[data-ui="app.content"] { border: 0; border-radius: 0; box-shadow
 .jauge-depasse {
   background: repeating-linear-gradient(-45deg, color-mix(in srgb, currentColor 45%, transparent) 0 2px, transparent 2px 5px);
 }
+
+/* Fiche d'un modèle : description complète de Hugging Face, lisible comme un article */
+.fiche-md { font-size: 14.5px; line-height: 1.7; color: var(--foreground); overflow-wrap: anywhere; }
+.fiche-md > :first-child { margin-top: 0; }
+.fiche-md h1 { font-size: 22px; font-weight: 600; margin: 26px 0 10px; letter-spacing: -0.01em; }
+.fiche-md h2 { font-size: 18px; font-weight: 600; margin: 28px 0 10px; padding-bottom: 6px; border-bottom: 0.5px solid var(--border); }
+.fiche-md h3 { font-size: 15.5px; font-weight: 600; margin: 22px 0 8px; }
+.fiche-md h4 { font-size: 14.5px; font-weight: 600; margin: 18px 0 6px; }
+.fiche-md p, .fiche-md ul, .fiche-md ol { margin: 0 0 14px; }
+.fiche-md ul, .fiche-md ol { padding-left: 22px; }
+.fiche-md li { margin: 4px 0; }
+.fiche-md img { max-width: 100%; height: auto; border-radius: 12px; margin: 6px 0; vertical-align: middle; }
+.fiche-md p > a > img, .fiche-md a img[src*="shields.io"], .fiche-md img[src*="badge"] { border-radius: 4px; margin: 0 4px 4px 0; max-height: 22px; }
+.fiche-md a { color: var(--foreground); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--foreground) 30%, transparent); text-underline-offset: 2px; }
+.fiche-md code { font-family: var(--mono, ui-monospace, monospace); font-size: 0.88em; background: color-mix(in srgb, var(--foreground) 7%, transparent); padding: 1px 5px; border-radius: 5px; }
+.fiche-md pre { background: color-mix(in srgb, var(--foreground) 5%, transparent); border-radius: 12px; padding: 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.55; }
+.fiche-md pre code { background: transparent; padding: 0; }
+.fiche-md blockquote { margin: 0 0 14px; padding: 10px 14px; border-radius: 10px; background: color-mix(in srgb, var(--foreground) 4%, transparent); color: var(--foreground-secondary, inherit); }
+.fiche-md blockquote p:last-child { margin-bottom: 0; }
+.fiche-md table { display: block; overflow-x: auto; border-collapse: collapse; font-size: 12.5px; margin: 0 0 16px; font-variant-numeric: tabular-nums; }
+.fiche-md th, .fiche-md td { padding: 6px 10px; border-bottom: 0.5px solid var(--border); text-align: left; white-space: nowrap; }
+.fiche-md th { font-weight: 600; background: color-mix(in srgb, var(--foreground) 4%, transparent); }
+.fiche-md tr td:first-child { font-weight: 500; }
+.fiche-md hr { border: 0; border-top: 0.5px solid var(--border); margin: 22px 0; }
+
+/* Fiche : bascule douce original -> traduction */
+.fondu { animation: fondu 420ms cubic-bezier(0.23, 1, 0.32, 1); }
+@keyframes fondu { from { opacity: 0; filter: blur(2px); } to { opacity: 1; filter: none; } }
+.trad-prete { animation: fondu 300ms cubic-bezier(0.23, 1, 0.32, 1); }
+@media (prefers-reduced-motion: reduce) { .fondu, .trad-prete { animation: none; } }
+
+/* Fenêtre API */
+.api-fond { animation: api-fond 180ms ease-out; }
+.api-fenetre { animation: api-entre 260ms cubic-bezier(0.23, 1, 0.32, 1); }
+.api-contenu { animation: fondu 240ms cubic-bezier(0.23, 1, 0.32, 1); }
+.api-presse { transition: transform 140ms cubic-bezier(0.23, 1, 0.32, 1), background-color 140ms, color 140ms; }
+.api-presse:active { transform: scale(0.97); }
+.api-pouls { animation: api-pouls 2.4s ease-in-out infinite; }
+@keyframes api-fond { from { opacity: 0; } }
+@keyframes api-entre { from { opacity: 0; transform: translateY(6px) scale(0.98); } }
+@keyframes api-pouls { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .api-fond, .api-fenetre, .api-contenu, .api-pouls { animation: none; } }

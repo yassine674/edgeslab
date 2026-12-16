@@ -921,12 +921,9 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
     def filtres():
         garde = {k: v for k, v in du_texte.items() if k not in relache}
         voulus = garde.get("parametres") or (utiles if any(utiles) else None)
-        if mode == "streaming" and not garde.get("parametres"):
-            # en streaming, un MoE ne relit qu'une petite part de ses poids : on cherche aussi au-delà de la limite dense
-            voulus = (utiles[0], None)
         return {"tache": tache or None, "taille": taille or None, "parametres": voulus,
                 "licence": licence or garde.get("licence"), "langue": langue or garde.get("langue"),
-                "etiquettes": ["moe"] if (moe or garde.get("moe") or (mode == "streaming" and not utiles[1])) else [],
+                "etiquettes": ["moe"] if (moe or garde.get("moe")) else [],
                 "capacites": list(dict.fromkeys([*demandees, *garde.get("capacites", [])]))}
 
     reste = c["reste"]
@@ -975,7 +972,7 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
             x["score"] = AD.score(x, x["mode"])
         return (all(t in x["techniques"] for t in voulues) and AD.tranche(x.get("nb_param"), params)
                 and (not ctx_min or (x.get("contexte") or 0) >= ctx_min)
-                and (not vitesse_min or not cible or ((x.get("mode") or {}).get("vitesse") or 0) >= vitesse_min))
+                and (not cible or ((x.get("mode") or {}).get("vitesse") or 0) >= max(vitesse_min, AD.PLANCHER)))
 
     r["resultats"] = [x for x in r["resultats"] if garder(x)]
 
@@ -1182,7 +1179,38 @@ async def v1_chat(corps: dict):
 async def api_fiche(depot: str):
     fiche = await etat.catalogue.fiche(depot)
     stock = {m["format"]: m for m in etat.stockage.modeles() if m["depot"] == depot}
-    return {**fiche, "stock": stock}
+    config = await etat.catalogue.config(fiche.get("base") or depot) or await etat.catalogue.config(depot)
+    arch = fiche.get("architecture") or {}
+    techniques = AD.techniques({"architecture": arch.get("architecture"), "depot": depot, "moe": bool(arch.get("experts"))})
+    if (config or {}).get("couches") and any(c != "full_attention" for c in config["couches"]) and "hybride" not in techniques \
+            and any("linear" in c or "mamba" in c or "ssm" in c for c in config["couches"]):
+        techniques.append("hybride")
+    if arch.get("sliding_window") and "swa" not in techniques:
+        techniques.append("swa")
+    if arch.get("num_kv_heads") and arch.get("num_heads") and arch["num_kv_heads"] >= arch["num_heads"]:
+        techniques = [t for t in techniques if t != "gqa"]      # autant de têtes KV que de têtes : pas d'attention groupée
+    from . import capacites as CAP
+    capacites = CAP.detecter(depot, fiche.get("etiquettes") or [], fiche.get("tache"),
+                             {"context_length": arch.get("context_max"), "chat_template": arch.get("chat_template") or ""})["capacites"]
+    return {**fiche, "stock": stock, "config": config, "techniques": techniques, "capacites": capacites}
+
+
+@app.get("/api/catalogue/description")
+async def api_description(depot: str, langue: str = "fr"):
+    """Description complète du modèle dans la langue de l'interface (l'anglais d'origine si `langue` vaut en)."""
+    from . import traduction as TR
+    fiche = await etat.catalogue.fiche(depot)
+    d = await etat.catalogue.description(depot, fiche.get("base")) or {}
+    if not d.get("texte") or langue == "en":
+        return {**d, "langue": "en"}
+    return {**d, "texte": await TR.traduire(d["texte"], langue[:2]), "langue": langue[:2], "traduit": True}
+
+
+@app.get("/api/catalogue/hf")
+async def api_infos_hf(depot: str):
+    """Informations de la page Hugging Face du dépôt GGUF et du modèle d'origine (lu à part : la fiche reste rapide)."""
+    fiche = await etat.catalogue.fiche(depot)
+    return await etat.catalogue.infos_hf(depot, fiche.get("base"))
 
 
 def _formats_presents(appareil_id, depot):
@@ -1230,15 +1258,37 @@ async def api_optimiser(corps: dict):
                                                               if e["statut"] == "approuve"]
     resultats = []
     for id_ in ids:
-        e = etat.concentrateur.etat(id_)
-        if not e or not (e["materiel"] or {}).get("ram_totale"):
-            continue
-        r = O.proposer(fiche["architecture"], fiche["versions"], _profil_appareil(e, depot), corps.get("objectif", "equilibre"),
+        if id_.startswith("groupe:"):
+            # un groupe : mémoire additionnée, bande passante du groupe (les couches sont réparties entre les membres)
+            g = next(iter(_appareils_de_recherche(id_)), None)
+            if not g:
+                continue
+            profil = g["profil"]
+        else:
+            e = etat.concentrateur.etat(id_)
+            if not e or not (e["materiel"] or {}).get("ram_totale"):
+                continue
+            profil = _profil_appareil(e, depot)
+        r = O.proposer(fiche["architecture"], fiche["versions"], profil, corps.get("objectif", "equilibre"),
                        corps.get("contexte", 4096), _qualite(depot), corps.get("imposer"))
         if r["proposition"]:
             r["commande"] = O.arguments_llama(r["proposition"], f"<modèles>/{r['proposition']['format']}.gguf")
         resultats.append({"appareil": id_, **r})
     return resultats
+
+
+@app.get("/api/regler/modes")
+async def api_regler_modes(depot: str, pour: str):
+    """Page Régler, étape Télécharger : chaque façon de faire tourner ce modèle sur la cible (en mémoire, équilibré,
+    découpé, streaming disque), avec la quantification qu'il faut et la vitesse, calculées comme dans la recherche."""
+    cible = next(iter(_appareils_de_recherche(pour)), None)
+    if not cible:
+        raise HTTPException(404, "appareil inconnu")
+    fiche = await etat.catalogue.fiche(depot)
+    arch = fiche.get("architecture") or {}
+    x = {"depot": depot, "nb_param": arch.get("nb_param"), "moe": bool(arch.get("experts"))}
+    liste = AD.modes(x, cible)
+    return {"modes": liste, "conseille": AD.choisir(liste)}
 
 
 # --- parole et images (whisper.cpp, stable-diffusion.cpp) -------------------------------------

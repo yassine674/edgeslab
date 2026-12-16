@@ -1,11 +1,12 @@
 // Modèles : deux écrans. « Mes modèles » montre le stock du PC en cartes (comme Open WebUI) :
 // caractéristiques, capacités, et sur quels edges chaque modèle se trouve (pile d'icônes, tient avec beaucoup d'edges).
 // « Ajouter un modèle » ouvre la recherche Hugging Face en grand.
-import { ArrowLeft, Check, ChevronDown, Layers, ListFilter, Brain, Code2, Eye, Image as ImageIcon, Mic, Wrench, FlaskConical, Link2, MessageSquare, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
+import { ArrowLeft, Check, ChevronDown, Layers, ListFilter, Brain, Code2, Eye, Image as ImageIcon, Mic, Wrench, FlaskConical, MessageSquare, Plus, Search, SlidersHorizontal, Trash2 } from "lucide-react";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { api, estLLM, rechargerStock, toast, useEtat, type ModeleStock } from "../api";
-import { Copier, MarqueAppareil } from "../components/commun";
-import { LogoModele } from "../components/LogoModele";
+import { MarqueAppareil } from "../components/commun";
+import { PanneauApi } from "../components/PanneauApi";
+import { LogoDepot } from "../components/LogoDepot";
 import { langueActuelle, t, useLangue } from "../i18n";
 import { lien, naviguer, octets, parametres, useRoute } from "../outils";
 import { Trouver } from "./Trouver";
@@ -69,7 +70,6 @@ export function Collection() {
   const setAff = (a: Partial<Affichage>) => { const n = { ...aff, ...a }; setAffBrut(n); try { localStorage.setItem(CLE_AFF, JSON.stringify(n)); } catch { /* stockage indisponible */ } };
   const [menuAff, setMenuAff] = useState(false);
   const [menuApp, setMenuApp] = useState(false);
-  const [api_, setApi] = useState(false);
 
   useEffect(() => {
     api<any>("/api/stock").then((r) => setInstallations(r.installations ?? [])).catch(() => {});
@@ -186,7 +186,7 @@ export function Collection() {
     ));
     const titre = (
       <a href={fiche} onClick={(e) => lien(e, fiche)} className="flex min-w-0 items-center gap-3 !no-underline">
-        <span className="collection-logo"><LogoModele nom={nomSeul(m.id)} /></span>
+        <LogoDepot depot={m.depot} taille={34} />
         <span className="min-w-0 leading-tight">
           <span className="block truncate text-[14px] font-medium text-foreground">{nomSeul(m.id)}</span>
           <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">{m.depot.split("/")[0]}</span>
@@ -218,7 +218,7 @@ export function Collection() {
             <ArrowLeft size={15} /> {fr("Mes modèles", "My models")}
           </button>
         </div>
-        <div className="min-h-0 flex-1"><Trouver plein /></div>
+        <div className="min-h-0 flex-1"><Trouver /></div>
       </div>
     );
 
@@ -234,16 +234,7 @@ export function Collection() {
               {fr(`${stock.length} modèles téléchargés sur le PC · ${octets(stock.reduce((s, m) => s + m.taille_octets, 0))}`, `${stock.length} models on the PC`)}
             </p>
           </div>
-          <div className="relative">
-            <button type="button" onClick={() => setApi(!api_)} title={fr("Utiliser ces modèles dans Open WebUI, des scripts ou un éditeur de code", "Use these models in other apps")}
-              className="flex h-9 items-center gap-1.5 rounded-[10px] px-3 text-[13px] text-foreground-secondary hover:bg-accent hover:text-foreground"><Link2 size={15} /> API</button>
-            {api_ && (
-              <div className="absolute right-0 top-10 z-30 w-[340px] rounded-xl border-[0.5px] border-border bg-popover p-3 text-[12.5px] shadow-xl">
-                <div className="mb-2 text-muted-foreground">{fr("Adresse compatible OpenAI, pour Open WebUI, des scripts ou un éditeur de code", "OpenAI-compatible address")}</div>
-                <div className="flex items-center gap-2"><code className="flex-1 truncate rounded-md bg-foreground/5 px-2 py-1">{location.origin}/v1</code><Copier texte={`${location.origin}/v1`} /></div>
-              </div>
-            )}
-          </div>
+          <PanneauApi />
           <button type="button" onClick={() => aller("/modeles/rechercher")}
             className="flex h-9 items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13.5px] font-medium text-white hover:opacity-90 dark:text-zinc-900">
             <Plus size={16} /> {fr("Ajouter un modèle", "Add a model")}
@@ -335,9 +326,9 @@ export function Collection() {
               </div>
             </>}
           </div>
-          <label className="mb-1.5 flex h-8 w-[220px] items-center gap-2 rounded-[10px] border-[0.5px] border-border bg-foreground/[0.03] px-3 text-[13px]">
+          <label className="mb-1.5 flex h-8 w-[220px] items-center gap-2 rounded-[10px] border-[0.5px] border-border focus-within:border-foreground/25 bg-foreground/[0.03] px-3 text-[13px]">
             <Search size={14} className="text-muted-foreground" />
-            <input value={cherche} onChange={(e) => setCherche(e.target.value)} placeholder={fr("Filtrer par nom", "Filter by name")} className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground" />
+            <input value={cherche} onChange={(e) => setCherche(e.target.value)} placeholder={fr("Filtrer par nom", "Filter by name")} className="min-w-0 flex-1 bg-transparent !outline-none placeholder:text-muted-foreground" />
           </label>
         </div>
 
@@ -349,7 +340,7 @@ export function Collection() {
               {[...enCours, ...coupes].map((x) => (
                 <div key={x.id} className="flex flex-col rounded-2xl border-[0.5px] border-dashed border-border p-4">
                   <div className="flex items-center gap-3">
-                    <span className="collection-logo"><LogoModele nom={nomSeul(x.modele ?? "")} /></span>
+                    <LogoDepot depot={(x.modele ?? "").split(":")[0]} taille={34} />
                     <span className="min-w-0 leading-tight">
                       <span className="block truncate text-[14px] font-medium">{nomSeul(x.modele ?? "")}</span>
                       <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">{x.etat === "en_cours" ? fr("Téléchargement en cours", "Downloading") : fr("Téléchargement interrompu", "Download interrupted")}</span>

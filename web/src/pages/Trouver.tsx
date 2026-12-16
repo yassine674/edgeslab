@@ -1,10 +1,9 @@
 // Ajouter un modèle : recherche Hugging Face en grand, usages en pastilles, recommandations pour l'appareil choisi,
 // cartes au format de « Mes modèles » avec capacités, techniques et jauge mémoire, classées « adapté à l'edge ».
-import { Boxes, Brain, Check, ChevronDown, Code2, Combine, Download, Eye, Layers, MessageSquare, Minimize2, PanelLeftDashed, ScrollText, SlidersHorizontal, Waves, Wrench, X } from "lucide-react";
+import { Boxes, Brain, Check, ChevronDown, Code2, Combine, Eye, Layers, MessageSquare, Minimize2, PanelLeftDashed, ScrollText, SlidersHorizontal, Waves, Wrench, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { resolveIconRef } from "@cherrystudio/ui/components/icons/registry";
-import { useIcon } from "@cherrystudio/ui/components/icons/use-icon";
-import { api, toast, useEtat } from "../api";
+import { LogoDepot } from "../components/LogoDepot";
+import { api, useEtat } from "../api";
 import { langueActuelle, useLangue } from "../i18n";
 import { lien, octets, vitesse } from "../outils";
 import { MarqueAppareil } from "../components/commun";
@@ -20,7 +19,7 @@ const USAGES = [
 ] as const;
 
 type Cible = { id: string; nom: string; groupe: boolean; budget: { utilisable: number } };
-type Mode = { mode: "memoire" | "equilibrage" | "decoupage" | "streaming"; vitesse: number | null; appareils: number };
+type Mode = { mode: "memoire" | "equilibrage" | "decoupage" | "streaming"; vitesse: number | null; appareils: number; quant?: string; memoire?: number };
 type Resultat = {
   depot: string; auteur: string; nom: string; telechargements: number; nb_param: number | null; moe: boolean; contexte?: number | null;
   capacites?: string[]; techniques?: string[]; mode?: Mode | null; modes?: Mode[]; estime?: { memoire: number } | null;
@@ -28,11 +27,11 @@ type Resultat = {
 
 // techniques qui rendent un modèle léger sur un edge (l'ordre est celui du serveur : GQA d'abord)
 const TECHNIQUES: Record<string, { court: string; nom: [string, string]; I: typeof Brain }> = {
-  gqa: { court: "GQA", nom: ["Attention groupée (GQA) : cache plus petit", "Grouped-query attention: smaller cache"], I: Combine },
-  moe: { court: "MoE", nom: ["Experts (MoE) : une partie des poids lue par token", "Mixture of experts: part of the weights per token"], I: Boxes },
-  hybride: { court: "Hybride", nom: ["Couches d'état (SSM) : mémoire constante", "State-space layers: constant memory"], I: Waves },
-  mla: { court: "MLA", nom: ["Attention latente : cache compressé", "Latent attention: compressed cache"], I: Minimize2 },
-  swa: { court: "Fenêtre", nom: ["Fenêtre glissante : cache borné", "Sliding window: bounded cache"], I: PanelLeftDashed },
+  gqa: { court: "GQA", nom: ["Grouped-Query Attention : KV cache plus petit", "Grouped-Query Attention: smaller KV cache"], I: Combine },
+  moe: { court: "MoE", nom: ["Mixture of Experts : seuls les experts actifs sont lus par token", "Mixture of Experts: only active experts read per token"], I: Boxes },
+  hybride: { court: "Hybrid", nom: ["Hybrid (linear attention / SSM) : état de taille fixe", "Hybrid (linear attention / SSM): fixed-size state"], I: Waves },
+  mla: { court: "MLA", nom: ["Multi-head Latent Attention : KV cache compressé", "Multi-head Latent Attention: compressed KV cache"], I: Minimize2 },
+  swa: { court: "SWA", nom: ["Sliding Window Attention : KV cache borné", "Sliding Window Attention: bounded KV cache"], I: PanelLeftDashed },
 };
 const CAPACITES: Record<string, { court: [string, string]; I: typeof Brain }> = {
   vision: { court: ["Vision", "Vision"], I: Eye },
@@ -42,7 +41,7 @@ const CAPACITES: Record<string, { court: [string, string]; I: typeof Brain }> = 
   contexte_long: { court: ["Contexte long", "Long context"], I: ScrollText },
 };
 const MODES: Record<string, [string, string]> = {
-  memoire: ["En mémoire", "In memory"], equilibrage: ["Équilibré", "Balanced"], decoupage: ["Découpé", "Split"], streaming: ["Lu sur le disque", "Read from disk"],
+  memoire: ["En mémoire", "In memory"], equilibrage: ["Équilibré", "Balanced"], decoupage: ["Découpé", "Split"], streaming: ["Streaming disque", "Disk streaming"],
 };
 
 type Filtres = { techno: string[]; params: string; ctx_min: number; vitesse_min: number; mode: string; tri: string };
@@ -52,16 +51,6 @@ const milliards = (n: number) => `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0).replace(
 const actifs = (r: Resultat) => r.moe ? r.depot.match(/A(\d+(?:\.\d+)?)B\b/i)?.[1] : undefined;
 const kilo = (n: number) => n >= 1e6 ? `${Math.round(n / 1048576)}M` : `${Math.round(n / 1024)}K`;
 
-function Logo({ depot, taille }: { depot: string; taille: number }) {
-  const [auteur, nom] = depot.split("/");
-  const Icone = useIcon(resolveIconRef(nom ?? depot, (auteur ?? "").toLowerCase()));
-  if (Icone) return <Icone.Avatar size={taille} />;
-  return (
-    <div className="flex items-center justify-center rounded-xl bg-accent text-sm font-medium" style={{ width: taille, height: taille }}>
-      {(nom ?? depot).slice(0, 1).toUpperCase()}
-    </div>
-  );
-}
 
 
 // Jauge grise : la part de la mémoire utilisable que prend le modèle ; ce qui dépasse est hachuré.
@@ -122,19 +111,11 @@ export function Trouver() {
       .then((r) => setVersion(r.compat[voir.depot]?.[cible.id] ?? {}), () => setVersion({}));
   }, [voir?.depot, cible?.id]);
 
-  async function installer(r: Resultat, format?: string) {
-    if (!cible || !format) { setVoir(r); return; }
-    try {
-      await api("/api/stock/installer", { corps: { depot: r.depot, format, appareil: cible.id } });
-      toast(fr(`Installation de ${r.nom} lancée`, `Installing ${r.nom}`));
-    } catch (e) {
-      toast(String(e));
-    }
-  }
 
-  const memoire = (r: Resultat) => r.estime?.memoire ?? (r.nb_param ? r.nb_param * 0.6 + 3e8 : 0);
+
+  const memoire = (r: Resultat) => r.mode?.memoire ?? r.estime?.memoire ?? (r.nb_param ? r.nb_param * 0.6 + 3e8 : 0);
   const ligneMode = (m?: Mode | null) => !m ? fr("Taille inconnue", "Unknown size")
-    : `${fr(MODES[m.mode][0], MODES[m.mode][1])}${m.mode === "equilibrage" || m.mode === "decoupage" ? fr(` sur ${m.appareils}`, ` on ${m.appareils}`) : ""}${m.vitesse ? ` · ≈ ${vitesse(m.vitesse)}` : ""}`;
+    : `${fr(MODES[m.mode][0], MODES[m.mode][1])}${m.mode === "equilibrage" || m.mode === "decoupage" ? fr(` sur ${m.appareils}`, ` on ${m.appareils}`) : ""}${m.quant ? ` · ${m.quant}` : ""}${m.vitesse ? ` · ≈ ${vitesse(m.vitesse)}` : ""}`;
   const pastilles = (r: Resultat, max = 3) => {
     const t = (r.techniques ?? []).filter((k) => TECHNIQUES[k]).map((k) => ({ k, court: TECHNIQUES[k].court, titre: fr(...TECHNIQUES[k].nom), I: TECHNIQUES[k].I }));
     const c = (r.capacites ?? []).filter((k) => CAPACITES[k]).map((k) => ({ k, court: fr(...CAPACITES[k].court), titre: fr(...CAPACITES[k].court), I: CAPACITES[k].I }));
@@ -151,7 +132,7 @@ export function Trouver() {
       <div key={r.depot} className="group relative flex cursor-pointer flex-col rounded-2xl border-[0.5px] border-border bg-foreground/[0.02] p-4 text-left hover:bg-foreground/[0.04]"
         role="button" tabIndex={0} onClick={() => setVoir(r)} onKeyDown={(e) => e.key === "Enter" && setVoir(r)}>
         <div className="flex min-w-0 items-center gap-3">
-          <span className="size-[34px] shrink-0"><Logo depot={r.depot} taille={34} /></span>
+          <span className="size-[34px] shrink-0"><LogoDepot depot={r.depot} taille={34} /></span>
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-[14px] font-medium">{r.nom}</span>
             <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">{r.auteur}</span>
@@ -199,7 +180,7 @@ export function Trouver() {
           <p style={{ margin: "6px 0 18px" }} className="text-[14px] text-muted-foreground">{fr("Cherchez sur Hugging Face. EdgesLab classe ce qui tourne le mieux sur l'appareil choisi, puis le télécharge sur le PC.", "Search Hugging Face. EdgesLab ranks what runs best on the chosen device, then downloads it to the PC.")}</p>
           <input value={saisie} onChange={(e) => setSaisie(e.target.value)} autoFocus placeholder={fr("Nom d'un modèle : Qwen, Llama, Gemma…", "Model name: Qwen, Llama, Gemma…")}
             aria-label={fr("Rechercher un modèle", "Search a model")}
-            className="h-12 w-full rounded-2xl border-[0.5px] border-border bg-foreground/[0.04] px-5 text-[15px] outline-none placeholder:text-muted-foreground" />
+            className="h-12 w-full rounded-2xl border-[0.5px] border-border bg-foreground/[0.04] px-5 text-[15px] !outline-none transition-colors placeholder:text-muted-foreground focus:border-foreground/25 focus:bg-foreground/[0.055]" />
           <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             {USAGES.map(({ id, nom, icone: Icone }) => (
               <button key={id} type="button" aria-pressed={id === usage} onClick={() => setUsage(id)}
@@ -291,7 +272,7 @@ export function Trouver() {
         <div className="fixed inset-0 z-50 grid place-items-center bg-black/40 p-6" onClick={() => setVoir(null)}>
           <div className="w-full max-w-[540px] rounded-2xl border-[0.5px] border-border bg-popover shadow-2xl" onClick={(e) => e.stopPropagation()} role="dialog" aria-label={voir.nom}>
             <div className="flex items-center gap-3 p-5 pb-4">
-              <span className="size-12 shrink-0"><Logo depot={voir.depot} taille={48} /></span>
+              <span className="size-12 shrink-0"><LogoDepot depot={voir.depot} taille={48} /></span>
               <span className="min-w-0 flex-1 leading-tight">
                 <span className="block truncate text-[17px] font-semibold">{voir.nom}</span>
                 <span className="mt-1 block truncate text-[12.5px] text-muted-foreground">{voir.depot}</span>
@@ -316,7 +297,8 @@ export function Trouver() {
                   <div key={m.mode} className={`flex items-center gap-2 text-[12.5px] ${m.mode === voir.mode?.mode ? "text-foreground" : "text-muted-foreground"}`}>
                     <span className="w-4">{m.mode === voir.mode?.mode ? <Check size={13} /> : null}</span>
                     <span className="flex-1">{fr(MODES[m.mode][0], MODES[m.mode][1])}{m.appareils > 1 ? fr(` sur ${m.appareils} appareils`, ` on ${m.appareils} devices`) : ""}</span>
-                    <span className="tabular-nums">≈ {vitesse(m.vitesse)}</span>
+                    <span className="tabular-nums text-muted-foreground">{m.quant} · {octets(m.memoire)}</span>
+                    <span className="w-20 text-right tabular-nums">≈ {vitesse(m.vitesse)}</span>
                   </div>
                 ))}
               </div>
@@ -337,10 +319,11 @@ export function Trouver() {
               <a href={`/modeles/fiche?depot=${encodeURIComponent(voir.depot)}`} onClick={(e) => lien(e, `/modeles/fiche?depot=${encodeURIComponent(voir.depot)}`)}
                 className="rounded-lg px-2.5 py-1.5 text-[13px] !text-foreground-secondary !no-underline hover:bg-accent">{fr("Voir la fiche complète", "Full page")}</a>
               <span className="flex-1" />
-              <button type="button" disabled={!version?.format} onClick={() => { void installer(voir, version?.format); setVoir(null); }}
-                className="flex h-9 items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13.5px] font-medium text-white hover:opacity-90 disabled:opacity-40 dark:text-zinc-900">
-                <Download size={15} /> {fr(`Installer sur ${cible.nom}`, `Install on ${cible.nom}`)}
-              </button>
+              <a href={`/modeles/optimiser?depot=${encodeURIComponent(voir.depot)}&appareil=${encodeURIComponent(cible.id)}`}
+                onClick={(e) => lien(e, `/modeles/optimiser?depot=${encodeURIComponent(voir.depot)}&appareil=${encodeURIComponent(cible.id)}`)}
+                className="flex h-9 items-center gap-1.5 rounded-[10px] bg-foreground px-3.5 text-[13.5px] font-medium !text-white !no-underline hover:opacity-90 dark:!text-zinc-900">
+                <SlidersHorizontal size={15} /> {fr("Choisir la version et télécharger", "Choose version and download")}
+              </a>
             </div>
           </div>
         </div>

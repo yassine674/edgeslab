@@ -8,8 +8,10 @@ import re
 from . import estimation as E
 
 OCTETS_Q4 = 0.6
-SURCOUT = 3e8                  # cache et tampons d'un contexte court
-RENDEMENT = 0.6                # part du plafond de bande passante atteinte en vrai
+SURCOUT = 3e8                  # cache et tampons d'un contexte court (estimation sans appareil)
+# Au-delà des poids, à 4K de contexte : cache, tampons de calcul et moteur. Repris de ce que la page Régler estime
+# (optimisation.proposer) pour un modèle de 4 B : 1,4 Go avec CUDA (Jetson), environ 0,6 Go sur processeur.
+SURCOUT_ACCEL = {"cuda": 1.4e9, "vulkan": 1.0e9, "metal": 0.8e9, "cpu": 0.6e9}
 VITESSE_UTILE = 2.0            # tokens/s : en dessous, une discussion n'est plus utilisable
 
 # Architecture (nom GGUF ou transformers, sans les chiffres de version) -> techniques. L'ordre compte : il sert au score.
@@ -43,8 +45,15 @@ def memoire(n):
     return n * OCTETS_Q4 + SURCOUT
 
 
-def _vitesse(octets, bande):
-    return round(RENDEMENT * bande * 1e9 / octets, 1) if bande and octets else None
+def _rendement(profil):
+    """Même rendement que la page Régler (optimisation.proposer) : mesuré sur l'appareil, sinon typique de son accélération."""
+    from .optimisation import RENDEMENT_DEFAUT
+    return profil.get("rendement") or RENDEMENT_DEFAUT.get(profil.get("acceleration") or "cpu", 0.45)
+
+
+def _vitesse(octets, profil):
+    bande = profil.get("bande_passante_go_s")
+    return round(_rendement(profil) * bande * 1e9 / octets, 1) if bande and octets else None
 
 
 def _utilisable(profil):
@@ -55,35 +64,55 @@ def _disque(profil):
     return profil.get("debit_disque_go_s") or E.DEBIT_DISQUE_DEFAUT.get(profil.get("support_disque"), E.DEBIT_DISQUE_DEFAUT["emmc"])
 
 
+# Quantifications essayées, de la meilleure qualité à la plus compacte (octets par paramètre, à peu près)
+QUANTS = [("Q4", 0.6), ("Q3", 0.47), ("Q2", 0.36)]
+PLANCHER = 0.3                 # tokens/s : en dessous, même en streaming, on ne propose pas
+
+
 def modes(x, cible):
-    """Chaque façon possible de faire tourner le modèle sur la cible, avec sa vitesse. Un appareil seul : en mémoire ou
-    en lisant les poids sur le disque. Un groupe : une copie par membre (équilibrage), découpé par couches entre les
-    membres, ou lu sur le disque. Ce qui ne tient pas n'apparaît pas."""
+    """Chaque façon possible de faire tourner le modèle sur la cible, avec la quantification qu'il faut et la vitesse.
+    En mémoire (ou équilibré, ou découpé sur un groupe) : la meilleure quantification qui tient, Q4 sinon Q3 sinon Q2.
+    Lu sur le disque (streaming) : la plus compacte, puisque chaque octet hors mémoire se paie à chaque token."""
     n = x.get("nb_param") or 0
     if not n:
         return []
-    besoin, lus = memoire(n), actifs(x) * OCTETS_Q4
     p = cible["profil"]
+    sc = SURCOUT_ACCEL.get(p.get("acceleration") or "cpu", 0.6e9)
     sortie = []
     membres = cible.get("membres") or []
+    part = actifs(x) / n
+
+    def premier(test):
+        return next(((q, o) for q, o in QUANTS if test(n * o + sc)), None)
+
     if membres:
-        tiennent = [m["profil"] for m in membres if memoire(n) <= _utilisable(m["profil"])]
-        if len(tiennent) >= 2:
-            sortie.append({"mode": "equilibrage", "vitesse": min(_vitesse(lus, q.get("bande_passante_go_s")) or 0 for q in tiennent),
-                           "appareils": len(tiennent)})
-        if besoin <= sum(_utilisable(m["profil"]) for m in membres):
-            sortie.append({"mode": "decoupage", "vitesse": _vitesse(lus, p.get("bande_passante_go_s")), "appareils": len(membres)})
-    elif besoin <= _utilisable(p):
-        sortie.append({"mode": "memoire", "vitesse": _vitesse(lus, p.get("bande_passante_go_s")), "appareils": 1})
-    # streaming, possible partout (appareil seul ou groupe) : ce qui tient reste en mémoire, le reste est relu sur le
-    # disque à chaque token ; un MoE n'en relit qu'une partie (deux tokens qui se suivent gardent les mêmes experts)
+        r = premier(lambda b: sum(1 for m in membres if b <= _utilisable(m["profil"])) >= 2)
+        if r:
+            q, o = r
+            tiennent = [m["profil"] for m in membres if n * o + sc <= _utilisable(m["profil"])]
+            sortie.append({"mode": "equilibrage", "quant": q, "memoire": n * o + sc, "appareils": len(tiennent),
+                           "vitesse": min(_vitesse(n * o * part, t) or 0 for t in tiennent)})
+        r = premier(lambda b: b <= sum(_utilisable(m["profil"]) for m in membres))
+        if r:
+            sortie.append({"mode": "decoupage", "quant": r[0], "memoire": n * r[1] + sc, "appareils": len(membres),
+                           "vitesse": _vitesse(n * r[1] * part, p)})
+    else:
+        r = premier(lambda b: b <= _utilisable(p))
+        if r:
+            sortie.append({"mode": "memoire", "quant": r[0], "memoire": n * r[1] + sc, "appareils": 1,
+                           "vitesse": _vitesse(n * r[1] * part, p)})
+    # streaming, possible partout : ce qui tient reste en mémoire, le reste est relu sur le disque à chaque token ;
+    # un MoE n'en relit qu'une partie (deux tokens qui se suivent gardent les mêmes experts)
     hote = max(membres, key=lambda m: _utilisable(m["profil"]))["profil"] if membres else p
     place = _utilisable(hote)
-    if besoin > place and lus:
-        hors = lus * (1 - place / besoin) * (E.LOCALITE_MOE if x.get("moe") else 1)
-        dedans = lus - lus * (1 - place / besoin)
-        bande = (hote.get("bande_passante_go_s") or 10) * 1e9 * RENDEMENT
-        sortie.append({"mode": "streaming", "vitesse": round(1 / (dedans / bande + hors / (_disque(hote) * 1e9)), 2), "appareils": 1})
+    q, o = QUANTS[-1]
+    besoin = n * o + sc
+    if not sortie and besoin > place:
+        lus = n * o * part
+        hors = lus * (1 - place / besoin)
+        bande = (hote.get("bande_passante_go_s") or 10) * 1e9 * _rendement(hote)
+        v = 1 / ((lus - hors) / bande + hors * (E.LOCALITE_MOE if x.get("moe") else 1) / (_disque(hote) * 1e9))
+        sortie.append({"mode": "streaming", "quant": q, "memoire": besoin, "appareils": 1, "vitesse": round(v, 2)})
     return sortie
 
 
@@ -115,12 +144,14 @@ def fenetre(cible, vitesse_min=0, mode=None):
     """Tailles (en milliards de paramètres, dense) qui valent la peine d'être cherchées sur la cible : de ce qui dépasse
     juste la mémoire (streaming) ou de presque rien, jusqu'au plus gros qui garde la vitesse minimum. Sert de filtre
     à Hugging Face, sinon la tendance du moment (souvent des modèles géants) remplit la page."""
-    def vitesse_de(n):
-        m = choisir(modes({"nb_param": n, "depot": ""}, cible), mode)
+    def vitesse_de(n, moe=False):
+        # un MoE typique n'active qu'un dixième de ses paramètres (35B-A3B, 30B-A3B)
+        x = {"nb_param": n, "depot": f"x-A{n / 1e10:g}B" if moe else "", "moe": moe}
+        m = choisir(modes(x, cible), mode)
         return (m or {}).get("vitesse") or 0
     tailles = [0.1 * 1.08 ** i for i in range(110)]              # 0,1 à ~470 milliards
-    seuil = vitesse_min or 0.5
-    haut = max((n for n in tailles if vitesse_de(n * 1e9) >= seuil), default=None)
+    seuil = max(vitesse_min or 0, PLANCHER)
+    haut = max((n for n in tailles if vitesse_de(n * 1e9) >= seuil or vitesse_de(n * 1e9, True) >= seuil), default=None)
     bas = None
     if mode == "streaming":
         bas = min((n for n in tailles if any(m["mode"] == "streaming" for m in modes({"nb_param": n * 1e9, "depot": ""}, cible))), default=None)

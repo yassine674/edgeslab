@@ -604,6 +604,10 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Accueil : bouton discussion temporaire (coin haut droit, comme Open WebUI)
 - [x] Rubrique Modèles refaite (2026-12-16) : « Mes modèles » en cartes (caractéristiques, capacités, appareils en pile d icônes + liste déroulante, tient avec beaucoup d edges), téléchargements en cours / interrompus en cartes ; « Ajouter un modèle » en écran à part (grande recherche, usages en pastilles) ; bouton API.
 - [x] Ajouter un modèle : classement « adapté à l edge » (vitesse estimée, taille utile, techniques GQA/MoE/hybride/MLA/fenêtre glissante, popularité), pastilles capacités et techniques, jauge mémoire grise (dépassement hachuré), menu Filtres (architecture, taille, contexte, vitesse minimum 2 tok/s par défaut), mode groupe choisi au plus rapide (équilibrage, découpage, disque) ou forcé.
+- [x] Page Régler en trois étapes (Télécharger : appareil ou groupe, façon de le faire tourner, tableau des versions ; Déployer : où, objectif, contexte, cache KV, flash ; Tester). Recherche et Régler partagent rendement mesuré et surcoût mémoire.
+- [ ] Régler, étape Déployer : lancer sur un groupe (découpage) depuis cette page ; décodage spéculatif à remettre.
+- [x] Fiche d'un modèle refaite : description complète de Hugging Face (images, tableaux remis en forme) dans la langue de l'interface, schéma des couches lu dans config.json, cartes par appareil, fiche technique, infos Hugging Face, versions.
+- [x] Logos des modèles dans toute la rubrique Modèles (icône de famille, sinon avatar Hugging Face de l'éditeur, sinon monogramme).
 - [ ] Techniques lues dans les métadonnées GGUF (aujourd hui devinées d après l architecture).
 - [ ] Capacités des modèles lues dans les métadonnées GGUF (aujourd hui devinées d après le nom).
 - [x] Appli bureau : défilement à la molette progressif (WebKitGTK enable-smooth-scrolling)

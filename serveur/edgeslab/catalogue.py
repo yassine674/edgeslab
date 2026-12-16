@@ -115,16 +115,74 @@ def versions_depuis_arbre(fichiers):
     return sorted(versions.values(), key=lambda v: v["taille_octets"])
 
 
-def _resume_readme(texte, limite=6000):
-    """README Markdown -> texte de présentation : sans l'en-tête YAML, sans les balises HTML lourdes."""
+def _tableau_html(m):
+    """<table> HTML -> tableau Markdown (GFM) : sinon chaque cellule finit sur sa propre ligne."""
+    lignes = []
+    for tr in re.findall(r"<tr[^>]*>([\s\S]*?)</tr>", m.group(0), flags=re.IGNORECASE):
+        cellules = [re.sub(r"<[^>]+>", "", c).strip().replace("|", "/").replace("\n", " ")
+                    for c in re.findall(r"<t[hd][^>]*>([\s\S]*?)</t[hd]>", tr, flags=re.IGNORECASE)]
+        if cellules:
+            lignes.append(cellules)
+    if not lignes:
+        return "\n"
+    n = max(len(x) for x in lignes)
+    lignes = [x + [""] * (n - len(x)) for x in lignes]
+    md = ["| " + " | ".join(lignes[0]) + " |", "|" + " --- |" * n] + ["| " + " | ".join(x) + " |" for x in lignes[1:]]
+    return "\n\n" + "\n".join(md) + "\n\n"
+
+
+def _desindenter(texte):
+    """Le HTML retiré laisse ses indentations : 4 espaces en tête de ligne, et Markdown en fait un bloc de code.
+    Hors des blocs ``` et des listes, on les enlève."""
+    sortie, dans_code, liste = [], False, False
+    for ligne in texte.split("\n"):
+        if ligne.lstrip().startswith("```"):
+            dans_code = not dans_code
+            sortie.append(ligne.lstrip() if not dans_code or not ligne.startswith("    ") else ligne)
+            continue
+        if dans_code:
+            sortie.append(ligne)
+            continue
+        if not ligne.strip():
+            sortie.append("")
+            continue
+        est_liste = bool(re.match(r"\s*([-*+]|\d+[.)])\s", ligne))
+        if est_liste or (liste and ligne.startswith(" ")):
+            liste = True
+            sortie.append(ligne.rstrip())
+        else:
+            liste = False
+            sortie.append(ligne.strip())
+    return "\n".join(sortie)
+
+
+def _resume_readme(texte, depot=None, limite=80000):
+    """README Markdown -> description complète : sans l'en-tête YAML ni les balises HTML lourdes, images HTML gardées
+    (en Markdown, adresses relatives rendues absolues), tableaux HTML remis en tableaux Markdown."""
     if texte.startswith("---"):
         fin = texte.find("\n---", 3)
         if fin != -1:
             texte = texte[fin + 4:]
     texte = re.sub(r"<(script|style)[\s\S]*?</\1>", "", texte, flags=re.IGNORECASE)
-    texte = re.sub(r"<img[^>]*>", "", texte, flags=re.IGNORECASE)
-    texte = re.sub(r"</?(div|p|span|a|br|center|h\d|table|tr|td|th|thead|tbody|picture|source)[^>]*>", "\n", texte,
+    texte = re.sub(r"<!--[\s\S]*?-->", "", texte)
+    texte = re.sub(r"<table[\s\S]*?</table>", _tableau_html, texte, flags=re.IGNORECASE)
+
+    def image(m):
+        src = re.search(r'src=["\']([^"\']+)', m.group(0))
+        alt = re.search(r'alt=["\']([^"\']*)', m.group(0))
+        return f"\n\n![{alt.group(1) if alt else ''}]({src.group(1)})\n\n" if src else ""
+    texte = re.sub(r"<img[^>]*>", image, texte, flags=re.IGNORECASE)
+    # liens HTML -> liens Markdown (sinon le texte reste sans son adresse)
+    texte = re.sub(r"<a\s[^>]*href=[\"']([^\"']+)[\"'][^>]*>([\s\S]*?)</a>",
+                   lambda m: f"[{' '.join(re.sub(r'<[^>]+>', ' ', m.group(2)).split())}]({m.group(1)})"
+                   if re.sub(r"<[^>]+>", "", m.group(2)).strip() and "![" not in m.group(2) else m.group(2),
+                   texte, flags=re.IGNORECASE)
+    texte = re.sub(r"</?(div|p|span|a|br|center|h\d|picture|source|details|summary|sup|sub|b|i|em|strong)[^>]*>", "\n", texte,
                    flags=re.IGNORECASE)
+    if depot:   # images et liens relatifs -> adresses Hugging Face
+        texte = re.sub(r"(!?\[[^\]]*\]\()(?!https?:|#|mailto:)([^)\s]+)", lambda m: f"{m.group(1)}https://huggingface.co/{depot}/resolve/main/{m.group(2).lstrip('./')}", texte)
+    texte = _desindenter(texte)
+    texte = re.sub(r"\n\s*([•·|])\s*\n", r" \1 ", texte)          # barres de liens « A • B • C » sur une ligne
     texte = re.sub(r"\n{3,}", "\n\n", texte).strip()
     if len(texte) > limite:
         coupe = texte.rfind("\n\n", 0, limite)
@@ -351,15 +409,14 @@ class Catalogue:
                 return connu["architecture"]
             return await self.architecture(depot, legere["fichiers"][0], infos.get("gguf"))
 
-        # architecture (en-tête GGUF) et description en parallèle
-        resultats = await asyncio.gather(lire_arch(), self._description(depot, base), return_exceptions=True)
+        # la description (README) est lue à part (description()) : la fiche et les estimations n'attendent pas
+        resultats = await asyncio.gather(lire_arch(), return_exceptions=True)
         if isinstance(resultats[0], ErreurCatalogue):
             erreur_arch = resultats[0].code
         elif isinstance(resultats[0], BaseException):
             raise resultats[0]
         else:
             arch = resultats[0]
-        description = resultats[1] if not isinstance(resultats[1], BaseException) else None
         return {
             "depot": depot, "auteur": depot.split("/")[0], "base": base,
             "categorie": TACHE_VERS_CATEGORIE.get(infos.get("pipeline_tag"), "texte"),
@@ -369,8 +426,67 @@ class Catalogue:
             "langues": carte.get("language") if isinstance(carte.get("language"), list) else
                        ([carte["language"]] if carte.get("language") else []),
             "versions": versions, "architecture": {**arch, "depot": depot} if arch else arch, "erreur_architecture": erreur_arch,
-            "description": description, "vision": bool(legere.get("projecteur")),
+            "vision": bool(legere.get("projecteur")), "etiquettes": tags, "tache": infos.get("pipeline_tag"),
         }
+
+    async def description(self, depot, base):
+        cle = ("description", depot)
+        if (c := self._lire_cache(cle)) is not None:
+            return c or None
+        return self._garder(cle, await self._description(depot, base) or {}) or None
+
+    async def infos_hf(self, depot, base):
+        """Tout ce que la page Hugging Face montre : dates, bibliothèque, paramètres et précision des poids d'origine,
+        datasets, articles arXiv, Spaces, fournisseurs d'inférence, nombre de fine-tunes et de quantifications."""
+        cle = ("infos_hf", depot)
+        if (c := self._lire_cache(cle)) is not None:
+            return c
+        champs = [("expand[]", x) for x in ("createdAt", "lastModified", "library_name", "safetensors", "spaces", "cardData",
+                                           "tags", "downloads", "downloadsAllTime", "likes", "trendingScore", "usedStorage",
+                                           "inferenceProviderMapping", "gated", "pipeline_tag", "author", "sha")]
+
+        async def lire(d):
+            try:
+                return await self._get(f"/api/models/{d}", champs)
+            except ErreurCatalogue:
+                return {}
+
+        async def compter(filtre):
+            try:
+                r = await self._get("/api/models", [("filter", filtre), ("limit", "1000"), ("expand[]", "pipeline_tag")])
+                return len(r)
+            except ErreurCatalogue:
+                return None
+
+        def resume(i):
+            if not i:
+                return None
+            carte = i.get("cardData") or {}
+            tags = i.get("tags") or []
+            st = i.get("safetensors") or {}
+            ds = carte.get("datasets") or [t.split(":", 1)[1] for t in tags if t.startswith("dataset:")]
+            return {"id": i.get("id"), "auteur": i.get("author"), "cree": i.get("createdAt"), "modifie": i.get("lastModified"),
+                    "bibliotheque": i.get("library_name"), "tache": i.get("pipeline_tag"),
+                    "telechargements": i.get("downloads"), "telechargements_total": i.get("downloadsAllTime"),
+                    "likes": i.get("likes"), "tendance": i.get("trendingScore"), "stockage": i.get("usedStorage"),
+                    "parametres": st.get("total"), "precision": st.get("parameters"),
+                    "datasets": ds if isinstance(ds, list) else [ds],
+                    "arxiv": [t.split(":", 1)[1] for t in tags if t.startswith("arxiv:")],
+                    "spaces": [s if isinstance(s, str) else s.get("id") for s in (i.get("spaces") or [])][:12],
+                    "nb_spaces": len(i.get("spaces") or []),
+                    "fournisseurs": sorted({p.get("provider") if isinstance(p, dict) else p for p in
+                                            (i.get("inferenceProviderMapping") or [])} - {None})
+                                    if isinstance(i.get("inferenceProviderMapping"), list)
+                                    else sorted((i.get("inferenceProviderMapping") or {}).keys()),
+                    "licence": carte.get("license"), "licence_nom": carte.get("license_name"), "licence_lien": carte.get("license_link"),
+                    "protege": bool(i.get("gated")), "commit": (i.get("sha") or "")[:7],
+                    "regions": [t.split(":", 1)[1] for t in tags if t.startswith("region:")]}
+
+        d, b = await asyncio.gather(lire(depot), lire(base) if base and depot_valide(base) else asyncio.sleep(0, {}))
+        racine = base or depot
+        arbre = await asyncio.gather(*(compter(f"base_model:{k}:{racine}") for k in ("finetune", "quantized", "adapter", "merge")))
+        return self._garder(cle, {"depot": resume(d), "base": resume(b),
+                                  "arbre": dict(zip(("finetunes", "quantifications", "adapters", "merges"), arbre))})
 
     async def _description(self, depot, base):
         """Fiche du modèle d'origine (plus complète), sinon celle du dépôt GGUF."""
@@ -379,10 +495,29 @@ class Catalogue:
                 r = await self._get(f"/{d}/raw/main/README.md", brut=True)
             except ErreurCatalogue:
                 continue
-            texte = _resume_readme(r.text)
+            texte = _resume_readme(r.text, d)
             if len(texte) > 200:
                 return {"source": d, "texte": texte}
         return None
+
+    async def config(self, depot):
+        """config.json du modèle d'origine : la disposition des couches (attention complète, linéaire, fenêtre glissante)
+        quand le modèle la donne. None si absent."""
+        cle = ("config", depot)
+        if (c := self._lire_cache(cle)) is not None:
+            return c or None
+        try:
+            r = await self._get(f"/{depot}/resolve/main/config.json", brut=True)
+            cfg = r.json()
+        except (ErreurCatalogue, ValueError):
+            return self._garder(cle, {}) or None
+        t = cfg.get("text_config") or cfg
+        couches = t.get("layer_types")
+        if not couches and t.get("full_attention_interval") and t.get("num_hidden_layers"):
+            k = t["full_attention_interval"]
+            couches = ["full_attention" if (i + 1) % k == 0 else "linear_attention" for i in range(t["num_hidden_layers"])]
+        return self._garder(cle, {"couches": couches, "type": t.get("model_type") or cfg.get("model_type"),
+                                  "fenetre": t.get("sliding_window"), "mtp": bool(t.get("mtp_num_hidden_layers") or t.get("num_nextn_predict_layers"))})
 
     async def architecture(self, depot, fichier, resume=None):
         """resume : le champ « gguf » de Hugging Face (architecture, nombre de paramètres). Avec lui, le premier Mo de
