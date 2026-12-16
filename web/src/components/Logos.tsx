@@ -38,3 +38,15 @@ export type Activite = "discussion" | "test" | "transfert" | "erreur" | "ok" | "
 export function LogoActivite({ type, taille = 30, className }: { type: Activite; taille?: number; className?: string }) {
   return <Svg src={LOGOS_ACTIVITES[type]} taille={taille} className={`logo-activite ${className ?? ""}`} />;
 }
+
+// logos des questions du Benchmark, même style que LogoActivite : fond pastel, forme en dégradé
+const G = (id: string, a: string, b: string) => `<defs><linearGradient id="${id}" x1="10" y1="8" x2="46" y2="48" gradientUnits="userSpaceOnUse"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs>`;
+const LOGOS_TESTS: Record<string, string> = {
+  vitesse: `<svg viewBox="0 0 56 56" width="100%" height="100%">${G("tv", "#6EE7B7", "#059669")}<rect width="56" height="56" fill="#E6F7EF"/><path d="M12 36a16 16 0 1 1 32 0" stroke="url(#tv)" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M28 36l8-10" stroke="#047857" stroke-width="3.6" stroke-linecap="round"/><circle cx="28" cy="36" r="3.6" fill="#047857"/></svg>`,
+  conversation: `<svg viewBox="0 0 56 56" width="100%" height="100%">${G("tc", "#C4B5FD", "#7C3AED")}<rect width="56" height="56" fill="#F1ECFF"/><rect x="10" y="12" width="26" height="14" rx="5" fill="url(#tc)" opacity=".55"/><rect x="20" y="24" width="26" height="14" rx="5" fill="url(#tc)"/><path d="M25 31h16" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M14 44h28" stroke="#7C3AED" stroke-width="3" stroke-linecap="round" stroke-dasharray="1 5"/></svg>`,
+  endurance: `<svg viewBox="0 0 56 56" width="100%" height="100%">${G("te", "#FDBA74", "#EA580C")}<rect width="56" height="56" fill="#FFF0E6"/><path d="M28 10c2 7 11 11 11 21a11 11 0 0 1-22 0c0-5 3-8 5-10 0 4 2 6 4 6-1-6 0-12 2-17z" fill="url(#te)"/><path d="M28 31c1 3 5 4 5 8a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 0-3 0-5 1-7z" fill="#FFF0E6" opacity=".85"/></svg>`,
+  reglages: `<svg viewBox="0 0 56 56" width="100%" height="100%">${G("tr", "#67E8F9", "#0891B2")}<rect width="56" height="56" fill="#E5F7FA"/><path d="M13 18h30M13 28h30M13 38h30" stroke="#0891B2" stroke-opacity=".3" stroke-width="3" stroke-linecap="round"/><circle cx="34" cy="18" r="4.6" fill="url(#tr)"/><circle cx="21" cy="28" r="4.6" fill="url(#tr)"/><circle cx="38" cy="38" r="4.6" fill="url(#tr)"/></svg>`,
+};
+export function LogoTest({ question, taille = 30, className }: { question: string; taille?: number; className?: string }) {
+  return <Svg src={LOGOS_TESTS[question] ?? LOGOS_TESTS.vitesse} taille={taille} className={`logo-activite ${className ?? ""}`} />;
+}

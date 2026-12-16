@@ -8,6 +8,7 @@ import { useConnexions, type Connexion } from "../components/Connexions";
 import { Statut } from "../components/Statut";
 import { DebitEnvoi } from "../components/DebitEnvoi";
 import { LogoDepot } from "../components/LogoDepot";
+import { LogoAppareil, LogoGroupe, LogoPC, LogoTest } from "../components/Logos";
 import { langueActuelle, nomTest, useLangue } from "../i18n";
 import { lien, naviguer, nomModele, octets, surAppareil, useRoute } from "../outils";
 import { MenuAppareils, MenuModeles } from "./Discussion";
@@ -77,10 +78,11 @@ export function Benchmark() {
   const courant = ouvert ? liste.find((x) => x.id === ouvert) ?? tachesVivantes[ouvert] : null;
 
   const cible = (x: Tache) => {
-    if (x.appareil?.startsWith("cnx:")) return { nom: connexions.find((c) => `cnx:${c.id}` === x.appareil)?.nom ?? "API" };
+    if (x.appareil?.startsWith("cnx:")) return { nom: connexions.find((c) => `cnx:${c.id}` === x.appareil)?.nom ?? "API", logo: (t: number) => <LogoPC taille={t} /> };
     const aides: string[] = (x.parametres as any)?.reglages?.aides ?? [];
     const g = aides.length ? groupes.find((g) => [x.appareil, ...aides].every((m) => g.ids.includes(m!))) : undefined;
-    return { nom: g ? g.nom : (x.appareil && appareils[x.appareil]?.nom) || x.appareil || "?" };
+    const a = x.appareil ? appareils[x.appareil] : undefined;
+    return { nom: g ? g.nom : a?.nom || x.appareil || "?", logo: (t: number) => (g ? <LogoGroupe taille={t} /> : <LogoAppareil famille={a?.fiche?.famille} taille={t} />) };
   };
   const jours = useMemo(() => {
     const debut = new Date(); debut.setHours(0, 0, 0, 0);
@@ -121,14 +123,12 @@ export function Benchmark() {
               {l.map((x) => {
                 const c = cible(x), n = chiffres(x), coche = choix?.includes(x.id);
                 const actif = x.id === ouvert || comparer?.includes(x.id);
-                const I = x.type === "benchmark_cnx" ? Gauge : QUESTION_DE[x.sous_type ?? ""]?.icone ?? Gauge;
                 return (
                   <a key={x.id} href={`/benchmark/${x.id}`}
                     onClick={(e) => { if (choix) { e.preventDefault(); if (x.etat === "termine") setChoix(coche ? choix.filter((i) => i !== x.id) : [...choix, x.id]); } else lien(e, `/benchmark/${x.id}`); }}
                     className={`group flex items-center gap-3 rounded-[12px] px-2.5 py-2 ${actif || coche ? "bg-foreground/[0.07]" : "hover:bg-foreground/[0.04]"} ${choix && x.etat !== "termine" ? "opacity-40" : ""}`}>
-                    <span className={`relative grid size-9 shrink-0 place-items-center rounded-[10px] ${coche ? "bg-foreground text-background" : "bg-foreground/[0.05] text-foreground/80"}`}>
-                      {coche ? <Check size={15} /> : <I size={16} strokeWidth={1.7} />}
-                    </span>
+                    {coche ? <span className="grid size-[34px] shrink-0 place-items-center rounded-[10px] bg-foreground text-background"><Check size={15} /></span>
+                      : <LogoTest question={x.type === "benchmark_cnx" ? "vitesse" : QUESTION_DE[x.sous_type ?? ""]?.id ?? "vitesse"} taille={34} />}
                     <span className="min-w-0 flex-1">
                       <span className="flex items-center gap-2">
                         <span className="min-w-0 flex-1 truncate text-[13px] font-medium">{nomBench(x)}</span>
@@ -138,6 +138,7 @@ export function Benchmark() {
                         <LogoDepot depot={x.modele ?? ""} taille={13} />
                         <span className="truncate">{nomModele(x.modele ?? "")}</span>
                         <span className="shrink-0 opacity-50">·</span>
+                        <span className="shrink-0">{c.logo(13)}</span>
                         <span className="shrink-0 truncate">{c.nom}</span>
                       </span>
                     </span>
@@ -163,14 +164,14 @@ export function Benchmark() {
   );
 }
 
-function EnteteApi({ x, cible }: { x: Tache; cible: { nom: string } }) {
+function EnteteApi({ x, cible }: { x: Tache; cible: { nom: string; logo: (t: number) => React.ReactNode } }) {
   return (
     <>
       <div className="mb-5 flex items-center gap-3">
         <LogoDepot depot={x.modele ?? ""} taille={40} />
         <div className="min-w-0 flex-1">
           <div className="text-[19px] font-semibold tracking-[-0.01em]">{fr("Vitesse", "Speed")} · {nomModele(x.modele ?? "")}</div>
-          <div className="text-[12.5px] text-muted-foreground">{cible.nom}</div>
+          <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">{cible.logo(15)} {cible.nom}</div>
         </div>
         <Statut x={x} />
       </div>
@@ -257,11 +258,11 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
         <div className={etiquette}>{fr("Que voulez-vous savoir ?", "What do you want to know?")}</div>
         <div className="grid grid-cols-2 gap-3">
           {QUESTIONS.map((x) => {
-            const ok = permises(x), sel = x.id === q.id, I = x.icone;
+            const ok = permises(x), sel = x.id === q.id;
             return (
               <button key={x.id} type="button" disabled={!ok} onClick={() => setQuestion(x.id)}
                 className={`flex gap-3 rounded-xl border-[0.5px] p-4 text-left transition-colors disabled:opacity-40 ${sel ? "border-foreground/40 bg-foreground/[0.04]" : "border-border hover:bg-foreground/[0.02] dark:border-white/10"}`}>
-                <span className={`grid size-9 shrink-0 place-items-center rounded-[10px] ${sel ? "bg-foreground text-background" : "bg-foreground/[0.06]"}`}><I size={17} strokeWidth={1.7} /></span>
+                <LogoTest question={x.id} taille={38} />
                 <span className="min-w-0">
                   <span className="block text-[14px] font-medium">{x.nom()}</span>
                   <span className="block text-[12.5px] leading-[1.45] text-muted-foreground">{ok ? x.question() : fr("Pas possible sur une machine API ou un groupe.", "Not available on an API machine or a group.")}</span>
@@ -296,7 +297,7 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
 }
 
 // ---------- comparaison côte à côte ----------
-function Comparaison({ ids, liste, cible }: { ids: string[]; liste: Tache[]; cible: (x: Tache) => { nom: string } }) {
+function Comparaison({ ids, liste, cible }: { ids: string[]; liste: Tache[]; cible: (x: Tache) => { nom: string; logo: (t: number) => React.ReactNode } }) {
   const xs = ids.map((i) => liste.find((x) => x.id === i)).filter(Boolean) as Tache[];
   const lignes: [string, (x: Tache) => number | null | undefined, (v: number) => string, boolean][] = [
     [fr("Écriture", "Decode"), (x) => chiffres(x).ecriture, (v) => `${nb(v)} tok/s`, true],
@@ -314,7 +315,7 @@ function Comparaison({ ids, liste, cible }: { ids: string[]; liste: Tache[]; cib
             <th />
             {xs.map((x) => { const c = cible(x); return (
               <th key={x.id} className="px-4 py-3 text-left font-normal">
-                <span className="flex items-center gap-2"><LogoDepot depot={x.modele ?? ""} taille={22} /><span className="min-w-0"><span className="block truncate font-medium">{c.nom}</span><span className="block truncate text-[11.5px] text-muted-foreground">{nomModele(x.modele ?? "")} · {nomBench(x)}</span></span></span>
+                <span className="flex items-center gap-2"><LogoDepot depot={x.modele ?? ""} taille={22} /><span className="min-w-0"><span className="flex items-center gap-1.5 truncate font-medium">{c.logo(15)}{c.nom}</span><span className="block truncate text-[11.5px] text-muted-foreground">{nomModele(x.modele ?? "")} · {nomBench(x)}</span></span></span>
               </th>); })}
           </tr></thead>
           <tbody>{lignes.map(([nom, f, fmt, haut]) => {
