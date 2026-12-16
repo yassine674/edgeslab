@@ -10,6 +10,7 @@ import { langueActuelle, nomTest, questionTest, t, useLangue } from "../i18n";
 import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, sourcePuissance, surAppareil, useRoute } from "../outils";
 import { DebitEnvoi } from "../components/DebitEnvoi";
 import { EtatTache } from "./Accueil";
+import { Statut } from "../components/Statut";
 
 const BASE = ["rapide", "general"];
 const CIBLES = ["contexte_long", "limite_memoire", "chauffe", "gpu", "demarrage", "energie"];
@@ -408,7 +409,7 @@ export function DetailTest({ id, integre = false }: { id: string; integre?: bool
             </div>
             <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
               {integre && x.etat === "en_cours" && <button className="btn petit" onClick={() => api(`/api/taches/${id}/annuler`, { corps: {} })}><Square size={12} /> {t("Annuler")}</button>}
-              <EtatTache x={x} />
+              {integre ? <Statut x={x} /> : <EtatTache x={x} />}
             </span>
           </div>
           {type === "optimisation" && r.essais && <ResumeOptimisation r={r} appareil={x.appareil} modele={x.modele} />}
