@@ -264,28 +264,28 @@ const EN: Record<string, string> = {
 }
 
 const TESTS_FR: Record<string, [string, string]> = {
-  rapide: ["Rapide", "Vitesse de lecture et d'écriture, premier mot, mémoire."],
-  general: ["Général", "Le rapide, avec trois tailles de texte et un démarrage à froid."],
-  contexte_long: ["Contexte long", "La vitesse baisse-t-elle quand la conversation s'allonge ?"],
-  limite_memoire: ["Limite mémoire", "Quel est le plus grand contexte possible avant de saturer ?"],
-  chauffe: ["Chauffe", "L'appareil ralentit-il après quelques minutes ?"],
-  gpu: ["Carte graphique", "Gain avec 0, la moitié ou toutes les couches sur le GPU."],
-  demarrage: ["Démarrage", "Combien de temps pour charger le modèle, à froid et à chaud ?"],
-  energie: ["Énergie", "Combien de tokens par joule ?"],
-  quantification: ["Quantification", "Q4 contre Q8 : vitesse, mémoire et qualité."],
-  optimisation: ["Auto-optimisation", "Quels réglages font répondre ce modèle le plus vite sur cette carte ?"],
+  rapide: ["Vitesse", "Vitesse de lecture et d'écriture, premier mot, mémoire."],
+  general: ["Vitesse (ancien test complet)", "Le rapide, avec trois tailles de texte et un démarrage à froid."],
+  contexte_long: ["Conversation longue · Ralentissement", "La vitesse baisse-t-elle quand la conversation s'allonge ?"],
+  limite_memoire: ["Conversation longue · Contexte maximal", "Quel est le plus grand contexte possible avant de saturer ?"],
+  chauffe: ["Endurance · Chauffe", "L'appareil ralentit-il après quelques minutes ?"],
+  gpu: ["Meilleurs réglages · GPU", "Gain avec 0, la moitié ou toutes les couches sur le GPU."],
+  demarrage: ["Endurance · Démarrage", "Combien de temps pour charger le modèle, à froid et à chaud ?"],
+  energie: ["Énergie (ancien test)", "Combien de tokens par joule ?"],
+  quantification: ["Meilleurs réglages · Quantification", "Q4 contre Q8 : vitesse, mémoire et qualité."],
+  optimisation: ["Meilleurs réglages · Moteur", "Quels réglages font répondre ce modèle le plus vite sur cette carte ?"],
 };
 const TESTS_EN: Record<string, [string, string]> = {
-  rapide: ["Quick", "Prompt and writing speed, first token, memory."],
-  general: ["General", "The quick test, with three text sizes and a cold start."],
-  contexte_long: ["Long context", "Does speed drop as the conversation grows?"],
-  limite_memoire: ["Memory limit", "What is the largest context before saturating?"],
-  chauffe: ["Heat", "Does the device slow down after a few minutes?"],
-  gpu: ["Graphics card", "Gain with 0, half or all layers on the GPU."],
-  demarrage: ["Startup", "How long to load the model, cold and warm?"],
-  energie: ["Energy", "How many tokens per joule?"],
-  quantification: ["Quantization", "Q4 vs Q8: speed, memory and quality."],
-  optimisation: ["Auto-tuning", "Which settings (threads, micro-batch, KV cache) answer fastest?"],
+  rapide: ["Speed", "Prompt and writing speed, first token, memory."],
+  general: ["Speed (old full test)", "The quick test, with three text sizes and a cold start."],
+  contexte_long: ["Long conversation · Slowdown", "Does speed drop as the conversation grows?"],
+  limite_memoire: ["Long conversation · Max context", "What is the largest context before saturating?"],
+  chauffe: ["Endurance · Heat", "Does the device slow down after a few minutes?"],
+  gpu: ["Best settings · GPU", "Gain with 0, half or all layers on the GPU."],
+  demarrage: ["Endurance · Startup", "How long to load the model, cold and warm?"],
+  energie: ["Energy (old test)", "How many tokens per joule?"],
+  quantification: ["Best settings · Quantization", "Q4 vs Q8: speed, memory and quality."],
+  optimisation: ["Best settings · Engine", "Which settings (threads, micro-batch, KV cache) answer fastest?"],
 };
 
 const RAISONS: Record<string, { fr: (p: any) => string; en: (p: any) => string }> = {

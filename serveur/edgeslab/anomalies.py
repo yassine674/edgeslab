@@ -68,7 +68,7 @@ def _deriver_modele(vitesses):
                  else f" La température maximale a monté de {hausse_t:.0f} °C sur la même période : vérifiez la ventilation, la "
                       "poussière et la pâte thermique." if chaud else "")
         conseil = (f"Revenez au moteur {maj[0]} (fiche de l'appareil, moteur) pour confirmer, puis signalez la régression."
-                   if maj else "Relancez le test « Chauffe » pour voir si l'appareil se bride, et regardez ce qui a changé depuis "
+                   if maj else "Relancez le benchmark « Endurance · Chauffe » pour voir si l'appareil se bride, et regardez ce qui a changé depuis "
                                "(mise à jour du moteur, nouveau programme sur l'appareil, alimentation).")
         sortie.append(constat("derive_moteur" if maj else "derive_vitesse", "probleme" if ratio < SEUIL_PROBLEME else "attention",
                               f"{modele} va moins vite que d'habitude" + (" depuis la mise à jour du moteur" if maj else ""),

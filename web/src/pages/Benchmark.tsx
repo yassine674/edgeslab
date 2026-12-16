@@ -1,156 +1,322 @@
-// page Benchmark : on choisit une carte ou un groupe, puis tester, optimiser, dépanner ou comparer
-import { useEffect, useState } from "react";
-import { api, useEtat } from "../api";
-import { Barre } from "../components/commun";
-import { Constats } from "../components/Constats";
-import { langueActuelle, nomTest, t, useLangue } from "../i18n";
-import { depuis, lien, naviguer, nomModele, useRoute } from "../outils";
-import { BenchApi } from "../components/BenchApi";
-import { useConnexions } from "../components/Connexions";
-import { Resultats } from "./Tableau";
-import { Lanceur } from "./Tests";
+// page Benchmark, dans le moule de Cherry Studio : la liste des benchmarks à gauche (comme des discussions),
+// l'espace de travail à droite (nouveau benchmark, détail d'un résultat, ou comparaison de plusieurs résultats)
+import { Check, Columns3, FileDown, Flame, Gauge, MessageSquareText, Plus, Send, SlidersHorizontal } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { api, estLLM, toast, useEtat, type Tache } from "../api";
+import { DetailApi, ms, nb } from "../components/BenchApi";
+import { MarqueAppareil } from "../components/commun";
+import { MarqueConnexion, useConnexions, type Connexion } from "../components/Connexions";
+import { DebitEnvoi } from "../components/DebitEnvoi";
+import { LogoDepot } from "../components/LogoDepot";
+import { langueActuelle, nomTest, useLangue } from "../i18n";
+import { lien, naviguer, nomModele, octets, surAppareil, useRoute } from "../outils";
+import { EtatTache } from "./Accueil";
+import { DetailTest } from "./Tests";
 
-const ONGLETS = [
-  ["tester", "Tester", "Test", "Mesurer la vitesse d'un modèle sur la cible choisie.", "Measure how fast a model runs on the chosen target."],
-  ["optimiser", "Optimiser", "Optimize", "Chercher les réglages les plus rapides pour cette carte.", "Find the fastest settings for this board."],
-  ["depanner", "Dépanner", "Troubleshoot", "Voir pourquoi c'est lent ou en panne, et quoi faire.", "See why it is slow or broken, and what to do."],
-  ["resultats", "Résultats", "Results", "Comparer les cartes et les groupes sur le même modèle.", "Compare boards and groups on the same model."],
-] as const;
-
+const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 type Groupe = { id: string; nom: string; membres: string[] };
+
+// quatre questions ; chacune lance un test existant du serveur (sa variante choisit lequel)
+type Variante = { type: string; nom: () => string; duree: string; detail: () => string; gpu?: boolean };
+type Question = { id: string; icone: typeof Gauge; nom: () => string; question: () => string; variantes: Variante[] };
+const QUESTIONS: Question[] = [
+  { id: "vitesse", icone: Gauge, nom: () => fr("Vitesse", "Speed"), question: () => fr("À quelle vitesse ce modèle lit et écrit ici ?", "How fast does this model read and write here?"),
+    variantes: [{ type: "rapide", nom: () => fr("Mesure", "Measure"), duree: "≈ 1 min", detail: () => fr("Écriture, lecture du prompt, premier token, mémoire.", "Decode, prefill, first token, memory.") }] },
+  { id: "conversation", icone: MessageSquareText, nom: () => fr("Conversation longue", "Long conversation"), question: () => fr("Que se passe-t-il quand la conversation s'allonge ?", "What happens as the conversation grows?"),
+    variantes: [
+      { type: "contexte_long", nom: () => fr("Ralentissement", "Slowdown"), duree: "≈ 3 min", detail: () => fr("La vitesse à 1 K, 4 K, 8 K… tokens de contexte.", "Speed at 1K, 4K, 8K… tokens of context.") },
+      { type: "limite_memoire", nom: () => fr("Contexte maximal", "Max context"), duree: "≈ 5 min", detail: () => fr("Le plus long contexte avant que la mémoire déborde.", "The longest context before memory overflows.") },
+    ] },
+  { id: "endurance", icone: Flame, nom: () => fr("Endurance", "Endurance"), question: () => fr("L'appareil tient-il dans la durée ?", "Does the device hold up over time?"),
+    variantes: [
+      { type: "chauffe", nom: () => fr("Chauffe", "Heat"), duree: "5 min", detail: () => fr("Génère sans arrêt 5 minutes : la vitesse baisse-t-elle quand ça chauffe ?", "Generates for 5 minutes: does speed drop as it heats up?") },
+      { type: "demarrage", nom: () => fr("Démarrage", "Startup"), duree: "≈ 2 min", detail: () => fr("Temps de chargement du modèle, à froid puis à chaud.", "Model load time, cold then warm.") },
+    ] },
+  { id: "reglages", icone: SlidersHorizontal, nom: () => fr("Meilleurs réglages", "Best settings"), question: () => fr("Quels réglages font répondre ce modèle le plus vite ici ?", "Which settings make this model answer fastest here?"),
+    variantes: [
+      { type: "optimisation", nom: () => fr("Moteur", "Engine"), duree: "≈ 5 à 10 min", detail: () => fr("Threads, micro-batch, KV cache : essaie et garde le plus rapide, avec un bouton Appliquer.", "Threads, micro-batch, KV cache: tries and keeps the fastest, with an Apply button.") },
+      { type: "quantification", nom: () => fr("Quantification", "Quantization"), duree: "≈ 2 min / version", detail: () => fr("Q4 contre Q8 du même modèle : vitesse, mémoire, qualité.", "Q4 vs Q8 of the same model: speed, memory, quality.") },
+      { type: "gpu", nom: () => "GPU", duree: "≈ 3 min", gpu: true, detail: () => fr("0, la moitié ou toutes les couches sur le GPU.", "0, half or all layers on the GPU.") },
+    ] },
+];
+const QUESTION_DE: Record<string, Question> = Object.fromEntries(QUESTIONS.flatMap((q) => q.variantes.map((v) => [v.type, q])));
+const nomBench = (x: Tache) => {
+  if (x.type === "benchmark_cnx") return fr("Vitesse", "Speed");
+  const q = QUESTION_DE[x.sous_type ?? ""];
+  const v = q?.variantes.find((v) => v.type === x.sous_type);
+  return q ? (q.variantes.length > 1 ? `${q.nom()} · ${v!.nom()}` : q.nom()) : nomTest(x.sous_type ?? "");
+};
+// chiffres comparables d'un résultat, quelle que soit sa source
+const chiffres = (x: Tache) => {
+  const r: any = x.resultat ?? {};
+  if (x.type === "benchmark_cnx") return { ecriture: r.resume?.court?.ecriture, lecture: r.resume?.long?.lecture, ttft: r.resume?.court?.ttft, memoire: null, temp: null };
+  return { ecriture: r.ecriture_tokens_s, lecture: r.prefill_tokens_s, ttft: r.ttft_s, memoire: r.memoire_octets, temp: r.temp_max_c };
+};
 
 export function Benchmark() {
   useLangue();
-  const fr = langueActuelle() === "fr";
   const { parties, params } = useRoute();
-  const onglet = ONGLETS.find((o) => o[0] === parties[1]) ?? ONGLETS[0];
   const appareils = useEtat((e) => e.appareils);
-  const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
+  const tachesVivantes = useEtat((e) => e.taches);
+  const connexions = useConnexions();
   const [groupes, setGroupes] = useState<Groupe[]>([]);
+  const [liste, setListe] = useState<Tache[]>([]);
+  const [choix, setChoix] = useState<string[] | null>(null);
   useEffect(() => {
     api<any[]>("/api/groupes").then((g) => setGroupes(g.map((x) => ({ id: x.id, nom: x.nom, membres: x.membres.map((m: any) => m.id ?? m) }))), () => {});
   }, []);
+  // la liste suit les tâches en direct : un benchmark lancé ou fini la met à jour
+  const signature = Object.values(tachesVivantes).filter((x) => x.type === "test" || x.type === "benchmark_cnx").map((x) => x.id + x.etat).join();
+  useEffect(() => {
+    Promise.all([api<Tache[]>("/api/taches?type=test"), api<Tache[]>("/api/taches?type=benchmark_cnx")])
+      .then(([a, b]) => setListe([...a, ...b].sort((x, y) => y.cree - x.cree)), () => {});
+  }, [signature]);
 
-  const cible = params.get("appareil") ?? approuves.find((a) => a.en_ligne)?.id ?? approuves[0]?.id ?? "";
-  const groupe = groupes.find((g) => `groupe:${g.id}` === cible);
-  const connexions = useConnexions();
-  const cnx = cible.startsWith("cnx:") ? connexions.find((c) => `cnx:${c.id}` === cible) : undefined;
-  const adresse = (o: string, c = cible) => `/benchmark/${o}${c ? `?appareil=${encodeURIComponent(c)}` : ""}`;
+  const ouvert = parties[1] && !["tester", "optimiser", "depanner", "resultats", "comparer"].includes(parties[1]) ? parties[1] : null;
+  const comparer = parties[1] === "comparer" ? (params.get("ids") ?? "").split(",").filter(Boolean) : null;
+  const courant = ouvert ? liste.find((x) => x.id === ouvert) ?? tachesVivantes[ouvert] : null;
+
+  const cible = (x: Tache) => {
+    if (x.appareil?.startsWith("cnx:")) { const c = connexions.find((c) => `cnx:${c.id}` === x.appareil); return { nom: c?.nom ?? "API", logo: <MarqueConnexion genre={c?.genre} /> }; }
+    const aides: string[] = (x.parametres as any)?.reglages?.aides ?? [];
+    const a = x.appareil ? appareils[x.appareil] : undefined;
+    const g = aides.length ? groupes.find((g) => [x.appareil, ...aides].every((m) => g.membres.includes(m!))) : undefined;
+    return { nom: g ? g.nom : a?.nom ?? x.appareil ?? "?", logo: a ? <MarqueAppareil a={a} petite /> : <span className="size-6" /> };
+  };
+  const jours = useMemo(() => {
+    const debut = new Date(); debut.setHours(0, 0, 0, 0);
+    const d = debut.getTime() / 1000;
+    const g: [string, Tache[]][] = [[fr("Aujourd'hui", "Today"), []], [fr("Hier", "Yesterday"), []], [fr("Cette semaine", "This week"), []], [fr("Plus ancien", "Older"), []]];
+    for (const x of liste) g[x.cree >= d ? 0 : x.cree >= d - 86400 ? 1 : x.cree >= d - 7 * 86400 ? 2 : 3][1].push(x);
+    return g.filter(([, l]) => l.length);
+  }, [liste]);
 
   return (
-    <>
-      <Barre titre="Benchmark" />
-      <div className="page">
-        <div className="contenu large">
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center", marginBottom: 12 }}>
-            {onglet[0] !== "resultats" && (
-              <select className="champ" style={{ width: 260 }} value={cible} onChange={(e) => naviguer(adresse(onglet[0], e.target.value))} aria-label={fr ? "Carte ou groupe" : "Board or group"}>
-                {approuves.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.nom}
-                    {a.en_ligne ? "" : ` (${t("Hors connexion").toLowerCase()})`}
-                  </option>
-                ))}
-                {groupes.map((g) => (
-                  <option key={g.id} value={`groupe:${g.id}`}>
-                    {g.nom} · {fr ? "groupe" : "group"}
-                  </option>
-                ))}
-                {connexions.length > 0 && <optgroup label={fr ? "Machines API" : "API machines"}>
-                  {connexions.map((c) => <option key={c.id} value={`cnx:${c.id}`}>{c.nom} · {c.infos?.moteur}</option>)}
-                </optgroup>}
-              </select>
-            )}
-            <span className="faible petit">{onglet[fr ? 3 : 4]}</span>
-          </div>
-          <nav className="onglets" style={{ marginBottom: 20 }}>
-            {ONGLETS.map((o) => (
-              <a key={o[0]} href={adresse(o[0])} aria-current={o === onglet ? "page" : undefined} onClick={(e) => lien(e, adresse(o[0]))}>
-                {o[fr ? 1 : 2]}
-              </a>
-            ))}
-          </nav>
-
-          {onglet[0] === "resultats" ? (
-            <Resultats />
-          ) : !cible ? (
-            <p className="faible">
-              {fr ? "Ajoutez d'abord un appareil." : "Add a device first."}{" "}
-              <a href="/appareils" onClick={(e) => lien(e, "/appareils")}>
-                {t("Appareils")}
-              </a>
-            </p>
-          ) : cible.startsWith("cnx:") ? (
-            !cnx ? null : onglet[0] === "tester" ? <BenchApi c={cnx} /> : (
-              <p className="faible">{fr ? "Une machine API gère elle-même son moteur : on peut la mesurer (onglet Tester), mais pas changer ses réglages ni la dépanner d'ici." : "An API machine runs its own engine: you can measure it (Test tab), but not tune or troubleshoot it from here."}</p>
-            )
-          ) : onglet[0] === "depanner" ? (
-            <Depanner ids={groupe ? groupe.membres : [cible]} />
-          ) : onglet[0] === "optimiser" && groupe ? (
-            <p className="faible">{fr ? "L'optimisation se fait carte par carte : choisissez un edge dans la liste." : "Optimization works board by board: pick one edge in the list."}</p>
+    <div className="flex h-full min-h-0">
+      <aside className="flex w-[290px] shrink-0 flex-col border-r-[0.5px] border-border bg-foreground/[0.015]">
+        <div className="flex items-center gap-2 px-4 pb-2 pt-5">
+          <div className="flex-1 text-[17px] font-semibold tracking-[-0.01em]">Benchmark</div>
+          <a href="/api/rapport.pdf" download title={fr("Rapport PDF", "PDF report")} className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"><FileDown size={15} /></a>
+          <button type="button" title={fr("Comparer des résultats", "Compare results")} onClick={() => setChoix(choix ? null : [])}
+            className={`grid size-8 place-items-center rounded-lg ${choix ? "bg-foreground/10 text-foreground" : "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"}`}><Columns3 size={15} /></button>
+        </div>
+        <div className="px-3 pb-2">
+          {choix ? (
+            <button type="button" disabled={choix.length < 2} onClick={() => { naviguer(`/benchmark/comparer?ids=${choix.join(",")}`); setChoix(null); }}
+              className="flex h-9 w-full items-center justify-center gap-1.5 rounded-[10px] bg-foreground text-[13px] font-medium text-background disabled:opacity-40">
+              <Columns3 size={14} /> {choix.length < 2 ? fr("Cochez 2 résultats ou plus", "Tick 2 results or more") : fr(`Comparer ${choix.length} résultats`, `Compare ${choix.length} results`)}
+            </button>
           ) : (
-            <Lanceur key={`${cible}-${onglet[0]}`} cible={cible} groupe={groupe} onglet={onglet[0] as "tester" | "optimiser"} />
+            <a href="/benchmark" onClick={(e) => lien(e, "/benchmark")}
+              className={`flex h-9 items-center gap-2 rounded-[10px] px-3 text-[13px] font-medium ${!ouvert && !comparer ? "bg-foreground/[0.07]" : "hover:bg-foreground/[0.05]"}`}><Plus size={15} /> {fr("Nouveau benchmark", "New benchmark")}</a>
           )}
         </div>
+        <div className="min-h-0 flex-1 overflow-auto px-2 pb-4">
+          {jours.map(([titre, l]) => (
+            <div key={titre}>
+              <div className="px-3 pb-1 pt-3 text-[11px] text-muted-foreground">{titre}</div>
+              {l.map((x) => {
+                const c = cible(x), n = chiffres(x), coche = choix?.includes(x.id);
+                const actif = x.id === ouvert || comparer?.includes(x.id);
+                return (
+                  <a key={x.id} href={`/benchmark/${x.id}`}
+                    onClick={(e) => { if (choix) { e.preventDefault(); if (x.etat === "termine") setChoix(coche ? choix.filter((i) => i !== x.id) : [...choix, x.id]); } else lien(e, `/benchmark/${x.id}`); }}
+                    className={`flex items-center gap-2.5 rounded-[10px] px-2.5 py-2 ${actif ? "bg-foreground/[0.07]" : "hover:bg-foreground/[0.04]"} ${choix && x.etat !== "termine" ? "opacity-40" : ""}`}>
+                    {choix ? <span className={`grid size-4 shrink-0 place-items-center rounded border ${coche ? "border-foreground bg-foreground text-background" : "border-foreground/30"}`}>{coche && <Check size={11} />}</span> : null}
+                    <span className="shrink-0">{c.logo}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-[13px] font-medium">{nomBench(x)}</span>
+                      <span className="block truncate text-[11.5px] text-muted-foreground">{c.nom} · {nomModele(x.modele ?? "")}</span>
+                    </span>
+                    {x.etat === "termine" && n.ecriture != null ? <span className="shrink-0 text-right text-[12px] font-semibold tabular-nums">{nb(n.ecriture)}<span className="block text-[9.5px] font-normal text-muted-foreground">tok/s</span></span>
+                      : <span className="shrink-0"><EtatTache x={x} /></span>}
+                  </a>
+                );
+              })}
+            </div>
+          ))}
+          {!liste.length && <p className="px-3 pt-4 text-[12.5px] text-muted-foreground">{fr("Aucun benchmark pour l'instant.", "No benchmark yet.")}</p>}
+        </div>
+      </aside>
+      <main className="min-w-0 flex-1 overflow-auto">
+        <div className="mx-auto max-w-[980px] px-8 py-7">
+          {comparer ? <Comparaison ids={comparer} liste={liste} cible={cible} />
+            : courant ? (courant.type === "benchmark_cnx" ? <EnteteApi x={courant} cible={cible(courant)} /> : <DetailTest key={courant.id} id={courant.id} integre />)
+            : ouvert ? null
+            : <Nouveau groupes={groupes} connexions={connexions} depart={params.get("appareil") ?? ""} />}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function EnteteApi({ x, cible }: { x: Tache; cible: { nom: string; logo: React.ReactNode } }) {
+  return (
+    <>
+      <div className="mb-5 flex items-center gap-3">
+        <LogoDepot depot={x.modele ?? ""} taille={40} />
+        <div className="min-w-0 flex-1">
+          <div className="text-[19px] font-semibold tracking-[-0.01em]">{fr("Vitesse", "Speed")} · {nomModele(x.modele ?? "")}</div>
+          <div className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">{cible.logo} {cible.nom}</div>
+        </div>
+        <EtatTache x={x} />
       </div>
+      <DetailApi id={x.id} />
     </>
   );
 }
 
-// ce que chaque carte signale maintenant, sa liaison si elle est coupée, et ses derniers échecs
-function Depanner({ ids }: { ids: string[] }) {
-  const fr = langueActuelle() === "fr";
+// ---------- nouveau benchmark : où, quel modèle, quelle question ----------
+function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexions: Connexion[]; depart: string }) {
   const appareils = useEtat((e) => e.appareils);
+  const stock = useEtat((e) => e.stock).filter(estLLM);
   const taches = useEtat((e) => e.taches);
+  const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
+  const [cible, setCible] = useState(depart || approuves.find((a) => a.en_ligne)?.id || approuves[0]?.id || "");
+  const [choisi, setChoisi] = useState("");
+  const [question, setQuestion] = useState("vitesse");
+  const [variantes, setVariantes] = useState<Record<string, string>>({});
+  const [essais, setEssais] = useState(3);
+  const [part, setPart] = useState(false);
+
+  const groupe = groupes.find((g) => `groupe:${g.id}` === cible);
+  const cnx = cible.startsWith("cnx:") ? connexions.find((c) => `cnx:${c.id}` === cible) : undefined;
+  const a = !groupe && !cnx ? appareils[cible] : undefined;
+  // les modèles proposés : ceux de la machine API, ou le stock du PC (déjà sur l'edge en premier)
+  const modeles = cnx ? (cnx.infos?.modeles ?? []).filter((m) => !(cnx.masques ?? []).includes(m.id)).map((m) => ({ id: m.id, ici: true, taille: m.taille ?? undefined }))
+    : stock.map((m) => ({ id: m.id, ici: groupe ? true : surAppareil(a, m), taille: m.taille_octets })).sort((x, y) => Number(y.ici) - Number(x.ici));
+  const modele = modeles.find((m) => m.id === choisi) ? choisi : modeles[0]?.id ?? "";
+  const fiche = modeles.find((m) => m.id === modele);
+  const enLigne = cnx ? !!cnx.actif : groupe ? groupe.membres.filter((m) => appareils[m]?.en_ligne).length > 1 : !!a?.en_ligne;
+  const envoi = a && Object.values(taches).find((x) => x.type === "envoi" && x.etat === "en_cours" && x.appareil === a.id && x.modele === modele);
+  const permises = (q: Question) => (cnx || groupe ? q.id === "vitesse" : true);
+  const q = QUESTIONS.find((q) => q.id === question && permises(q)) ?? QUESTIONS[0];
+  const variantesQ = q.variantes.filter((v) => !v.gpu || (a?.acceleration && a.acceleration !== "cpu"));
+  const v = variantesQ.find((v) => v.type === variantes[q.id]) ?? variantesQ[0];
+
+  const lancer = async () => {
+    setPart(true);
+    try {
+      const r = cnx ? await api<{ tache: string }>(`/api/connexions/${cnx.id}/benchmark`, { corps: { modele, repetitions: essais } })
+        : await api<{ tache: string }>("/api/tests", { corps: { type: v.type, appareil: groupe ? `groupe:${groupe.id}` : cible, modele, reglages: { objectif: "equilibre" }, options: v.type === "chauffe" ? { duree_s: 300 } : {} } });
+      naviguer(`/benchmark/${r.tache}`);
+    } catch (e: any) { toast(e.message, "erreur"); } finally { setPart(false); }
+  };
+
+  const etiquette = "mb-2 text-[12px] font-medium text-muted-foreground";
+  const champ = "h-10 w-full rounded-[10px] border-[0.5px] border-border bg-transparent px-3 text-[13.5px] outline-none dark:border-white/10";
   return (
-    <div style={{ display: "grid", gap: 16, maxWidth: 820 }}>
-      {ids.map((id) => {
-        const a = appareils[id];
-        if (!a) return null;
-        const sante = a.sante ?? [];
-        const echecs = Object.values(taches)
-          .filter((x) => x.appareil === id && x.etat === "erreur")
-          .sort((x, y) => y.cree - x.cree)
-          // le même échec répété n'apprend rien de plus : on garde le plus récent
-          .filter((x, i, l) => l.findIndex((y) => y.modele === x.modele && y.message === x.message) === i)
-          .slice(0, 3);
-        return (
-          <section key={id} className="cadre cadre-corps" style={{ display: "grid", gap: 12 }}>
-            <div style={{ display: "flex", gap: 10, alignItems: "center", justifyContent: "space-between" }}>
-              <h2 style={{ fontSize: 16, margin: 0 }}>{a.nom}</h2>
-              <span className={`etiquette ${!a.en_ligne ? "erreur" : sante.length ? "attente" : "ok"}`}>
-                {!a.en_ligne ? t("Hors connexion") : sante.length ? (fr ? "À corriger" : "Needs attention") : t("Rien à signaler")}
-              </span>
-            </div>
-            {!a.en_ligne ? (
-              <p className="petit faible" style={{ margin: 0 }}>
-                {fr ? "Reconnexion automatique : l'appareil est guetté toutes les 2 secondes et repris dès qu'il répond." : "Automatic reconnection: the device is checked every 2 seconds and resumed as soon as it answers."}
-              </p>
-            ) : sante.length ? (
-              <Constats liste={sante} appareil={id} />
-            ) : (
-              <p className="faible petit" style={{ margin: 0 }}>
-                {fr ? "Ni swap, ni bridage, ni sous-tension en ce moment." : "No swap, throttling or undervoltage right now."}
-              </p>
-            )}
-            {echecs.length > 0 && (
-              <div className="petit">
-                <span className="faible">{fr ? "Derniers échecs" : "Latest failures"}</span>
-                {echecs.map((x) => (
-                  <div key={x.id}>
-                    <b>{x.type === "test" ? nomTest(x.sous_type ?? "") : x.type.charAt(0).toUpperCase() + x.type.slice(1)}</b>
-                    {x.modele ? ` · ${nomModele(x.modele)}` : ""} · <span className="tres-faible">{depuis(x.cree)}</span>
-                    <div className="faible">{typeof x.message === "string" ? x.message : ""}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-            <a className="petit" href={`/appareils/${id}`} onClick={(e) => lien(e, `/appareils/${id}`)}>
-              {fr ? "Fiche complète de la carte" : "Full device page"}
-            </a>
-          </section>
-        );
-      })}
+    <div className="grid gap-7">
+      <div>
+        <div className="text-[22px] font-semibold tracking-[-0.015em]">{fr("Nouveau benchmark", "New benchmark")}</div>
+        <div className="mt-1 text-[13px] text-muted-foreground">{fr("Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, sans cache de prompt.", "Same conditions for all: temperature 0, fixed seed, fixed answer length, no prompt cache.")}</div>
+      </div>
+
+      <div className="grid grid-cols-2 gap-4">
+        <label className="block"><div className={etiquette}>{fr("Où", "Where")}</div>
+          <select className={champ} value={cible} onChange={(e) => { setCible(e.target.value); setChoisi(""); }}>
+            {approuves.length > 0 && <optgroup label={fr("Edges", "Edges")}>{approuves.map((x) => <option key={x.id} value={x.id}>{x.nom}{x.en_ligne ? "" : fr(" (hors ligne)", " (offline)")}</option>)}</optgroup>}
+            {groupes.length > 0 && <optgroup label={fr("Groupes", "Groups")}>{groupes.map((g) => <option key={g.id} value={`groupe:${g.id}`}>{g.nom}</option>)}</optgroup>}
+            {connexions.length > 0 && <optgroup label={fr("Machines API", "API machines")}>{connexions.map((c) => <option key={c.id} value={`cnx:${c.id}`}>{c.nom} · {c.infos?.moteur}</option>)}</optgroup>}
+          </select>
+        </label>
+        <label className="block"><div className={etiquette}>{fr("Modèle", "Model")}</div>
+          <div className="relative">
+            <span className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2"><LogoDepot depot={modele} taille={22} /></span>
+            <select className={`${champ} pl-10`} value={modele} onChange={(e) => setChoisi(e.target.value)}>
+              {modeles.map((m) => <option key={m.id} value={m.id}>{nomModele(m.id)}{m.taille ? ` · ${octets(m.taille)}` : ""}{m.ici ? "" : fr(" · à envoyer", " · to send")}</option>)}
+            </select>
+          </div>
+        </label>
+      </div>
+
+      {a && fiche && !fiche.ici && a.en_ligne && (
+        <div className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-4 py-3 text-[13px] dark:border-white/10">
+          <Send size={16} className="text-muted-foreground" />
+          <div className="flex-1">{envoi ? <DebitEnvoi progression={envoi.progression} taille={fiche.taille} /> : fr(`Ce modèle n'est pas encore sur ${a.nom}.`, `This model is not on ${a.nom} yet.`)}</div>
+          {!envoi && <button type="button" className="btn" onClick={() => api("/api/stock/envoyer", { corps: { appareil: a.id, modele } }).catch((e) => toast(e.message, "erreur"))}>{fr("Envoyer", "Send")} · {octets(fiche.taille)}</button>}
+        </div>
+      )}
+
+      <div>
+        <div className={etiquette}>{fr("Que voulez-vous savoir ?", "What do you want to know?")}</div>
+        <div className="grid grid-cols-2 gap-3">
+          {QUESTIONS.map((x) => {
+            const ok = permises(x), sel = x.id === q.id, I = x.icone;
+            return (
+              <button key={x.id} type="button" disabled={!ok} onClick={() => setQuestion(x.id)}
+                className={`flex gap-3 rounded-xl border-[0.5px] p-4 text-left transition-colors disabled:opacity-40 ${sel ? "border-foreground/40 bg-foreground/[0.04]" : "border-border hover:bg-foreground/[0.02] dark:border-white/10"}`}>
+                <span className={`grid size-9 shrink-0 place-items-center rounded-[10px] ${sel ? "bg-foreground text-background" : "bg-foreground/[0.06]"}`}><I size={17} strokeWidth={1.7} /></span>
+                <span className="min-w-0">
+                  <span className="block text-[14px] font-medium">{x.nom()}</span>
+                  <span className="block text-[12.5px] leading-[1.45] text-muted-foreground">{ok ? x.question() : fr("Pas possible sur une machine API ou un groupe.", "Not available on an API machine or a group.")}</span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 rounded-xl bg-foreground/[0.03] px-4 py-3">
+        {variantesQ.length > 1 && (
+          <div className="flex rounded-lg bg-foreground/[0.06] p-0.5">
+            {variantesQ.map((x) => <button key={x.type} type="button" onClick={() => setVariantes({ ...variantes, [q.id]: x.type })}
+              className={`h-7 rounded-md px-3 text-[12.5px] ${x.type === v.type ? "bg-popover font-medium shadow-sm dark:bg-white/10" : "text-muted-foreground"}`}>{x.nom()}</button>)}
+          </div>
+        )}
+        {cnx && (
+          <label className="flex items-center gap-2 text-[12.5px] text-muted-foreground">{fr("Essais", "Runs")}
+            <select className="h-7 rounded-md border-[0.5px] border-border bg-transparent px-1.5 text-[12.5px]" value={essais} onChange={(e) => setEssais(Number(e.target.value))}>{[1, 3, 5].map((n) => <option key={n}>{n}</option>)}</select>
+          </label>
+        )}
+        <div className="min-w-0 flex-1 text-[12.5px] text-muted-foreground">
+          {cnx ? fr("Prompt court pour l'écriture, prompt long (~1 000 tokens) pour la lecture.", "Short prompt for decode, long prompt (~1,000 tokens) for prefill.") : v.detail()} <span className="tabular-nums">· {cnx ? `≈ ${essais} min` : v.duree}</span>
+        </div>
+        <button type="button" disabled={!modele || !enLigne || part || (!!a && !fiche?.ici)} onClick={lancer}
+          className="h-9 rounded-[10px] bg-foreground px-4 text-[13px] font-medium text-background disabled:opacity-40">{fr("Lancer", "Run")}</button>
+      </div>
+      {!enLigne && cible && <p className="-mt-4 text-[12.5px] text-muted-foreground">{groupe ? fr("Il faut au moins deux edges du groupe en ligne.", "At least two edges of the group must be online.") : fr("Cette cible est hors ligne.", "This target is offline.")}</p>}
+    </div>
+  );
+}
+
+// ---------- comparaison côte à côte ----------
+function Comparaison({ ids, liste, cible }: { ids: string[]; liste: Tache[]; cible: (x: Tache) => { nom: string; logo: React.ReactNode } }) {
+  const xs = ids.map((i) => liste.find((x) => x.id === i)).filter(Boolean) as Tache[];
+  const lignes: [string, (x: Tache) => number | null | undefined, (v: number) => string, boolean][] = [
+    [fr("Écriture", "Decode"), (x) => chiffres(x).ecriture, (v) => `${nb(v)} tok/s`, true],
+    [fr("Lecture du prompt", "Prefill"), (x) => chiffres(x).lecture, (v) => `${nb(v, 0)} tok/s`, true],
+    [fr("Premier token", "First token"), (x) => chiffres(x).ttft, (v) => ms(v), false],
+    [fr("Mémoire du modèle", "Model memory"), (x) => chiffres(x).memoire, (v) => octets(v), false],
+    [fr("Température max", "Max temperature"), (x) => chiffres(x).temp, (v) => `${nb(v, 0)} °C`, false],
+  ];
+  return (
+    <div className="grid gap-5">
+      <div className="text-[22px] font-semibold tracking-[-0.015em]">{fr("Comparaison", "Comparison")}</div>
+      <div className="overflow-hidden rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
+        <table className="w-full text-[13px]">
+          <thead><tr className="border-b-[0.5px] border-border">
+            <th />
+            {xs.map((x) => { const c = cible(x); return (
+              <th key={x.id} className="px-4 py-3 text-left font-normal">
+                <span className="flex items-center gap-2"><LogoDepot depot={x.modele ?? ""} taille={22} /><span className="min-w-0"><span className="block truncate font-medium">{c.nom}</span><span className="block truncate text-[11.5px] text-muted-foreground">{nomModele(x.modele ?? "")} · {nomBench(x)}</span></span></span>
+              </th>); })}
+          </tr></thead>
+          <tbody>{lignes.map(([nom, f, fmt, haut]) => {
+            const vals = xs.map(f).filter((v): v is number => v != null);
+            const meilleur = vals.length > 1 ? (haut ? Math.max(...vals) : Math.min(...vals)) : null;
+            return (
+              <tr key={nom} className="border-b-[0.5px] border-border last:border-0">
+                <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">{nom}</td>
+                {xs.map((x) => { const v = f(x); return (
+                  <td key={x.id} className={`px-4 py-3 tabular-nums ${v != null && v === meilleur ? "font-semibold" : ""}`}>
+                    {v == null ? <span className="text-muted-foreground">–</span> : <span className="inline-flex items-center gap-2">{fmt(v)}{meilleur != null && v !== meilleur && haut && <span className="text-[11px] text-muted-foreground">{Math.round((100 * v) / meilleur)} %</span>}</span>}
+                  </td>); })}
+              </tr>);
+          })}</tbody>
+        </table>
+      </div>
+      <p className="text-[12px] text-muted-foreground">{fr("En gras : la meilleure valeur de chaque ligne. Comparez de préférence des résultats de la question Vitesse sur le même modèle.", "Bold: the best value on each row. Ideally compare Speed results on the same model.")}</p>
     </div>
   );
 }

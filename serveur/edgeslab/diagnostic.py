@@ -205,7 +205,7 @@ def diagnostiquer(fen, mesures=None, contexte=None):
         c.append(constat("lent", "attention", "Plus lent que prévu",
                          f"{_n(vitesse, 1)} tokens/s écrits, pour ≈ {_n(attendue, 1)} attendus d'après la bande "
                          "passante mémoire de la carte.",
-                         "Lancez les tests « Chauffe » et « Carte graphique » pour trouver la cause, ou essayez "
+                         "Lancez les benchmarks « Endurance · Chauffe » et « Meilleurs réglages · GPU » pour trouver la cause, ou essayez "
                          "moins de threads.", ecriture_tokens_s=vitesse, vitesse_estimee=attendue))
     return trier(c)
 

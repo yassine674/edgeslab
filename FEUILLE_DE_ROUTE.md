@@ -624,3 +624,11 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] « Servir EdgesLab » désactivé par défaut : Ce PC (/v1 sur 8484) ou réseau local (port 8486, clé Bearer, 2 points d'accès, 30 req/min par IP, IP privées seules), arrêt auto après inactivité, page d'analyse (KPI, graphe, par machine, par modèle, requêtes récentes).
 - [x] Onglets déplaçables comme un navigateur (appuyer et tirer), trait d'insertion entre deux onglets, dépôt au centre d'un onglet = écran partagé (« Séparer » au clic droit pour défaire).
 - [x] Benchmark sur une machine API : prompt court (écriture) et long (~1 000 tokens, lecture), 1 à 5 essais, sans cache de prompt, médianes et historique (tâche benchmark_cnx).
+
+## Refonte Benchmark au moule Cherry (2026-12-16)
+- [x] Liste des benchmarks à gauche (par jour, chiffre d'écriture), espace de travail à droite : Nouveau benchmark, détail, comparaison.
+- [x] Quatre questions : Vitesse ; Conversation longue (Ralentissement, Contexte maximal) ; Endurance (Chauffe, Démarrage) ; Meilleurs réglages (Moteur, Quantification, GPU si la carte en a).
+- [x] Retirés de l'interface : Général (doublon de Vitesse), Énergie (jamais mesurable), onglet Dépanner (déjà dans la fiche appareil). Anciens résultats toujours lisibles.
+- [x] Cibles : edges, groupes (Vitesse seulement), machines API (Vitesse, essais 1/3/5).
+- [x] Comparer : cocher 2 résultats ou plus, tableau côte à côte, meilleure valeur en gras, écart en %.
+- [ ] Nettoyer le code mort : Lanceur (Tests.tsx), Resultats (Tableau.tsx) (le rapport PDF est dans l'en-tête de la liste).

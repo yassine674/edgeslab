@@ -348,7 +348,7 @@ function RaisonnementOptimisation({ x, r, etape, onInterrompre }: { x: Tache; r:
   );
 }
 
-function DetailTest({ id }: { id: string }) {
+export function DetailTest({ id, integre = false }: { id: string; integre?: boolean }) {
   useLangue();
   const taches = useEtat((e) => e.taches);
   const appareils = useEtat((e) => e.appareils);
@@ -369,14 +369,14 @@ function DetailTest({ id }: { id: string }) {
     if (taches[id]) setX((v) => ({ ...(v ?? taches[id]), ...taches[id], resultat: taches[id].resultat ?? v?.resultat }));
   }, [taches[id]?.etat, taches[id]?.progression]);
 
-  if (!x) return <Barre titre="…" />;
+  if (!x) return integre ? null : <Barre titre="…" />;
   const a = x.appareil ? appareils[x.appareil] : null;
   const r = x.resultat ?? {};
   const type = x.sous_type ?? "";
   const pts = (r.points ?? points).filter((p: any) => p.etiquette !== "chauffe");
   return (
     <>
-      <Barre
+      {!integre && <Barre
         fil={
           <>
             <a href="/benchmark" onClick={(e) => lien(e, "/benchmark")}>
@@ -393,9 +393,9 @@ function DetailTest({ id }: { id: string }) {
             </button>
           )
         }
-      />
-      <div className="page">
-        <div className="contenu">
+      />}
+      <div className={integre ? "" : "page"}>
+        <div className={integre ? "" : "contenu"}>
           <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
             {a && <MarqueAppareil a={a} />}
             <div>
@@ -406,7 +406,8 @@ function DetailTest({ id }: { id: string }) {
                 {questionTest(type)} {a?.nom} · {depuis(x.cree)}
               </p>
             </div>
-            <span style={{ marginLeft: "auto" }}>
+            <span style={{ marginLeft: "auto", display: "flex", gap: 8, alignItems: "center" }}>
+              {integre && x.etat === "en_cours" && <button className="btn petit" onClick={() => api(`/api/taches/${id}/annuler`, { corps: {} })}><Square size={12} /> {t("Annuler")}</button>}
               <EtatTache x={x} />
             </span>
           </div>
