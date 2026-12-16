@@ -105,7 +105,7 @@ export function Trouver() {
     const cap = USAGES.find((u) => u.id === usage)?.cap ?? "";
     const p = Object.entries({
       q, cap, pour: cible.id, tient: "1", usage: usage === "tous" ? "" : usage, techno: f.techno.join(","), params: f.params,
-      ctx_min: f.ctx_min ? String(f.ctx_min) : "", vitesse_min: f.vitesse_min ? String(f.vitesse_min) : "", mode: cible.groupe ? f.mode : "", tri: f.tri,
+      ctx_min: f.ctx_min ? String(f.ctx_min) : "", vitesse_min: f.vitesse_min ? String(f.vitesse_min) : "", mode: f.mode, tri: f.tri,
     }).filter(([, v]) => v);
     api<{ resultats: Resultat[] }>(`/api/explorer?${new URLSearchParams(p)}`)
       .then((r) => n === jeton.current && setListe(r.resultats), () => n === jeton.current && setEchec(true));
@@ -262,7 +262,7 @@ export function Trouver() {
                   <button key={k} type="button" className={choix(f.ctx_min === k)} onClick={() => changer({ ctx_min: k as number })}>{t}</button>)))}
                 {groupeFiltre(fr("Vitesse minimum", "Minimum speed"), [[0, fr("Toutes", "Any")], [2, "2 tok/s"], [5, "5 tok/s"], [10, "10 tok/s"]].map(([k, t]) => (
                   <button key={k} type="button" className={choix(f.vitesse_min === k)} onClick={() => changer({ vitesse_min: k as number })}>{t}</button>)))}
-                {cible?.groupe && groupeFiltre(fr("Sur le groupe", "On the group"), [["", fr("Le plus rapide", "Fastest")], ["equilibrage", fr("Équilibrage", "Load balancing")], ["decoupage", fr("Découpage par couches", "Layer split")], ["streaming", fr("Poids sur le disque", "Weights on disk")]].map(([k, t]) => (
+                {cible && groupeFiltre(fr("Façon de le faire tourner", "How to run it"), [["", fr("Le plus rapide", "Fastest")], ...(cible.groupe ? [["equilibrage", fr("Équilibrage", "Load balancing")], ["decoupage", fr("Découpage par couches", "Layer split")]] : [["memoire", fr("En mémoire", "In memory")]]), ["streaming", fr("Poids sur le disque", "Weights on disk")]].map(([k, t]) => (
                   <button key={k} type="button" className={choix(f.mode === k)} onClick={() => changer({ mode: k })}>{t}</button>)))}
                 {nbFiltres > 0 && <div className="px-3 py-2"><button type="button" className="text-[12.5px] text-muted-foreground hover:text-foreground" onClick={() => setF(FILTRES_DEFAUT)}>{fr("Réinitialiser", "Reset")}</button></div>}
               </div>

@@ -976,7 +976,8 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
                                                else "trop_gros", "memoire": n * 0.6 + 3e8}
         # « ne montrer que ce qui tient » : ce qui est sûrement trop gros part tout de suite (le filtre de taille de
         # Hugging Face ignore les dépôts GGUF)
-        return [x for x in liste if tient != "1" or (x.get("estime") or {}).get("verdict") != "trop_gros"]
+        # avec un appareil choisi, le streaming rend tout possible : c'est la vitesse minimum qui trie
+        return [x for x in liste if tient != "1" or cible or (x.get("estime") or {}).get("verdict") != "trop_gros"]
 
     if utilisable:
         r["resultats"] = estimer(r["resultats"])

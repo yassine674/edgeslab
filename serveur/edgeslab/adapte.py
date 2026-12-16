@@ -75,10 +75,15 @@ def modes(x, cible):
             sortie.append({"mode": "decoupage", "vitesse": _vitesse(lus, p.get("bande_passante_go_s")), "appareils": len(membres)})
     elif besoin <= _utilisable(p):
         sortie.append({"mode": "memoire", "vitesse": _vitesse(lus, p.get("bande_passante_go_s")), "appareils": 1})
-    if not sortie:
-        # les poids restent sur le disque : chaque token relit la part active (un MoE en relit bien moins, cf. estimation)
-        disque = max((_disque(m["profil"]) for m in membres), default=_disque(p))
-        sortie.append({"mode": "streaming", "vitesse": round(disque * 1e9 / lus, 2) if lus else None, "appareils": 1})
+    # streaming, possible partout (appareil seul ou groupe) : ce qui tient reste en mémoire, le reste est relu sur le
+    # disque à chaque token ; un MoE n'en relit qu'une partie (deux tokens qui se suivent gardent les mêmes experts)
+    hote = max(membres, key=lambda m: _utilisable(m["profil"]))["profil"] if membres else p
+    place = _utilisable(hote)
+    if besoin > place and lus:
+        hors = lus * (1 - place / besoin) * (E.LOCALITE_MOE if x.get("moe") else 1)
+        dedans = lus - lus * (1 - place / besoin)
+        bande = (hote.get("bande_passante_go_s") or 10) * 1e9 * RENDEMENT
+        sortie.append({"mode": "streaming", "vitesse": round(1 / (dedans / bande + hors / (_disque(hote) * 1e9)), 2), "appareils": 1})
     return sortie
 
 
