@@ -621,6 +621,6 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Ajout d'une connexion : adresse avec port détecté (Ollama, llama.cpp, vLLM, LM Studio, OpenAI compatible), clé facultative, recherche sur le réseau local.
 - [x] Discussions servies par une connexion (`cnx:<id>`), mesures enregistrées ; connexions listées dans « Vos edges ».
 - [x] Modèles des connexions dans Mes modèles (« Sur le réseau ») et dans le sélecteur de nouvelle discussion.
-- [ ] « Servir EdgesLab » désactivé par défaut (Ce PC / réseau local sur port 8485, clé, limites) + page d'analyse des requêtes.
+- [x] « Servir EdgesLab » désactivé par défaut : Ce PC (/v1 sur 8484) ou réseau local (port 8486, clé Bearer, 2 points d'accès, 30 req/min par IP, IP privées seules), arrêt auto après inactivité, page d'analyse (KPI, graphe, par machine, par modèle, requêtes récentes).
 - [ ] Onglets déplaçables (clic prolongé) et écran séparé en déposant un onglet sur un autre.
 - [ ] Benchmark sur une connexion.

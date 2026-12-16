@@ -14,6 +14,12 @@ CREATE TABLE IF NOT EXISTS comptes (                 -- clés d'accès saisies p
     jeton TEXT NOT NULL,
     maj REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS requetes_servies (          -- requêtes reçues par « Servir EdgesLab » (/v1), pour la page d'analyse
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    client TEXT, origine TEXT, chemin TEXT, modele TEXT, statut INTEGER,
+    n_prompt INTEGER, n_gen INTEGER, ttft REAL, duree REAL, ecriture REAL, cree REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS i_requetes_servies ON requetes_servies(cree);
 CREATE TABLE IF NOT EXISTS reglages_app (            -- paramètres de l'application elle-même (page Paramètres)
     cle TEXT PRIMARY KEY,
     valeur TEXT NOT NULL
@@ -218,6 +224,14 @@ class Stockage:
 
     def definir_reglage(self, cle, valeur):
         self._inserer("reglages_app", {"cle": cle, "valeur": json.dumps(valeur)})
+
+    # --- requêtes servies (Servir EdgesLab) ---
+    def ajouter_requete_servie(self, **r):
+        self._inserer("requetes_servies", r)
+
+    def requetes_servies(self, depuis=0, limite=20000):
+        with self._c() as c:
+            return [dict(x) for x in c.execute("SELECT * FROM requetes_servies WHERE cree>=? ORDER BY cree DESC LIMIT ?", (depuis, limite))]
 
     # --- connexions (machines du réseau avec leur propre moteur) ---
     def connexions(self):

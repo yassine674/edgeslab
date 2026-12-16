@@ -180,7 +180,7 @@ function Detail({ c, modifier, supprimer, fermer }: { c: Connexion; modifier: (c
   return (
     <div className="api-contenu flex min-w-0 flex-1 flex-col overflow-auto px-7 pb-7 pt-6 [&>*]:shrink-0">
       <div className="flex items-start gap-4">
-        <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-foreground/[0.04]"><LogoAppareil famille={c.genre} taille={40} className="logo-sans-fond" /></span>
+        <span className="grid size-14 shrink-0 place-items-center"><LogoAppareil famille={c.genre} taille={40} className="logo-sans-fond" /></span>
         <div className="min-w-0 flex-1">
           <div className="text-[19px] font-semibold tracking-[-0.01em]">{c.nom}</div>
           <div className="mt-0.5 text-[12.5px] text-muted-foreground">
@@ -192,7 +192,7 @@ function Detail({ c, modifier, supprimer, fermer }: { c: Connexion; modifier: (c
         <button type="button" onClick={fermer} aria-label={fr("Fermer", "Close")} className="api-presse grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"><X size={16} /></button>
       </div>
 
-      <div className="mt-5 grid grid-cols-4 overflow-hidden rounded-xl border-[0.5px] border-border">
+      <div className="mt-5 grid grid-cols-4 overflow-hidden rounded-xl border-[0.5px] border-border dark:bg-white/[0.025] dark:border-white/[0.08]">
         {cases.map(([n, v], k) => (
           <div key={n} className={`px-3.5 py-2.5 ${k ? "border-l-[0.5px] border-border" : ""}`}>
             <div className="text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">{n}</div>
@@ -201,7 +201,7 @@ function Detail({ c, modifier, supprimer, fermer }: { c: Connexion; modifier: (c
         ))}
       </div>
 
-      <div className="mt-5 rounded-xl border-[0.5px] border-border bg-foreground/[0.02] p-4">
+      <div className="mt-5 rounded-xl border-[0.5px] border-border bg-foreground/[0.02] p-4 dark:bg-white/[0.035]">
         <div className="mb-3 text-[11px] font-medium uppercase tracking-[0.06em] text-muted-foreground">{fr("En cours d'exécution", "Running")}</div>
         {direct?.modele ? (
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -249,7 +249,7 @@ function Detail({ c, modifier, supprimer, fermer }: { c: Connexion; modifier: (c
       ) : (
         <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px] gap-3">
           <div className="flex min-w-0 flex-col gap-3">
-            <div className="rounded-xl border-[0.5px] border-border p-4">
+            <div className="rounded-xl border-[0.5px] border-border p-4 dark:bg-white/[0.025] dark:border-white/[0.08]">
               <div className="flex items-baseline gap-2">
                 <span className="text-[12.5px] text-foreground-secondary">{fr("Vitesse d'écriture médiane", "Median decode speed")}</span>
                 <span className="text-[20px] font-semibold tabular-nums">{nombre(stats.ecriture_mediane)}</span><span className="text-[12px] text-muted-foreground">tok/s</span>
@@ -258,18 +258,18 @@ function Detail({ c, modifier, supprimer, fermer }: { c: Connexion; modifier: (c
               <div className="mt-2"><Vitesse s={stats} /></div>
             </div>
             <div className="grid grid-cols-[.85fr_1.15fr] gap-3">
-              <div className="rounded-xl border-[0.5px] border-border p-4">
+              <div className="rounded-xl border-[0.5px] border-border p-4 dark:bg-white/[0.025] dark:border-white/[0.08]">
                 <div className="text-[12.5px] font-medium">{fr("Anatomie d'une requête", "Anatomy of a request")}</div>
                 <div className="mb-3 text-[11px] text-muted-foreground">{fr("moyenne", "average")} · {sec(stats.total_moyen)}</div>
                 <Anatomie s={stats} />
               </div>
-              <div className="rounded-xl border-[0.5px] border-border p-4">
+              <div className="rounded-xl border-[0.5px] border-border p-4 dark:bg-white/[0.025] dark:border-white/[0.08]">
                 <div className="mb-3 text-[12.5px] font-medium">Time to first token (TTFT)</div>
                 <Ttft s={stats} />
               </div>
             </div>
           </div>
-          <div className="flex min-h-0 flex-col rounded-xl border-[0.5px] border-border">
+          <div className="flex min-h-0 flex-col rounded-xl border-[0.5px] border-border dark:bg-white/[0.025] dark:border-white/[0.08]">
             <div className="flex items-center px-4 pb-1 pt-3.5"><span className="text-[12.5px] font-medium">{fr("Activité récente", "Recent activity")}</span><span className="ml-auto text-[11px] text-muted-foreground">{stats.n}</span></div>
             <ul className="m-0 min-h-0 flex-1 list-none overflow-auto p-0 px-2 pb-2" style={{ maxHeight: 340 }}>
               {stats.recentes.map((r) => (
@@ -354,9 +354,9 @@ function Ajout({ ajoute, fermer }: { ajoute: (c: Connexion) => void; fermer: () 
       {erreur && <div className="mt-2 text-[12.5px] text-foreground-secondary">{erreur}</div>}
 
       {trouve && (
-        <div className="api-contenu mt-4 rounded-xl border-[0.5px] border-border p-4">
+        <div className="api-contenu mt-4 rounded-xl border-[0.5px] border-border p-4 dark:bg-white/[0.025] dark:border-white/[0.08]">
           <div className="flex items-center gap-3">
-            <span className="grid size-11 place-items-center rounded-xl bg-foreground/[0.04]"><LogoAppareil famille={genre} taille={30} className="logo-sans-fond" /></span>
+            <span className="grid size-11 place-items-center"><LogoAppareil famille={genre} taille={30} className="logo-sans-fond" /></span>
             <div className="min-w-0 flex-1">
               <div className="text-[13px] text-muted-foreground">{trouve.moteur} {fr("trouvé", "found")} · <span className="font-mono">{adresse(trouve.url)}</span></div>
               <input value={nom} onChange={(e) => setNom(e.target.value)} className="mt-0.5 w-full bg-transparent text-[16px] font-semibold !outline-none" />
@@ -396,7 +396,7 @@ function Ajout({ ajoute, fermer }: { ajoute: (c: Connexion) => void; fermer: () 
           const choisi = trouve?.url === s.url;
           return (
             <li key={s.url} className="flex items-center gap-3 border-b-[0.5px] border-border py-2.5 last:border-b-0">
-              <span className="grid size-9 place-items-center rounded-lg bg-foreground/[0.04]"><LogoAppareil famille="pc" taille={22} className="logo-sans-fond" /></span>
+              <span className="grid size-9 place-items-center"><LogoAppareil famille="pc" taille={22} className="logo-sans-fond" /></span>
               <div className="min-w-0 flex-1">
                 <div className="font-mono text-[12.5px]">{adresse(s.url)}{s.nom_machine && <span className="ml-2 font-sans text-muted-foreground">{s.nom_machine}</span>}</div>
                 <div className="text-[11px] text-muted-foreground">{s.moteur} · {s.modeles.length} {fr("modèles", "models")}{s.latence_ms != null ? ` · ${nombre(s.latence_ms, 0)} ms` : ""}</div>
@@ -424,6 +424,202 @@ export function useConnexions() {
   return l;
 }
 export const nomConnexion = (cs: Connexion[], appareil: string) => cs.find((c) => `cnx:${c.id}` === appareil);
+
+// ---------- Servir EdgesLab : le PC comme point d'accès /v1, et l'analyse des requêtes reçues ----------
+
+type EtatServir = { actif: boolean; mode: "pc" | "reseau"; cle: string | null; inactivite_min: number; adresse_pc: string; adresse_reseau: string | null; reseau_ouvert: boolean; erreur: string | null };
+type Servie = { id: number; client: string; origine: string; chemin: string; modele: string | null; statut: number; n_prompt: number | null; n_gen: number | null; ttft: number | null; duree: number | null; ecriture: number | null; cree: number };
+type StatsServir = { n: number; erreurs: number; tokens: number; clients: number; ecriture_mediane: number | null; ttft_mediane: number | null;
+  serie: { debut: number; n: number; erreurs: number }[]; par_client: { cle: string; n: number; tokens: number; ecriture: number | null }[];
+  par_modele: { cle: string; n: number; tokens: number; ecriture: number | null }[]; recentes: Servie[] };
+
+function Copiable({ texte, masque = false }: { texte: string; masque?: boolean }) {
+  const [vu, setVu] = useState(!masque);
+  const [fait, setFait] = useState(false);
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      <span className="truncate font-mono text-[12.5px]">{vu ? texte : "el-" + "•".repeat(18)}</span>
+      {masque && <button type="button" onClick={() => setVu(!vu)} className="shrink-0 rounded px-1 text-[11px] text-muted-foreground hover:text-foreground">{vu ? fr("masquer", "hide") : fr("voir", "show")}</button>}
+      <button type="button" onClick={() => { void navigator.clipboard.writeText(texte); setFait(true); setTimeout(() => setFait(false), 1200); }}
+        className="shrink-0 rounded px-1 text-[11px] text-muted-foreground hover:text-foreground">{fait ? fr("copié", "copied") : fr("copier", "copy")}</button>
+    </span>
+  );
+}
+
+function Barres({ s }: { s: StatsServir }) {
+  const L = 440, H = 110, n = s.serie.length, max = Math.max(1, ...s.serie.map((x) => x.n));
+  const l = L / n;
+  const [survol, setSurvol] = useState<number | null>(null);
+  const p = survol != null ? s.serie[survol] : null;
+  return (
+    <div className="relative">
+      <svg viewBox={`0 0 ${L} ${H}`} className="block w-full" onMouseLeave={() => setSurvol(null)}>
+        {[0.33, 0.66].map((f) => <line key={f} x1={0} x2={L} y1={H * f} y2={H * f} stroke="currentColor" strokeOpacity={0.06} />)}
+        {s.serie.map((x, i) => {
+          const h = (x.n / max) * (H - 6), he = (x.erreurs / max) * (H - 6);
+          return (
+            <g key={i} onMouseEnter={() => setSurvol(i)}>
+              <rect x={i * l} y={0} width={l} height={H} fill="transparent" />
+              <rect x={i * l + l * 0.18} y={H - Math.max(h, x.n ? 2 : 1)} width={l * 0.64} height={Math.max(h, x.n ? 2 : 1)} rx={2} fill={x.n ? C.moyen : C.pale} opacity={survol === i ? 1 : 0.85} />
+              {x.erreurs > 0 && <rect x={i * l + l * 0.18} y={H - he} width={l * 0.64} height={he} rx={2} fill={C.fonce} />}
+            </g>
+          );
+        })}
+      </svg>
+      {p && (
+        <div className="pointer-events-none absolute top-0 rounded-md border-[0.5px] border-border bg-popover px-2 py-1 text-[11px] shadow-sm" style={{ left: `min(calc(${(survol! / n) * 100}% + 10px), calc(100% - 170px))` }}>
+          {new Date(p.debut * 1000).toLocaleString(langueActuelle(), { weekday: "short", hour: "2-digit", minute: "2-digit" })} · <b>{p.n}</b> {fr("requêtes", "requests")}{p.erreurs ? ` · ${p.erreurs} ${fr("erreurs", "errors")}` : ""}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function VueServir({ fermer, changer }: { fermer: () => void; changer: (e: EtatServir) => void }) {
+  const [e, setE] = useState<EtatServir | null>(null);
+  const [periode, setPeriode] = useState<"24h" | "7j" | "30j">("24h");
+  const [s, setS] = useState<StatsServir | null>(null);
+  useEffect(() => { api<EtatServir>("/api/servir").then(setE, () => {}); }, []);
+  useEffect(() => {
+    let fini = false;
+    const lire = () => api<StatsServir>(`/api/servir/stats?periode=${periode}`).then((r) => !fini && setS(r), () => {});
+    lire(); const t = setInterval(lire, 5000);
+    return () => { fini = true; clearInterval(t); };
+  }, [periode]);
+  const modifier = async (ch: Record<string, unknown>) => {
+    try { const r = await api<EtatServir>("/api/servir", { methode: "PATCH", corps: ch }); setE(r); changer(r); }
+    catch (x: any) { toast(x?.message ?? String(x)); }
+  };
+  if (!e) return <div className="flex-1" />;
+  const adresse = e.mode === "reseau" && e.adresse_reseau ? e.adresse_reseau : e.adresse_pc;
+  const cases: [string, React.ReactNode][] = [
+    [fr("Adresse", "Address"), <Copiable texte={adresse} />],
+    [fr("Clé API", "API key"), e.mode === "reseau" && e.cle ? <Copiable texte={e.cle} masque /> : <span className="text-[12.5px] text-muted-foreground">{fr("aucune sur ce PC", "none on this PC")}</span>],
+    [fr("Points d'accès", "Endpoints"), <span className="font-mono text-[12.5px]">models · chat/completions</span>],
+    [fr("Arrêt automatique", "Auto stop"), (
+      <select value={e.inactivite_min} onChange={(x) => modifier({ inactivite_min: Number(x.target.value) })} className="w-full bg-transparent text-[12.5px] outline-none">
+        {[[15, "15 min"], [30, "30 min"], [60, "1 h"], [240, "4 h"], [0, fr("jamais", "never")]].map(([v, t]) => <option key={v} value={v}>{fr("après", "after")} {t} {fr("sans requête", "idle")}</option>)}
+      </select>
+    )],
+  ];
+  return (
+    <div className="api-contenu flex min-w-0 flex-1 flex-col overflow-auto px-7 pb-7 pt-6 [&>*]:shrink-0">
+      <div className="flex items-start gap-4">
+        <span className="grid size-14 shrink-0 place-items-center rounded-2xl bg-[#18181b] text-white dark:bg-white dark:text-[#18181b]"><Link2 size={24} /></span>
+        <div className="min-w-0 flex-1">
+          <div className="text-[19px] font-semibold tracking-[-0.01em]">{fr("Servir EdgesLab", "Serve EdgesLab")}</div>
+          <div className="mt-0.5 text-[12.5px] text-muted-foreground">
+            {e.actif ? (e.mode === "reseau" ? (e.reseau_ouvert ? fr("Actif · ouvert au réseau local", "Active · open to the local network") : e.erreur ?? fr("Ouverture…", "Opening…")) : fr("Actif · seulement sur ce PC", "Active · this PC only"))
+              : fr("Désactivé · les outils compatibles OpenAI ne peuvent pas joindre EdgesLab", "Off · OpenAI-compatible tools cannot reach EdgesLab")}
+          </div>
+        </div>
+        <Bascule actif={e.actif} changer={(v) => modifier({ actif: v })} label={fr("Activer", "Enable")} />
+        <button type="button" onClick={fermer} aria-label={fr("Fermer", "Close")} className="api-presse grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"><X size={16} /></button>
+      </div>
+
+      <div className="mt-5 grid grid-cols-2 gap-2.5">
+        {([["pc", fr("Ce PC", "This PC"), fr("Les applications de ce PC (Open WebUI, Cherry Studio, scripts) utilisent vos edges. Rien n'est ouvert au réseau.", "Apps on this PC use your edges. Nothing is opened to the network.")],
+          ["reseau", fr("Réseau local", "Local network"), fr("Les machines de votre réseau aussi, sur le port 8486 : clé obligatoire, deux points d'accès, 30 requêtes par minute et par machine.", "Machines on your network too, on port 8486: key required, two endpoints, 30 requests per minute per machine.")]] as const).map(([m, t, d]) => (
+          <button key={m} type="button" onClick={() => modifier({ mode: m })}
+            className={`api-presse rounded-xl border-[0.5px] p-3.5 text-left transition-colors ${e.mode === m ? "border-foreground/40 bg-foreground/[0.04]" : "border-border hover:bg-foreground/[0.02]"} dark:bg-white/[0.02]`}>
+            <div className="flex items-center gap-2 text-[13.5px] font-medium"><span className={`grid size-3.5 place-items-center rounded-full border ${e.mode === m ? "border-foreground" : "border-foreground/30"}`}>{e.mode === m && <span className="size-1.5 rounded-full bg-foreground" />}</span>{t}</div>
+            <div className="mt-1 pl-[22px] text-[12px] leading-[1.45] text-muted-foreground">{d}</div>
+          </button>
+        ))}
+      </div>
+
+      <div className="mt-3 grid grid-cols-4 overflow-hidden rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
+        {cases.map(([n, v], k) => (
+          <div key={n} className={`min-w-0 px-3.5 py-2.5 ${k ? "border-l-[0.5px] border-border" : ""}`}>
+            <div className="text-[10.5px] uppercase tracking-[0.06em] text-muted-foreground">{n}</div>
+            <div className="mt-0.5 min-w-0">{v}</div>
+          </div>
+        ))}
+      </div>
+      {e.mode === "reseau" && (
+        <div className="mt-2 flex items-center gap-3 text-[11.5px] text-muted-foreground">
+          <span>{fr("Si une machine n'arrive pas à se connecter, le pare-feu de ce PC bloque le port 8486.", "If a machine cannot connect, this PC's firewall blocks port 8486.")}</span>
+          {e.cle && <button type="button" onClick={() => modifier({ nouvelle_cle: true })} className="ml-auto shrink-0 hover:text-foreground hover:underline">{fr("Nouvelle clé", "New key")}</button>}
+        </div>
+      )}
+
+      <div className="mt-6 flex items-center">
+        <div className="text-[14px] font-semibold">{fr("Activité", "Activity")}</div>
+        <div className="ml-auto flex rounded-lg bg-foreground/[0.05] p-0.5">
+          {(["24h", "7j", "30j"] as const).map((p) => (
+            <button key={p} type="button" onClick={() => setPeriode(p)} className={`h-6 rounded-md px-2.5 text-[11.5px] ${periode === p ? "bg-popover font-medium shadow-sm" : "text-muted-foreground"}`}>
+              {p === "24h" ? "24 h" : p === "7j" ? fr("7 jours", "7 days") : fr("30 jours", "30 days")}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!s ? <div className="mt-3 h-[300px] animate-pulse rounded-xl bg-foreground/[0.03]" /> : (<>
+        <div className="mt-3 grid grid-cols-5 overflow-hidden rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
+          {[[fr("Requêtes", "Requests"), String(s.n), s.erreurs ? `${s.erreurs} ${s.erreurs > 1 ? fr("erreurs", "errors") : fr("erreur", "error")}` : fr("aucune erreur", "no error")],
+            [fr("Machines", "Machines"), String(s.clients), ""],
+            [fr("Tokens générés", "Generated tokens"), kilo(s.tokens), ""],
+            [fr("Écriture médiane", "Median decode"), s.ecriture_mediane != null ? nombre(s.ecriture_mediane) : "–", "tok/s"],
+            ["TTFT", sec(s.ttft_mediane), fr("médian", "median")]].map(([n, v, sous], k) => (
+            <div key={n} className={`px-3.5 py-3 ${k ? "border-l-[0.5px] border-border" : ""}`}>
+              <div className="text-[11px] text-muted-foreground">{n}</div>
+              <div className="mt-0.5 text-[20px] font-semibold tabular-nums">{v}</div>
+              <div className="text-[10.5px] text-muted-foreground">{sous || "\u00a0"}</div>
+            </div>
+          ))}
+        </div>
+        {s.n === 0 ? (
+          <div className="mt-3 rounded-xl border-[0.5px] border-dashed border-border px-5 py-8 text-center text-[13px] text-muted-foreground">
+            {e.actif ? fr(`En attente de requêtes sur ${adresse}`, `Waiting for requests on ${adresse}`) : fr("Activez le service pour recevoir des requêtes.", "Enable the service to receive requests.")}
+          </div>
+        ) : (
+          <div className="mt-3 grid grid-cols-[minmax(0,1fr)_300px] gap-3">
+            <div className="flex min-w-0 flex-col gap-3">
+              <div className="rounded-xl border-[0.5px] border-border p-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
+                <div className="mb-2 flex items-center text-[12.5px] font-medium">{fr("Requêtes reçues", "Requests received")}
+                  <span className="ml-auto flex items-center gap-1.5 text-[11px] font-normal text-muted-foreground"><span className="size-2 rounded-[2px]" style={{ background: C.fonce }} />{fr("erreurs", "errors")}</span></div>
+                <Barres s={s} />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                {([[fr("Par machine", "By machine"), s.par_client], [fr("Par modèle", "By model"), s.par_modele]] as const).map(([t, l]) => (
+                  <div key={t} className="rounded-xl border-[0.5px] border-border p-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
+                    <div className="mb-2 text-[12.5px] font-medium">{t}</div>
+                    {l.slice(0, 6).map((x) => (
+                      <div key={x.cle} className="border-b-[0.5px] border-border py-1.5 last:border-b-0">
+                        <div className="flex items-center gap-2 text-[12px]">
+                          {t === fr("Par modèle", "By model") ? <LogoDepot depot={x.cle.split("@")[0]} taille={18} /> : <MarqueConnexion genre={x.cle === "127.0.0.1" ? "pc" : "pro"} />}
+                          <span className="min-w-0 flex-1 truncate">{t === fr("Par modèle", "By model") ? nomCourt(x.cle.split("@")[0].split("/").pop() ?? x.cle) : x.cle === "127.0.0.1" ? fr("Ce PC", "This PC") : x.cle}</span>
+                          <span className="tabular-nums text-muted-foreground">{x.n}</span>
+                        </div>
+                        <div className="mt-1 h-1 overflow-hidden rounded-full bg-foreground/[0.06]"><div className="h-full rounded-full" style={{ width: `${(x.n / Math.max(1, l[0].n)) * 100}%`, background: C.moyen }} /></div>
+                      </div>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="flex min-h-0 flex-col rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
+              <div className="px-4 pb-1 pt-3.5 text-[12.5px] font-medium">{fr("Requêtes récentes", "Recent requests")}</div>
+              <ul className="m-0 min-h-0 flex-1 list-none overflow-auto p-0 px-2 pb-2" style={{ maxHeight: 360 }}>
+                {s.recentes.map((r) => (
+                  <li key={r.id} className="flex items-center gap-2.5 rounded-lg px-2 py-2 hover:bg-foreground/[0.03]">
+                    <LogoDepot depot={(r.modele ?? "").split("@")[0]} taille={24} />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5"><span className="truncate text-[12.5px] font-medium">{nomCourt((r.modele ?? "?").split("@")[0].split("/").pop() ?? "")}</span><Puce>{r.origine === "reseau" ? fr("Réseau", "Network") : fr("Ce PC", "This PC")}</Puce></div>
+                      <div className="truncate text-[10.5px] text-muted-foreground tabular-nums">
+                        {heure(r.cree)} · {r.client === "127.0.0.1" ? fr("ce PC", "this PC") : r.client}{r.statut >= 300 ? ` · ${fr("erreur", "error")} ${r.statut}` : ` · ${r.n_prompt != null ? kilo(r.n_prompt) : "?"} → ${r.n_gen != null ? kilo(r.n_gen) : "?"} tok · TTFT ${sec(r.ttft)}`}
+                      </div>
+                    </div>
+                    <div className="text-right"><div className="text-[14px] font-semibold tabular-nums">{r.ecriture ? nombre(r.ecriture) : "–"}</div><div className="text-[9.5px] text-muted-foreground">tok/s</div></div>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+      </>)}
+    </div>
+  );
+}
 
 // ---------- fenêtre ----------
 
@@ -459,6 +655,8 @@ export function FenetreConnexions() {
     return [[fr("Réseau local", "Local network"), l.filter((c) => local(c.url))], ["Internet", l.filter((c) => !local(c.url))]] as const;
   }, [liste]);
   const courante = liste?.find((c) => c.id === vue);
+  const [servir, setServir] = useState<EtatServir | null>(null);
+  useEffect(() => { if (ouvert) api<EtatServir>("/api/servir").then(setServir, () => {}); }, [ouvert, vue]);
   const modifier = async (id: string, ch: Partial<Connexion>) => {
     setListe((l) => l?.map((c) => (c.id === id ? { ...c, ...ch } : c)) ?? l);
     try { await api(`/api/connexions/${id}`, { methode: "PATCH", corps: ch }); window.dispatchEvent(new Event("edgeslab:connexions")); } catch (e: any) { toast(e?.message ?? String(e)); void charger(); }
@@ -472,8 +670,8 @@ export function FenetreConnexions() {
     <>
       {ouvert && (
         <div className="api-fond fixed inset-0 z-50 grid place-items-center bg-black/30 p-6 backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && setOuvert(false)}>
-          <div role="dialog" aria-modal="true" aria-label={fr("Connexions", "Connections")} className="api-fenetre flex h-[min(860px,100%)] w-[min(1240px,100%)] overflow-hidden rounded-[20px] border-[0.5px] border-border bg-popover shadow-[0_24px_80px_rgba(0,0,0,.22)]">
-            <aside className="flex w-[290px] shrink-0 flex-col border-r-[0.5px] border-border bg-foreground/[0.015]">
+          <div role="dialog" aria-modal="true" aria-label={fr("Connexions", "Connections")} className="api-fenetre flex h-[min(860px,100%)] w-[min(1240px,100%)] overflow-hidden rounded-[20px] border-[0.5px] border-border bg-popover shadow-[0_24px_80px_rgba(0,0,0,.22)] dark:bg-[#1f1f23] dark:shadow-[0_24px_80px_rgba(0,0,0,.6)]">
+            <aside className="flex w-[290px] shrink-0 flex-col border-r-[0.5px] border-border bg-foreground/[0.015] dark:bg-black/25">
               <div className="px-5 pb-3 pt-6 text-[17px] font-semibold tracking-[-0.01em]">{fr("Connexions", "Connections")}</div>
               <div className="min-h-0 flex-1 overflow-auto px-3">
                 {groupes.map(([titre, cs]) => cs.length > 0 && (
@@ -482,7 +680,7 @@ export function FenetreConnexions() {
                     {cs.map((c) => (
                       <button key={c.id} type="button" onClick={() => setVue(c.id)}
                         className={`api-presse flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-left ${vue === c.id ? "bg-foreground/[0.06]" : "hover:bg-foreground/[0.03]"} ${c.actif ? "" : "opacity-55"}`}>
-                        <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-popover shadow-[0_0_0_0.5px_var(--border)]"><LogoAppareil famille={c.genre} taille={24} className="logo-sans-fond" /></span>
+                        <span className="grid size-9 shrink-0 place-items-center"><LogoAppareil famille={c.genre} taille={24} className="logo-sans-fond" /></span>
                         <span className="min-w-0 flex-1">
                           <span className="flex items-center gap-1.5"><span className="truncate text-[13px] font-medium">{c.nom}</span><Puce>{MOTEURS[c.infos.moteur] ?? c.infos.moteur}</Puce></span>
                           <span className="block truncate font-mono text-[10.5px] text-muted-foreground">{adresse(c.url)}</span>
@@ -503,12 +701,15 @@ export function FenetreConnexions() {
               <div className="relative m-3 overflow-hidden rounded-2xl border-[0.5px] border-transparent bg-[#18181b] p-3.5 text-white dark:border-white/10 dark:bg-[#2a2a2e]">
                 <span aria-hidden className="pointer-events-none absolute -right-10 -top-10 size-[140px] rounded-full" style={{ background: "radial-gradient(circle, rgba(255,255,255,.16), transparent 70%)" }} />
                 <div className="relative text-[13.5px] font-semibold">{fr("Servir EdgesLab", "Serve EdgesLab")}</div>
-                <div className="relative mb-3 mt-1 text-[12px] leading-[1.45] text-[#a1a1aa]">{fr("Faire de ce PC un point d'accès : vos edges deviennent une API.", "Make this PC an endpoint: your edges become an API.")}</div>
-                <button type="button" onClick={() => toast(fr("Bientôt : étape suivante de la feuille de route.", "Coming next."))}
-                  className="api-presse relative inline-flex h-[30px] items-center gap-1 rounded-[9px] bg-white px-3 text-[12px] font-semibold text-[#18181b]">{fr("Activer et voir l'activité", "Enable and see activity")} <ArrowRight size={13} /></button>
+                <div className="relative mb-3 mt-1 text-[12px] leading-[1.45] text-[#a1a1aa]">
+                  {servir?.actif ? <>{servir.mode === "reseau" ? fr("Actif sur le réseau local", "Active on the local network") : fr("Actif sur ce PC", "Active on this PC")}</> : fr("Faire de ce PC un point d'accès : vos edges deviennent une API.", "Make this PC an endpoint: your edges become an API.")}
+                </div>
+                <button type="button" onClick={() => setVue("servir")}
+                  className="api-presse relative inline-flex h-[30px] items-center gap-1 rounded-[9px] bg-white px-3 text-[12px] font-semibold text-[#18181b]">{servir?.actif ? fr("Voir l'activité", "See activity") : fr("Activer et voir l'activité", "Enable and see activity")} <ArrowRight size={13} /></button>
               </div>
             </aside>
-            {vue === "ajouter" || !courante
+            {vue === "servir" ? <VueServir fermer={() => setOuvert(false)} changer={setServir} />
+              : vue === "ajouter" || !courante
               ? (liste ? <Ajout fermer={() => setOuvert(false)} ajoute={(c) => { setListe((l) => [...(l ?? []), c]); setVue(c.id); window.dispatchEvent(new Event("edgeslab:connexions")); }} /> : <div className="flex-1" />)
               : <Detail key={courante.id} c={courante} fermer={() => setOuvert(false)} modifier={(ch) => modifier(courante.id, ch)} supprimer={() => supprimer(courante.id)} />}
           </div>

@@ -45,6 +45,7 @@ from .essais import TESTS, Essais
 from .evenements import Diffuseur
 from .execution import Execution
 from .connexions import Connexions
+from .servir import Servir
 from .media import CATALOGUE as MEDIA, Media
 from .stock import VERSION_LLAMA, ErreurStock, Stock, identifiant
 from .stockage import Stockage
@@ -89,6 +90,9 @@ async def cycle(app):
     for a in etat.stockage.appareils():
         etat.concentrateur.derives[a["id"]] = AN.deriver(etat.stockage.vitesses(a["id"], 400))
     etat.connexions = Connexions(etat.stockage, etat.taches)
+    etat.servir = Servir(etat.stockage, app)
+    await etat.servir.appliquer()
+    tache_servir = asyncio.create_task(etat.servir.surveiller())
     etat.essais = Essais(etat.stockage, etat.concentrateur, etat.execution)
     etat.media = Media(etat.stockage, etat.concentrateur, etat.stock, etat.execution, etat.taches, DONNEES / "images",
                        MEDIA_OUTILS)
@@ -111,10 +115,27 @@ async def cycle(app):
     await etat.concentrateur.arreter()
     await etat.catalogue.fermer()
     await etat.connexions.fermer()
+    tache_servir.cancel()
+    await etat.servir.fermer()
     await etat.stock.fermer()
 
 
 app = FastAPI(title="EdgesLab", version=__version__, lifespan=cycle)
+
+
+class GardeV1:
+    """/v1 n'existe que si « Servir EdgesLab » est activé ; chaque requête est journalisée (servir.py)."""
+    def __init__(self, suivant):
+        self.suivant = suivant
+
+    async def __call__(self, scope, receive, send):
+        s = getattr(etat, "servir", None)
+        if s is None or scope["type"] != "http" or not scope["path"].startswith("/v1"):
+            return await self.suivant(scope, receive, send)
+        return await s.intergiciel(self.suivant, "pc")(scope, receive, send)
+
+
+app.add_middleware(GardeV1)
 
 
 @app.exception_handler(ErreurAppareil)
@@ -1713,6 +1734,21 @@ async def api_message(id_: str, corps: dict):
 
 
 # --- connexions : machines qui font tourner leur propre moteur -------------------------------
+@app.get("/api/servir")
+async def api_servir():
+    return etat.servir.public()
+
+
+@app.patch("/api/servir")
+async def api_servir_modifier(corps: dict):
+    return await etat.servir.modifier(corps)
+
+
+@app.get("/api/servir/stats")
+async def api_servir_stats(periode: str = "24h"):
+    return etat.servir.stats(periode)
+
+
 @app.get("/api/connexions")
 async def api_connexions():
     return etat.connexions.liste()
