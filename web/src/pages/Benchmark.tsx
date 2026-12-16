@@ -189,7 +189,7 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
   const approuves = Object.values(appareils).filter((a) => a.statut === "approuve");
   const [cible, setCible] = useState(depart || approuves.find((a) => a.en_ligne)?.id || approuves[0]?.id || "");
   const [choisi, setChoisi] = useState("");
-  const [question, setQuestion] = useState("vitesse");
+  const [question, setQuestion] = useState("");
   const [variantes, setVariantes] = useState<Record<string, string>>({});
   const [essais, setEssais] = useState(3);
   const [part, setPart] = useState(false);
@@ -212,15 +212,15 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
   const enLigne = cnx ? !!cnx.actif : groupe ? groupe.ids.filter((m) => appareils[m]?.en_ligne).length > 1 : !!a?.en_ligne;
   const envoi = a && Object.values(taches).find((x) => x.type === "envoi" && x.etat === "en_cours" && x.appareil === a.id && x.modele === modele);
   const permises = (q: Question) => (cnx || groupe ? q.id === "vitesse" : true);
-  const q = QUESTIONS.find((q) => q.id === question && permises(q)) ?? QUESTIONS[0];
-  const variantesQ = q.variantes.filter((v) => !v.gpu || (a?.acceleration && a.acceleration !== "cpu"));
-  const v = variantesQ.find((v) => v.type === variantes[q.id]) ?? variantesQ[0];
+  const q = QUESTIONS.find((q) => q.id === question && permises(q));
+  const variantesQ = (q?.variantes ?? []).filter((v) => !v.gpu || (a?.acceleration && a.acceleration !== "cpu"));
+  const v = variantesQ.find((v) => v.type === variantes[q?.id ?? ""]) ?? variantesQ[0];
 
   const lancer = async () => {
     setPart(true);
     try {
       const r = cnx ? await api<{ tache: string }>(`/api/connexions/${cnx.id}/benchmark`, { corps: { modele, repetitions: essais } })
-        : await api<{ tache: string }>("/api/tests", { corps: { type: v.type, appareil: groupe ? `groupe:${groupe.id}` : cible, modele, reglages: { objectif: "equilibre" }, options: v.type === "chauffe" ? { duree_s: 300 } : {} } });
+        : await api<{ tache: string }>("/api/tests", { corps: { type: v!.type, appareil: groupe ? `groupe:${groupe.id}` : cible, modele, reglages: { objectif: "equilibre" }, options: v!.type === "chauffe" ? { duree_s: 300 } : {} } });
       naviguer(`/benchmark/${r.tache}`);
     } catch (e: any) { toast(e.message, "erreur"); } finally { setPart(false); }
   };
@@ -233,11 +233,47 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
         <div className="mt-1 text-[13px] text-muted-foreground">{fr("Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, sans cache de prompt.", "Same conditions for all: temperature 0, fixed seed, fixed answer length, no prompt cache.")}</div>
       </div>
 
+      <div className="rounded-[20px] border-[0.5px] border-border bg-popover p-2 shadow-[0_2px_12px_rgba(0,0,0,.04)] dark:border-white/10 dark:bg-white/[0.03]">
+        <div className="flex flex-wrap items-center gap-2 px-2 pb-1 pt-1.5">
+          {q && v ? <>
+          <LogoTest question={q.id} taille={22} />
+          <span className="text-[13.5px] font-medium">{q.nom()}</span>
+          {variantesQ.length > 1 && (
+            <div className="ml-1 flex rounded-lg bg-foreground/[0.05] p-0.5">
+              {variantesQ.map((x) => <button key={x.type} type="button" onClick={() => setVariantes({ ...variantes, [q.id]: x.type })}
+                className={`h-6 rounded-md px-2.5 text-[12px] ${x.type === v.type ? "bg-popover font-medium shadow-sm dark:bg-white/10" : "text-muted-foreground"}`}>{x.nom()}</button>)}
+            </div>
+          )}
+          <span className="ml-auto text-[12px] tabular-nums text-muted-foreground">{cnx ? `≈ ${essais} min` : v.duree}</span>
+          </> : <span className="text-[13.5px] text-muted-foreground">{fr("Choisissez un test ci-dessous", "Choose a test below")}</span>}
+        </div>
+        {q && v && <div className="px-2 pb-2 text-[12.5px] text-muted-foreground">{cnx ? fr("Prompt court pour l'écriture, prompt long (~1 000 tokens) pour la lecture.", "Short prompt for decode, long prompt (~1,000 tokens) for prefill.") : v.detail()}</div>}
+        <div className="flex flex-wrap items-center gap-1 border-t-[0.5px] border-border pt-1.5 dark:border-white/10">
+          <MenuAppareils appareils={approuves} groupes={groupes} valeur={cible} onChange={(v) => { setCible(v); setChoisi(""); }} modele={modele} compat={compat} />
+          <MenuModeles petit modeles={cnx ? [] : stock} valeur={valeur} onChange={(v) => { setChoisi(v); if (v.startsWith("cnx:")) setCible(`cnx:${v.slice(4).split("|")[0]}`); }} compat={compat} reseau={cnx ? reseauIci : []} />
+          {cnx && (
+            <label className="ml-1 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">{fr("Essais", "Runs")}
+              <select className="h-7 rounded-md bg-transparent px-1 text-[12.5px]" value={essais} onChange={(e) => setEssais(Number(e.target.value))}>{[1, 3, 5].map((n) => <option key={n}>{n}</option>)}</select>
+            </label>
+          )}
+          <button type="button" disabled={!q || !modele || !enLigne || part || (!!a && !fiche?.ici)} onClick={lancer}
+            className="ml-auto h-9 rounded-full bg-foreground px-5 text-[13px] font-medium text-background disabled:opacity-35">{fr("Lancer", "Run")}</button>
+        </div>
+      </div>
+      {a && fiche && !fiche.ici && a.en_ligne && (
+        <div className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-4 py-3 text-[13px] dark:border-white/10">
+          <Send size={16} className="text-muted-foreground" />
+          <div className="flex-1">{envoi ? <DebitEnvoi progression={envoi.progression} taille={fiche.taille} /> : fr(`Ce modèle n'est pas encore sur ${a.nom}.`, `This model is not on ${a.nom} yet.`)}</div>
+          {!envoi && <button type="button" className="btn" onClick={() => api("/api/stock/envoyer", { corps: { appareil: a.id, modele } }).catch((e) => toast(e.message, "erreur"))}>{fr("Envoyer", "Send")} · {octets(fiche.taille)}</button>}
+        </div>
+      )}
+
+      {!enLigne && cible && <p className="-mt-3 text-[12.5px] text-muted-foreground">{groupe ? fr("Il faut au moins deux edges du groupe en ligne.", "At least two edges of the group must be online.") : fr("Cette cible est hors ligne.", "This target is offline.")}</p>}
       <div>
-        <div className={etiquette}>{fr("Question", "Question")}</div>
+        <div className={etiquette}>{fr("Test", "Test")}</div>
         <div className="grid grid-cols-2 gap-3">
           {QUESTIONS.map((x) => {
-            const ok = permises(x), sel = x.id === q.id;
+            const ok = permises(x), sel = x.id === q?.id;
             return (
               <button key={x.id} type="button" disabled={!ok} onClick={() => setQuestion(x.id)}
                 className={`flex gap-3 rounded-xl border-[0.5px] p-4 text-left transition-colors disabled:opacity-40 ${sel ? "border-foreground/40 bg-foreground/[0.04]" : "border-border hover:bg-foreground/[0.02] dark:border-white/10"}`}>
@@ -252,40 +288,6 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
         </div>
       </div>
 
-      <div className="rounded-[20px] border-[0.5px] border-border bg-popover p-2 shadow-[0_2px_12px_rgba(0,0,0,.04)] dark:border-white/10 dark:bg-white/[0.03]">
-        <div className="flex flex-wrap items-center gap-2 px-2 pb-1 pt-1.5">
-          <LogoTest question={q.id} taille={22} />
-          <span className="text-[13.5px] font-medium">{q.nom()}</span>
-          {variantesQ.length > 1 && (
-            <div className="ml-1 flex rounded-lg bg-foreground/[0.05] p-0.5">
-              {variantesQ.map((x) => <button key={x.type} type="button" onClick={() => setVariantes({ ...variantes, [q.id]: x.type })}
-                className={`h-6 rounded-md px-2.5 text-[12px] ${x.type === v.type ? "bg-popover font-medium shadow-sm dark:bg-white/10" : "text-muted-foreground"}`}>{x.nom()}</button>)}
-            </div>
-          )}
-          <span className="ml-auto text-[12px] tabular-nums text-muted-foreground">{cnx ? `≈ ${essais} min` : v.duree}</span>
-        </div>
-        <div className="px-2 pb-2 text-[12.5px] text-muted-foreground">{cnx ? fr("Prompt court pour l'écriture, prompt long (~1 000 tokens) pour la lecture.", "Short prompt for decode, long prompt (~1,000 tokens) for prefill.") : v.detail()}</div>
-        <div className="flex flex-wrap items-center gap-1 border-t-[0.5px] border-border pt-1.5 dark:border-white/10">
-          <MenuAppareils appareils={approuves} groupes={groupes} valeur={cible} onChange={(v) => { setCible(v); setChoisi(""); }} modele={modele} compat={compat} />
-          <MenuModeles petit modeles={cnx ? [] : stock} valeur={valeur} onChange={(v) => { setChoisi(v); if (v.startsWith("cnx:")) setCible(`cnx:${v.slice(4).split("|")[0]}`); }} compat={compat} reseau={cnx ? reseauIci : []} />
-          {cnx && (
-            <label className="ml-1 flex items-center gap-1.5 text-[12.5px] text-muted-foreground">{fr("Essais", "Runs")}
-              <select className="h-7 rounded-md bg-transparent px-1 text-[12.5px]" value={essais} onChange={(e) => setEssais(Number(e.target.value))}>{[1, 3, 5].map((n) => <option key={n}>{n}</option>)}</select>
-            </label>
-          )}
-          <button type="button" disabled={!modele || !enLigne || part || (!!a && !fiche?.ici)} onClick={lancer}
-            className="ml-auto h-9 rounded-full bg-foreground px-5 text-[13px] font-medium text-background disabled:opacity-35">{fr("Lancer", "Run")}</button>
-        </div>
-      </div>
-      {a && fiche && !fiche.ici && a.en_ligne && (
-        <div className="flex items-center gap-3 rounded-xl border-[0.5px] border-border px-4 py-3 text-[13px] dark:border-white/10">
-          <Send size={16} className="text-muted-foreground" />
-          <div className="flex-1">{envoi ? <DebitEnvoi progression={envoi.progression} taille={fiche.taille} /> : fr(`Ce modèle n'est pas encore sur ${a.nom}.`, `This model is not on ${a.nom} yet.`)}</div>
-          {!envoi && <button type="button" className="btn" onClick={() => api("/api/stock/envoyer", { corps: { appareil: a.id, modele } }).catch((e) => toast(e.message, "erreur"))}>{fr("Envoyer", "Send")} · {octets(fiche.taille)}</button>}
-        </div>
-      )}
-
-      {!enLigne && cible && <p className="-mt-4 text-[12.5px] text-muted-foreground">{groupe ? fr("Il faut au moins deux edges du groupe en ligne.", "At least two edges of the group must be online.") : fr("Cette cible est hors ligne.", "This target is offline.")}</p>}
     </div>
   );
 }
