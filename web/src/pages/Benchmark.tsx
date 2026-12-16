@@ -225,12 +225,11 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
     } catch (e: any) { toast(e.message, "erreur"); } finally { setPart(false); }
   };
 
-  const etiquette = "mb-2 text-[12px] font-medium text-muted-foreground";
   return (
-    <div className="grid gap-6">
-      <div>
-        <div className="text-[22px] font-semibold tracking-[-0.015em]">{fr("Nouveau benchmark", "New benchmark")}</div>
-        <div className="mt-1 text-[13px] text-muted-foreground">{fr("Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, sans cache de prompt.", "Same conditions for all: temperature 0, fixed seed, fixed answer length, no prompt cache.")}</div>
+    <div className="mx-auto flex min-h-[calc(100vh-170px)] max-w-[760px] flex-col justify-center gap-5 pb-10">
+      <div className="mb-2 text-center">
+        <div className="text-[26px] font-semibold tracking-[-0.02em]">{fr("Que voulez-vous mesurer ?", "What do you want to measure?")}</div>
+        <div className="mx-auto mt-1.5 max-w-[520px] text-[13px] text-muted-foreground">{fr("Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, sans cache de prompt.", "Same conditions for all: temperature 0, fixed seed, fixed answer length, no prompt cache.")}</div>
       </div>
 
       <div className="rounded-[20px] border-[0.5px] border-border bg-popover p-2 shadow-[0_2px_12px_rgba(0,0,0,.04)] dark:border-white/10 dark:bg-white/[0.03]">
@@ -270,17 +269,17 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
 
       {!enLigne && cible && <p className="-mt-3 text-[12.5px] text-muted-foreground">{groupe ? fr("Il faut au moins deux edges du groupe en ligne.", "At least two edges of the group must be online.") : fr("Cette cible est hors ligne.", "This target is offline.")}</p>}
       <div>
-        <div className={etiquette}>{fr("Test", "Test")}</div>
-        <div className="grid grid-cols-2 gap-3">
+        
+        <div className="grid grid-cols-2 gap-2.5">
           {QUESTIONS.map((x) => {
             const ok = permises(x), sel = x.id === q?.id;
             return (
               <button key={x.id} type="button" disabled={!ok} onClick={() => setQuestion(x.id)}
-                className={`flex gap-3 rounded-xl border-[0.5px] p-4 text-left transition-colors disabled:opacity-40 ${sel ? "border-foreground/40 bg-foreground/[0.04]" : "border-border hover:bg-foreground/[0.02] dark:border-white/10"}`}>
-                <LogoTest question={x.id} taille={38} />
+                className={`flex items-center gap-3 rounded-2xl border-[0.5px] px-3.5 py-3 text-left transition-colors disabled:opacity-40 ${sel ? "border-foreground/40 bg-foreground/[0.04]" : "border-border hover:bg-foreground/[0.02] dark:border-white/10"}`}>
+                <LogoTest question={x.id} taille={34} />
                 <span className="min-w-0">
                   <span className="block text-[14px] font-medium">{x.nom()}</span>
-                  <span className="block text-[12.5px] leading-[1.45] text-muted-foreground">{ok ? x.question() : fr("Pas possible sur une machine API ou un groupe.", "Not available on an API machine or a group.")}</span>
+                  <span className="block truncate text-[12px] leading-[1.45] text-muted-foreground">{ok ? x.question() : fr("Pas possible sur une machine API ou un groupe.", "Not available on an API machine or a group.")}</span>
                 </span>
               </button>
             );
