@@ -95,6 +95,7 @@ export function Trouver() {
 
   // recherche : Hugging Face, jugée et classée par le serveur pour l'appareil choisi
   const [liste, setListe] = useState<Resultat[] | null>(null);
+  const [disque, setDisque] = useState<number | null>(null);
   const [echec, setEchec] = useState(false);
   const jeton = useRef(0);
   useEffect(() => {
@@ -107,8 +108,8 @@ export function Trouver() {
       q, cap, pour: cible.id, tient: "1", usage: usage === "tous" ? "" : usage, techno: f.techno.join(","), params: f.params,
       ctx_min: f.ctx_min ? String(f.ctx_min) : "", vitesse_min: f.vitesse_min ? String(f.vitesse_min) : "", mode: f.mode, tri: f.tri,
     }).filter(([, v]) => v);
-    api<{ resultats: Resultat[] }>(`/api/explorer?${new URLSearchParams(p)}`)
-      .then((r) => n === jeton.current && setListe(r.resultats), () => n === jeton.current && setEchec(true));
+    api<{ resultats: Resultat[]; debit_disque_go_s?: number }>(`/api/explorer?${new URLSearchParams(p)}`)
+      .then((r) => { if (n === jeton.current) { setListe(r.resultats); setDisque(r.debit_disque_go_s ?? null); } }, () => n === jeton.current && setEchec(true));
   }, [cible?.id, usage, q, f]);
 
   const [voir, setVoir] = useState<Resultat | null>(null);
@@ -260,7 +261,7 @@ export function Trouver() {
                   <button key={k} type="button" className={choix(f.params === k)} onClick={() => changer({ params: k })}>{t}</button>)))}
                 {groupeFiltre(fr("Contexte minimum", "Minimum context"), [[0, fr("Tous", "Any")], [8192, "8K"], [32768, "32K"], [131072, "128K +"]].map(([k, t]) => (
                   <button key={k} type="button" className={choix(f.ctx_min === k)} onClick={() => changer({ ctx_min: k as number })}>{t}</button>)))}
-                {groupeFiltre(fr("Vitesse minimum", "Minimum speed"), [[0, fr("Toutes", "Any")], [2, "2 tok/s"], [5, "5 tok/s"], [10, "10 tok/s"]].map(([k, t]) => (
+                {groupeFiltre(fr("Vitesse minimum", "Minimum speed"), [[0, fr("Toutes", "Any")], [1, "1 tok/s"], [2, "2 tok/s"], [5, "5 tok/s"], [10, "10 tok/s"]].map(([k, t]) => (
                   <button key={k} type="button" className={choix(f.vitesse_min === k)} onClick={() => changer({ vitesse_min: k as number })}>{t}</button>)))}
                 {cible && groupeFiltre(fr("Façon de le faire tourner", "How to run it"), [["", fr("Le plus rapide", "Fastest")], ...(cible.groupe ? [["equilibrage", fr("Équilibrage", "Load balancing")], ["decoupage", fr("Découpage par couches", "Layer split")]] : [["memoire", fr("En mémoire", "In memory")]]), ["streaming", fr("Poids sur le disque", "Weights on disk")]].map(([k, t]) => (
                   <button key={k} type="button" className={choix(f.mode === k)} onClick={() => changer({ mode: k })}>{t}</button>)))}
@@ -272,7 +273,10 @@ export function Trouver() {
 
         {echec ? vide(fr("Hugging Face ne répond pas.", "Hugging Face is not responding."))
           : liste === null ? vide(fr("Chargement…", "Loading…"))
-          : !liste.length ? vide(fr("Aucun modèle ne correspond. Essayez une vitesse minimum plus basse.", "No model matches. Try a lower minimum speed."))
+          : !liste.length ? vide(f.mode === "streaming" && disque
+            ? fr(`Aucun modèle plus grand que la mémoire n'atteint ${f.vitesse_min} tok/s sur ${cible?.nom}. Son disque lit ${octets(disque * 1e9)}/s : chaque Go qui ne tient pas en mémoire coûte environ ${Math.round(1 / disque)} s par token (un peu moins pour un MoE). Un SSD en USB ou NVMe le rendrait utilisable.`,
+                 `No model larger than memory reaches ${f.vitesse_min} tok/s on ${cible?.nom}. Its disk reads ${octets(disque * 1e9)}/s: each GB that does not fit costs about ${Math.round(1 / disque)} s per token. A USB or NVMe SSD would make it usable.`)
+            : fr("Aucun modèle ne correspond. Essayez une vitesse minimum plus basse.", "No model matches. Try a lower minimum speed."))
           : <>
             {recommandes.length > 0 && <section className="mt-5"><div className={grille}>{recommandes.map(carte)}</div></section>}
             {suite.length > 0 && <section className={q ? "mt-5" : "mt-8"}>

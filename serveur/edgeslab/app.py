@@ -911,11 +911,22 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
     cible = next(iter(_appareils_de_recherche(pour)), None) if pour else None
     utilisable = E.budget(cible["profil"]["ram_totale"], cible["profil"]["ram_disponible"])["utilisable"] if cible else None
 
+    # sans taille demandée : seulement les tailles qui tournent à la vitesse voulue sur la cible (streaming compris)
+    tranches = {"lt1": (None, 1), "1-4": (1, 4), "4-10": (4, 10), "gt10": (10, None)}
+    utiles = AD.fenetre(cible, vitesse_min, mode or None) if cible else (None, None)
+    if params in tranches:
+        b, h = tranches[params]
+        utiles = (max(filter(None, (b, utiles[0])), default=None), min(filter(None, (h, utiles[1])), default=None))
+
     def filtres():
         garde = {k: v for k, v in du_texte.items() if k not in relache}
-        return {"tache": tache or None, "taille": taille or None, "parametres": garde.get("parametres"),
+        voulus = garde.get("parametres") or (utiles if any(utiles) else None)
+        if mode == "streaming" and not garde.get("parametres"):
+            # en streaming, un MoE ne relit qu'une petite part de ses poids : on cherche aussi au-delà de la limite dense
+            voulus = (utiles[0], None)
+        return {"tache": tache or None, "taille": taille or None, "parametres": voulus,
                 "licence": licence or garde.get("licence"), "langue": langue or garde.get("langue"),
-                "etiquettes": ["moe"] if (moe or garde.get("moe")) else [],
+                "etiquettes": ["moe"] if (moe or garde.get("moe") or (mode == "streaming" and not utiles[1])) else [],
                 "capacites": list(dict.fromkeys([*demandees, *garde.get("capacites", [])]))}
 
     reste = c["reste"]
@@ -994,7 +1005,8 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
         r["resultats"].sort(key=lambda x: -(x.get("score") or -99))
     puces = [{**p, "relache": p["cle"] in relache or (p["cle"].startswith("cap:") and "capacites" in relache)} for p in c["puces"]]
     return {**r, "compris": lu.get("capacites", []), "puces": puces, "reste": reste, "appareil": c["appareil"],
-            "depot": c["depot"], "memoire_max": lu.get("memoire_max"), "tri": tri_choisi, "relache": relache}
+            "depot": c["depot"], "memoire_max": lu.get("memoire_max"), "tri": tri_choisi, "relache": relache,
+            "fenetre": utiles, "debit_disque_go_s": cible and AD.debit_disque(cible)}
 
 
 @app.get("/api/pc/etat")

@@ -109,3 +109,24 @@ def tranche(n, taille):
     """Tranche de taille demandée : <1, 1-4, 4-10, >10 (milliards de paramètres)."""
     b = (n or 0) / 1e9
     return {"lt1": b < 1, "1-4": 1 <= b < 4, "4-10": 4 <= b < 10, "gt10": b >= 10}.get(taille, True)
+
+
+def fenetre(cible, vitesse_min=0, mode=None):
+    """Tailles (en milliards de paramètres, dense) qui valent la peine d'être cherchées sur la cible : de ce qui dépasse
+    juste la mémoire (streaming) ou de presque rien, jusqu'au plus gros qui garde la vitesse minimum. Sert de filtre
+    à Hugging Face, sinon la tendance du moment (souvent des modèles géants) remplit la page."""
+    def vitesse_de(n):
+        m = choisir(modes({"nb_param": n, "depot": ""}, cible), mode)
+        return (m or {}).get("vitesse") or 0
+    tailles = [0.1 * 1.08 ** i for i in range(110)]              # 0,1 à ~470 milliards
+    seuil = vitesse_min or 0.5
+    haut = max((n for n in tailles if vitesse_de(n * 1e9) >= seuil), default=None)
+    bas = None
+    if mode == "streaming":
+        bas = min((n for n in tailles if any(m["mode"] == "streaming" for m in modes({"nb_param": n * 1e9, "depot": ""}, cible))), default=None)
+    return bas, haut
+
+
+def debit_disque(cible):
+    membres = cible.get("membres") or []
+    return max((_disque(m["profil"]) for m in membres), default=_disque(cible["profil"]))
