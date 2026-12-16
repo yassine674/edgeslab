@@ -137,10 +137,8 @@ export function Benchmark() {
                       </span>
                       <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[11.5px] text-muted-foreground">
                         <LogoDepot depot={x.modele ?? ""} taille={13} />
-                        <span className="truncate">{nomModele(x.modele ?? "")}</span>
-                        <span className="shrink-0 opacity-50">·</span>
-                        <span className="shrink-0">{c.logo(13)}</span>
-                        <span className="shrink-0 truncate">{c.nom}</span>
+                        <span className="min-w-0 flex-1 truncate">{nomModele(x.modele ?? "")}</span>
+                        <span className="flex w-[86px] shrink-0 items-center justify-end gap-1">{c.logo(13)}<span className="truncate">{c.nom}</span></span>
                       </span>
                     </span>
                   </a>
@@ -229,7 +227,7 @@ function Nouveau({ groupes, connexions, depart }: { groupes: Groupe[]; connexion
     <div className="mx-auto flex min-h-[calc(100vh-170px)] max-w-[760px] flex-col justify-center gap-5 pb-10">
       <div className="mb-2 text-center">
         <div className="text-[26px] font-semibold tracking-[-0.02em]">{fr("Que voulez-vous mesurer ?", "What do you want to measure?")}</div>
-        <div className="mx-auto mt-1.5 max-w-[520px] text-[13px] text-muted-foreground">{fr("Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, sans cache de prompt.", "Same conditions for all: temperature 0, fixed seed, fixed answer length, no prompt cache.")}</div>
+
       </div>
 
       <div className="rounded-[20px] border-[0.5px] border-border bg-popover p-2 shadow-[0_2px_12px_rgba(0,0,0,.04)] dark:border-white/10 dark:bg-white/[0.03]">
