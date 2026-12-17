@@ -3,7 +3,6 @@
 import { ArrowLeft, ArrowRight, Cable, Globe, Wifi, X } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { langueActuelle } from "../i18n";
-import { naviguer } from "../outils";
 import { LogoIroh, LogoMarque, LogoTailscale } from "./Reglages";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
@@ -27,8 +26,8 @@ type Page = {
 const PAGES: Page[] = [
   {
     tags: [["IA locale", "Local AI"], ["Edge", "Edge"], ["Sans cloud", "No cloud"]],
-    gris: ["Des modèles de langage", "Language models"],
-    blanc: ["sur vos propres appareils.", "on your own devices."],
+    gris: ["Vos LLM,", "Your LLMs,"],
+    blanc: ["sur vos propres edges.", "on your own edges."],
     texte: ["EdgesLab installe et exécute des LLM sur des appareils edge (Jetson, Raspberry Pi, mini PC). Vous les gérez tous depuis ce PC, sans service cloud.",
       "EdgesLab installs and runs LLMs on edge devices (Jetson, Raspberry Pi, mini PC). You manage them all from this PC, with no cloud service."],
     faire: [["L'accueil montre vos appareils et leur état", "Home shows your devices and their state"], ["Écrivez directement pour discuter avec un edge", "Type to chat with an edge right away"]],
@@ -37,8 +36,8 @@ const PAGES: Page[] = [
   },
   {
     tags: [["Câble", "Cable"], ["Wi-Fi", "Wi-Fi"], ["Internet", "Internet"]],
-    gris: ["Une connexion fiable,", "A reliable connection,"],
-    blanc: ["quel que soit le réseau.", "whatever the network."],
+    gris: ["Câble, Wi-Fi ou Internet :", "Cable, Wi-Fi or Internet:"],
+    blanc: ["toujours connecté.", "always connected."],
     texte: ["Chaque appareil est joignable par câble, réseau local, Tailscale ou iroh. EdgesLab mesure le temps de réponse de chaque chemin et utilise le plus rapide.",
       "Each device is reachable by cable, local network, Tailscale or iroh. EdgesLab measures the response time of each route and uses the fastest."],
     faire: [["« Ajouter un appareil » : le radar détecte l'edge", "“Add a device”: the radar finds the edge"], ["Onglet Connexion de la fiche pour voir les chemins", "Connection tab shows the routes"]],
@@ -48,8 +47,8 @@ const PAGES: Page[] = [
   },
   {
     tags: [["Hugging Face", "Hugging Face"], ["Ollama", "Ollama"], ["LM Studio", "LM Studio"]],
-    gris: ["Choisissez un modèle,", "Pick a model,"],
-    blanc: ["sachez s'il tient en mémoire.", "know if it fits in memory."],
+    gris: ["N'importe quel LLM,", "Any LLM,"],
+    blanc: ["vérifié avant téléchargement.", "checked before download."],
     texte: ["Recherchez un modèle sur Hugging Face, Ollama ou LM Studio. Avant tout téléchargement, EdgesLab calcule la mémoire nécessaire et indique sur quels appareils il fonctionne.",
       "Search for a model on Hugging Face, Ollama or LM Studio. Before any download, EdgesLab computes the memory required and shows which devices can run it."],
     faire: [["Page Modèles, puis « Ajouter un modèle »", "Models page, then “Add a model”"], ["Filtrez par appareil pour ne voir que ce qui tient", "Filter by device to see only what fits"]],
@@ -59,8 +58,8 @@ const PAGES: Page[] = [
   },
   {
     tags: [["KV cache", "KV cache"], ["Quantification", "Quantization"], ["Réglages", "Tuning"]],
-    gris: ["Estimation, mesure", "Estimation, measurement"],
-    blanc: ["et réglage automatique.", "and automatic tuning."],
+    gris: ["Il mesure, compare", "It measures, compares"],
+    blanc: ["et règle pour vous.", "and tunes for you."],
     texte: ["La mémoire est estimée (poids, KV cache, tampons) puis comparée à la mesure réelle. Le test « Meilleurs réglages » cherche la configuration la plus rapide pour votre appareil.",
       "Memory is estimated (weights, KV cache, buffers) then compared with the real measurement. The “Best settings” test finds the fastest configuration for your device."],
     faire: [["Benchmark, puis « Meilleurs réglages »", "Benchmark, then “Best settings”"], ["La Santé de l'appareil explique quoi corriger", "Device health explains what to fix"]],
@@ -72,8 +71,8 @@ const PAGES: Page[] = [
   },
   {
     tags: [["Groupes", "Groups"], ["Répartition", "Balancing"]],
-    gris: ["Regroupez plusieurs appareils", "Group several devices"],
-    blanc: ["pour les gros modèles.", "for large models."],
+    gris: ["Plusieurs edges,", "Several edges,"],
+    blanc: ["une seule machine.", "one single machine."],
     texte: ["Un groupe additionne la mémoire de plusieurs edges. Il permet d'exécuter un modèle trop grand pour un seul appareil et répartit les requêtes entre les membres.",
       "A group adds up the memory of several edges. It runs a model too large for a single device and balances requests between members."],
     faire: [["Appareils, section Groupes, puis « + »", "Devices, Groups section, then “+”"], ["Cochez les edges à réunir", "Tick the edges to pool"]],
@@ -82,8 +81,8 @@ const PAGES: Page[] = [
   },
   {
     tags: [["Discussion", "Chat"], ["Tokens/s", "Tokens/s"]],
-    gris: ["Discutez avec un modèle", "Chat with a model"],
-    blanc: ["sur l'appareil choisi.", "on the device you pick."],
+    gris: ["Discutez avec vos LLM,", "Chat with your LLMs,"],
+    blanc: ["sur l'edge de votre choix.", "on the edge you pick."],
     texte: ["Sélectionnez l'appareil et le modèle sous la zone de saisie. La vitesse de génération (tokens/s) est affichée pour chaque réponse.",
       "Select the device and model under the input. Generation speed (tokens/s) is shown for each answer."],
     faire: [["Page Discuter, ou l'accueil", "Chat page, or Home"], ["Changez d'edge à tout moment", "Switch edges any time"]],
@@ -92,8 +91,8 @@ const PAGES: Page[] = [
   },
   {
     tags: [["Suivi", "Monitoring"], ["Écran", "Screen"], ["Diagnostic", "Diagnostics"]],
-    gris: ["Suivez chaque appareil", "Monitor each device"],
-    blanc: ["en temps réel.", "in real time."],
+    gris: ["Chaque edge,", "Every edge,"],
+    blanc: ["suivi en direct.", "watched live."],
     texte: ["La fiche d'un appareil affiche la mémoire, le processeur, la température et les constats de santé. Elle donne aussi accès à l'écran, au bureau à distance et au diagnostic.",
       "A device page shows memory, CPU, temperature and health findings. It also gives access to the screen, remote desktop and diagnostics."],
     faire: [["Cliquez un appareil pour ouvrir sa fiche", "Click a device to open its page"], ["« Diagnostic et réglages » en cas de souci", "“Diagnostics and settings” when something's off"]],
@@ -102,8 +101,8 @@ const PAGES: Page[] = [
   },
   {
     tags: [["Prêt", "Ready"]],
-    gris: ["Prêt à commencer :", "Ready to start:"],
-    blanc: ["ajoutez votre premier appareil.", "add your first device."],
+    gris: ["Branchez un edge,", "Plug in an edge,"],
+    blanc: ["EdgesLab fait le reste.", "EdgesLab does the rest."],
     texte: ["Vous pouvez rouvrir ce guide à tout moment depuis Paramètres, « Guide d'utilisation ».",
       "You can reopen this guide any time from Settings, “User guide”."],
     faire: [],
@@ -158,9 +157,10 @@ function Scene({ p, l }: { p: Page; l: number }) {
 export function Guide() {
   const [ouvert, setOuvert] = useState(false);
   const [i, setI] = useState(0);
+  const rejouer = useRef(false);
   useEffect(() => {
     try { if (localStorage.getItem(CLE) !== VERSION) setOuvert(true); } catch { /* rien */ }
-    const f = () => { setI(0); setOuvert(true); };
+    const f = () => { rejouer.current = true; try { localStorage.removeItem(CLE); } catch { /* rien */ } setI(0); setOuvert(true); };
     addEventListener("edgeslab:guide", f);
     return () => removeEventListener("edgeslab:guide", f);
   }, []);
@@ -175,7 +175,7 @@ export function Guide() {
     return () => removeEventListener("keydown", k);
   }, [ouvert]);
   function fermer() {
-    try { localStorage.setItem(CLE, VERSION); } catch { /* rien */ }
+    if (!rejouer.current) try { localStorage.setItem(CLE, VERSION); } catch { /* rien */ }
     setOuvert(false);
   }
   if (!ouvert) return null;
@@ -201,24 +201,13 @@ export function Guide() {
           <span className="block text-white/45">{p.gris[l]}</span>
           <span className="block">{p.blanc[l]}</span>
         </h1>
-        <p className="m-0 mt-4 max-w-[620px] text-center text-[15px] leading-relaxed text-white/55">{p.texte[l]}</p>
-        {p.faire.length > 0 && (
-          <div className="mt-4 flex flex-wrap justify-center gap-x-6 gap-y-1.5 text-[13px] text-white/70">
-            {p.faire.map((f, k) => <span key={k} className="flex items-center gap-2"><span className="grid size-5 place-items-center rounded-full bg-white/[0.08] text-[11px]">{k + 1}</span>{f[l]}</span>)}
-          </div>
-        )}
-        <div className="relative mt-8 h-[min(360px,40vh)] w-full shrink-0"><Scene p={p} l={l} /></div>
+        <div className="relative mt-10 h-[min(420px,46vh)] w-full shrink-0"><Scene p={p} l={l} /></div>
       </div>
 
       <div className="relative z-10 flex items-center justify-center gap-3 pb-6 pt-3">
         {i > 0 && (
           <button type="button" onClick={() => setI(i - 1)} className="flex h-12 items-center gap-2 rounded-2xl border border-white/[0.08] bg-white/[0.05] px-5 text-[14px] text-white hover:bg-white/[0.09]">
             <ArrowLeft size={16} />{fr("Précédent", "Back")}
-          </button>
-        )}
-        {p.lien && (
-          <button type="button" onClick={() => { fermer(); naviguer(p.lien!); }} className="flex h-12 items-center rounded-2xl border border-white/[0.08] bg-[#141414] px-5 text-[14px] text-white hover:bg-[#1c1c1c]">
-            {dernier ? fr("Ajouter un appareil", "Add a device") : fr("Essayer", "Try it")}
           </button>
         )}
         <button type="button" onClick={() => (dernier ? fermer() : setI(i + 1))} className="guide-principal flex h-12 items-center gap-2 rounded-2xl px-6 text-[14px] font-medium">
