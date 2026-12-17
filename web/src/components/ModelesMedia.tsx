@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { api, rechargerStock, toast, useEtat, type ModeleStock } from "../api";
 import { langueActuelle, useLangue } from "../i18n";
 import { nomModele, octets } from "../outils";
+import { LogoDepot } from "./LogoDepot";
+import { Carte, Ligne, PILL, Point } from "./Reglages";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
@@ -38,48 +40,19 @@ export function ModelesMedia() {
   }
 
   return (
-    <div className="section">
-      <div className="section-tete">
-        <h2>{fr("Parole et images", "Speech and images")}</h2>
-        <span className="aide">{fr("Whisper pour la dictée, SD-Turbo pour créer des images, sur vos edges", "Whisper for dictation, SD-Turbo to create images, on your edges")}</span>
-      </div>
-      <div className="liste-modeles">
-        {liste.map((m) => {
-          const s = stock.find((x) => x.id === m.id);
-          const t = enCours(m.id);
-          const Icone = m.categorie === "parole" ? Mic : IconeImage;
-          return (
-            <div key={m.id} className="ligne-modele">
-              <span className="ligne-modele-texte">
-                <span className="ligne-modele-nom">
-                  <Icone size={14} strokeWidth={1.8} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-                  {m.nom}
-                </span>
-                <span className="tres-faible petit">{m.description?.[langueActuelle()]}</span>
-              </span>
-              <span className="tres-faible petit num">
-                {octets(m.taille_octets)} · {m.licence}
-              </span>
-              <span className="ligne-modele-actions">
-                {t ? (
-                  <span className="petit faible num">{Math.round(t.progression * 100)} %</span>
-                ) : s ? (
-                  <>
-                    <span className="etiquette ok">{fr("Sur le PC", "On the PC")}</span>
-                    <button className="btn fantome petit icone" onClick={() => supprimer(s)} title={fr("Supprimer", "Delete")} aria-label={fr("Supprimer", "Delete")}>
-                      <Trash2 size={14} />
-                    </button>
-                  </>
-                ) : (
-                  <button className="btn petit" onClick={() => telecharger(m.id)}>
-                    <Download size={14} /> {fr("Télécharger", "Download")}
-                  </button>
-                )}
-              </span>
-            </div>
-          );
-        })}
-      </div>
-    </div>
+    <Carte titre={fr("Parole et images", "Speech and images")}>
+      {liste.map((m) => {
+        const s = stock.find((x) => x.id === m.id);
+        const t = enCours(m.id);
+        return (
+          <Ligne key={m.id} logo={<LogoDepot depot={m.id} taille={36} />}
+            titre={<span className="flex items-center gap-2">{m.nom}<span className="text-muted-foreground">{m.categorie === "parole" ? <Mic size={13} /> : <IconeImage size={13} />}</span></span>}
+            texte={`${m.description?.[langueActuelle()] ?? ""} · ${octets(m.taille_octets)} · ${m.licence}`}
+            droite={t ? <span className="text-[12px] tabular-nums text-muted-foreground">{Math.round(t.progression * 100)} %</span>
+              : s ? <><Point ok texte={fr("sur le PC", "on the PC")} /><button className={PILL} onClick={() => supprimer(s)} title={fr("Supprimer", "Delete")}><Trash2 size={13} /></button></>
+              : <button className={PILL} onClick={() => telecharger(m.id)}><Download size={13} /> {fr("Télécharger", "Download")}</button>} />
+        );
+      })}
+    </Carte>
   );
 }

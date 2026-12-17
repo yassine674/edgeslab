@@ -368,3 +368,23 @@
   gap: 4px;
   margin-top: 4px;
 }
+
+/* nouveau design (2026-12-17) : tuiles neutres, l'état se lit sur un petit point dans le coin ; fils et comète gris */
+.rd3 .rd3-point { border-radius: 14px; position: absolute; }
+.rd3 .rd3-point.connecte, .rd3 .rd3-point.detecte, .rd3 .rd3-point.attente {
+  border-color: color-mix(in srgb, var(--ink) 12%, transparent);
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+  animation: rd3-arrivee 0.45s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.rd3 .rd3-point::after {
+  content: ""; position: absolute; right: -2px; top: -2px; width: 9px; height: 9px; border-radius: 50%;
+  border: 2px solid var(--ground); background: var(--ink-3);
+}
+.rd3 .rd3-point.connecte::after { background: var(--ok-fonce); }
+.rd3 .rd3-point.detecte::after { background: var(--danger); }
+.rd3 .rd3-point.attente::after { background: var(--warn); animation: rd3-point-clignote 1.5s ease-in-out infinite; }
+@keyframes rd3-point-clignote { 50% { opacity: 0.35; } }
+.rd3 .rd3-comete { stroke: var(--ink-3); filter: none; stroke-width: 1.6; }
+.rd3 .rd3-fil-bout { fill: var(--ink-3); }
+.rd3 .rd3-disque { border-color: color-mix(in srgb, var(--ink) 8%, transparent); }
+@media (prefers-reduced-motion: reduce) { .rd3 .rd3-point.attente::after { animation: none; } }

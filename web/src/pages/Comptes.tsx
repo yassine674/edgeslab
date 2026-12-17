@@ -1,10 +1,11 @@
 // Comptes et clés : services externes dont l'utilisateur peut saisir une clé pour débloquer des options.
 // Rien n'est obligatoire. La clé reste sur le PC ; l'interface n'en voit que les 4 derniers caractères.
-import { CircleCheck, CircleDashed, KeyRound, Network, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
+import { ExternalLink, KeyRound, RefreshCw, ShieldCheck, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
-import { api, toast, useEtat } from "../api";
+import { api, toast } from "../api";
 import { Barre, Copier } from "../components/commun";
-import { Groupe, Rangee } from "../components/Fluent";
+import { LogoAppareil, LogoPC } from "../components/Logos";
+import { CHAMP, Carte, EnTete, Ligne, LogoIroh, LogoMarque, LogoTailscale, PILL, PILL_PLEIN, Point, Tuile } from "../components/Reglages";
 
 const fr = (f: string, e: string) => (document.documentElement.lang === "en" ? e : f);
 
@@ -44,12 +45,9 @@ export function ComptesContenu() {
 
   return (
     <>
-      <p className="petit tres-faible" style={{ margin: "0 0 18px", maxWidth: 640 }}>
-        {fr(
-          "Facultatif. Chaque clé active des options en plus ; sans elle, tout le reste marche. Elles restent sur ce PC : elles ne sont jamais renvoyées au navigateur, seuls les 4 derniers caractères sont affichés.",
-          "Optional. Each key turns on extra options; everything else works without it. Keys stay on this PC: they are never sent back to the browser, only the last 4 characters are shown.",
-        )}
-      </p>
+      <EnTete titre={fr("Comptes et clés", "Accounts and keys")} texte={fr(
+        "Facultatif. Chaque clé active des options en plus ; sans elle, tout le reste marche. Les clés restent sur ce PC, seuls les 4 derniers caractères sont affichés.",
+        "Optional. Each key turns on extra options; everything else works without it. Keys stay on this PC, only the last 4 characters are shown.")} />
       <CePC />
       {comptes?.map((c) => <CarteCompte key={c.service} c={c} apres={charger} />)}
       {comptes?.find((c) => c.service === "tailscale")?.configure && <TailnetListe />}
@@ -57,12 +55,13 @@ export function ComptesContenu() {
   );
 }
 
+const logoService = (s: string, t = 36) => (s === "tailscale" ? <LogoTailscale taille={t} /> : s === "huggingface" ? <LogoMarque cle="huggingface" taille={t} /> : <Tuile taille={t}><KeyRound size={17} /></Tuile>);
+
 function CarteCompte({ c, apres }: { c: Compte; apres: () => void }) {
   const [jeton, setJeton] = useState("");
   const [occupe, setOccupe] = useState(false);
   const [verdict, setVerdict] = useState<{ ok: boolean; detail: string } | null>(null);
   const [aide_f, aide_e, lien] = AIDES[c.service] ?? ["", "", ""];
-
   const agir = async (f: () => Promise<any>) => {
     setOccupe(true);
     try { await f(); apres(); } catch (e: any) { toast(e.message, "erreur"); } finally { setOccupe(false); }
@@ -72,60 +71,43 @@ function CarteCompte({ c, apres }: { c: Compte; apres: () => void }) {
     setJeton("");
     setVerdict(null);
   });
-
   return (
-    <Groupe titre={c.titre}>
-      <Rangee
-        icone={<KeyRound size={20} strokeWidth={1.6} />}
-        titre={c.configure ? fr(`Clé enregistrée · …${c.fin}`, `Key saved · …${c.fin}`) : fr("Aucune clé (facultative)", "No key (optional)")}
-        description={fr(aide_f, aide_e)}
-        droite={
-          c.configure ? (
-            <span style={{ display: "flex", gap: 6 }}>
-              <button className="btn" disabled={occupe} onClick={() => agir(async () => setVerdict(await api(`/api/comptes/${c.service}/tester`, { methode: "POST" })))}>
-                <RefreshCw size={14} className={occupe ? "tourne" : undefined} /> {fr("Tester", "Test")}
-              </button>
-              <button className="btn" disabled={occupe} onClick={() => agir(async () => { await api(`/api/comptes/${c.service}`, { methode: "DELETE" }); setVerdict(null); })}>
-                <Trash2 size={14} /> {fr("Retirer", "Remove")}
-              </button>
-            </span>
-          ) : undefined
-        }
-      />
-      {!c.configure && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 16px", flexWrap: "wrap" }}>
-          <span style={{ flex: 1, minWidth: 240, display: "grid", gap: 6 }}>
-            <input
-              className="champ"
-              type="password"
-              autoComplete="off"
-              spellCheck={false}
-              placeholder={fr("Collez la clé ici", "Paste the key here")}
-              value={jeton}
-              onChange={(e) => setJeton(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && jeton && enregistrer()}
-              aria-label={`${c.titre} : ${fr("clé", "key")}`}
-            />
-            {lien && <a className="petit" href={lien} target="_blank" rel="noopener noreferrer" >{fr("Où la créer ?", "Where to create it?")}</a>}
-          </span>
-          <button className="btn" disabled={occupe || !jeton.trim()} onClick={enregistrer}>{fr("Enregistrer", "Save")}</button>
+    <Carte>
+      <div className="flex items-start gap-3.5 px-4 py-4">
+        {logoService(c.service, 40)}
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2.5">
+            <span className="text-[14px] font-semibold">{c.titre}</span>
+            <Point ok={c.configure ? true : false} texte={c.configure ? fr(`clé enregistrée · …${c.fin}`, `key saved · …${c.fin}`) : fr("aucune clé", "no key")} />
+          </div>
+          <div className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{fr(aide_f, aide_e)}</div>
+          {!c.configure && (
+            <div className="mt-3 flex gap-2">
+              <input className={CHAMP} type="password" autoComplete="off" spellCheck={false} placeholder={fr("Collez la clé ici", "Paste the key here")}
+                value={jeton} onChange={(e) => setJeton(e.target.value)} onKeyDown={(e) => e.key === "Enter" && jeton && enregistrer()} aria-label={`${c.titre} : ${fr("clé", "key")}`} />
+              <button className={PILL_PLEIN + " !h-9"} disabled={occupe || !jeton.trim()} onClick={enregistrer}>{fr("Enregistrer", "Save")}</button>
+            </div>
+          )}
+          {!c.configure && lien && <a className="mt-1.5 inline-flex items-center gap-1 text-[12px] text-muted-foreground hover:text-foreground" href={lien} target="_blank" rel="noopener noreferrer">{fr("Où la créer ?", "Where to create it?")} <ExternalLink size={12} /></a>}
+          {verdict && <div className="mt-2"><Point ok={verdict.ok ? true : null} texte={`${verdict.ok ? fr("La clé fonctionne", "The key works") : fr("La clé ne marche pas", "The key does not work")} · ${verdict.detail}`} /></div>}
         </div>
-      )}
-      {verdict && (
-        <Rangee
-          icone={verdict.ok ? <CircleCheck size={20} strokeWidth={1.6} /> : <Trash2 size={20} strokeWidth={1.6} />}
-          titre={verdict.ok ? fr("La clé fonctionne", "The key works") : fr("La clé ne marche pas", "The key does not work")}
-          description={verdict.detail}
-          danger={!verdict.ok}
-        />
-      )}
-    </Groupe>
+        {c.configure && (
+          <div className="flex shrink-0 gap-2">
+            <button className={PILL} disabled={occupe} onClick={() => agir(async () => setVerdict(await api(`/api/comptes/${c.service}/tester`, { methode: "POST" })))}>
+              <RefreshCw size={13} className={occupe ? "tourne" : undefined} /> {fr("Tester", "Test")}
+            </button>
+            <button className={PILL} disabled={occupe} onClick={() => agir(async () => { await api(`/api/comptes/${c.service}`, { methode: "DELETE" }); setVerdict(null); })}>
+              <Trash2 size={13} /> {fr("Retirer", "Remove")}
+            </button>
+          </div>
+        )}
+      </div>
+    </Carte>
   );
 }
 
-// appareils du tailnet, rapprochés des edges d'EdgesLab, et clé d'ajout pour un edge
+// appareils du tailnet, et clé d'ajout pour un edge
 function TailnetListe() {
-  const edges = useEtat((e) => e.appareils);
   const [machines, setMachines] = useState<MachineTS[] | null>(null);
   const [erreur, setErreur] = useState("");
   const [cle, setCle] = useState<{ options: string; expire_s: number } | null>(null);
@@ -137,37 +119,25 @@ function TailnetListe() {
   const creer = async () => {
     try { setCle(await api("/api/tailscale/cle", { methode: "POST" })); } catch (e: any) { toast(e.message, "erreur"); }
   };
-  void edges;
-
   return (
-    <Groupe titre={fr("Votre tailnet", "Your tailnet")}>
-      {erreur && <Rangee icone={<Trash2 size={20} strokeWidth={1.6} />} titre={erreur} danger />}
+    <Carte titre={fr("Votre tailnet", "Your tailnet")} droite={machines && <span className="text-[12px] text-muted-foreground">{machines.filter((m) => m.en_ligne).length} / {machines.length} {fr("en ligne", "online")}</span>}>
+      {erreur && <Ligne titre={erreur} />}
       {machines?.map((m) => (
-        <Rangee
-          key={m.dns ?? m.hote}
-          icone={<span className={`point ${m.en_ligne ? "pret" : ""}`} aria-hidden="true" />}
-          titre={m.nom}
-          description={[m.ip, m.os, m.en_ligne ? fr("en ligne", "online") : fr("hors ligne", "offline")].filter(Boolean).join(" · ")}
-          droite={m.edge ? <span className="etiquette ok">{fr("edge EdgesLab", "EdgesLab edge")} · {m.edge.nom}</span> : undefined}
-        />
+        <Ligne key={m.dns ?? m.hote} logo={m.edge ? <LogoAppareil taille={36} /> : <LogoPC taille={36} />} titre={m.nom}
+          texte={[m.ip, m.os].filter(Boolean).join(" · ")}
+          droite={<>{m.edge && <span className="text-[12px] text-muted-foreground">edge · {m.edge.nom}</span>}<Point ok={m.en_ligne} texte={m.en_ligne ? fr("en ligne", "online") : fr("hors ligne", "offline")} /></>} />
       ))}
-      {machines && machines.length === 0 && <Rangee icone={<KeyRound size={20} strokeWidth={1.6} />} titre={fr("Aucun appareil dans ce tailnet", "No device in this tailnet")} />}
-      <Rangee
-        icone={<KeyRound size={20} strokeWidth={1.6} />}
-        titre={fr("Ajouter un edge au tailnet", "Add an edge to the tailnet")}
-        description={fr(
-          "Crée une clé à usage unique (1 h). Ajoutez ces options à la commande d'installation de l'edge : Tailscale est une option, jamais installé par défaut (il occupe de la mémoire en plus).",
-          "Creates a single-use key (1 h). Add these options to the edge's install command: Tailscale is optional and never installed by default (it uses extra memory).",
-        )}
-        droite={<button className="btn" onClick={creer}>{fr("Créer la clé", "Create key")}</button>}
-      />
+      {machines && machines.length === 0 && <Ligne titre={fr("Aucun appareil dans ce tailnet", "No device in this tailnet")} />}
+      <Ligne logo={<Tuile><KeyRound size={17} strokeWidth={1.7} /></Tuile>} titre={fr("Ajouter un edge au tailnet", "Add an edge to the tailnet")}
+        texte={fr("Clé à usage unique (1 h) à ajouter à la commande d'installation de l'edge. Tailscale reste une option.", "Single-use key (1 h) to add to the edge's install command. Tailscale stays optional.")}
+        droite={<button className={PILL} onClick={creer}>{fr("Créer la clé", "Create key")}</button>} />
       {cle && (
-        <div style={{ display: "flex", alignItems: "center", gap: 8, padding: "12px 16px" }}>
-          <code className="mono petit" style={{ flex: 1, overflowWrap: "anywhere" }}>{cle.options}</code>
+        <div className="flex items-center gap-2 px-4 py-3">
+          <code className="flex-1 break-all font-mono text-[12px]">{cle.options}</code>
           <Copier texte={cle.options} />
         </div>
       )}
-    </Groupe>
+    </Carte>
   );
 }
 
@@ -178,39 +148,33 @@ type EtatPC = {
   huggingface: { jeton: boolean };
 };
 
-// Ce que ce PC a déjà de configuré, détecté seul : rien à saisir pour qu'EdgesLab le sache
+// ce que ce PC a déjà de configuré, détecté seul : quatre cartes avec logo
 function CePC() {
   const [pc, setPc] = useState<EtatPC | null>(null);
   useEffect(() => { api<EtatPC>("/api/pc/etat").then(setPc, () => {}); }, []);
   if (!pc) return null;
-  const ok = <CircleCheck size={20} strokeWidth={1.6} />;
-  const non = <CircleDashed size={20} strokeWidth={1.6} />;
+  const cartes: [React.ReactNode, string, boolean, string, string][] = [
+    [<LogoTailscale />, "Tailscale", pc.tailscale.actif, pc.tailscale.actif ? `${fr("dans votre tailnet", "in your tailnet")} · ${pc.tailscale.ip}` : fr("pas dans un tailnet", "not in a tailnet"),
+      pc.tailscale.actif ? (pc.tailscale.edges.length ? fr(`Joint ${pc.tailscale.edges.join(", ")}`, `Reaches ${pc.tailscale.edges.join(", ")}`) : fr("Prêt pour la route Tailscale", "Ready for the Tailscale route")) : fr("Installez et connectez Tailscale sur ce PC", "Install and sign in to Tailscale on this PC")],
+    [<LogoIroh />, "iroh", pc.iroh.installe, pc.iroh.installe ? fr("prêt", "ready") : fr("non installé", "not installed"), fr("Tunnel Internet sans port ouvert", "Internet tunnel with no open port")],
+    [<Tuile><ShieldCheck size={18} strokeWidth={1.7} /></Tuile>, fr("Clé SSH", "SSH key"), true, fr("créée", "created"), pc.ssh.empreinte],
+    [<LogoMarque cle="huggingface" />, "Hugging Face", pc.huggingface.jeton, pc.huggingface.jeton ? fr("jeton enregistré", "token saved") : fr("sans jeton", "no token"), pc.huggingface.jeton ? fr("Modèles protégés accessibles", "Gated models unlocked") : fr("Modèles protégés fermés", "Gated models locked")],
+  ];
   return (
-    <Groupe titre={fr("Ce PC", "This PC")}>
-      <Rangee
-        icone={pc.tailscale.actif ? ok : non}
-        titre={pc.tailscale.actif ? fr(`Tailscale : dans votre tailnet · ${pc.tailscale.ip}`, `Tailscale: in your tailnet · ${pc.tailscale.ip}`) : fr("Tailscale : pas dans un tailnet", "Tailscale: not in a tailnet")}
-        description={pc.tailscale.actif
-          ? (pc.tailscale.edges.length
-            ? fr(`Les appareils ${pc.tailscale.edges.join(", ")} sont joints par ce tailnet. Aucune clé à saisir : la clé d'API plus bas est facultative.`, `${pc.tailscale.edges.join(", ")} are reached through this tailnet. No key needed: the API key below is optional.`)
-            : fr("Prêt : un edge qui rejoint ce tailnet sera joint par la route Tailscale. La clé d'API plus bas est facultative.", "Ready: an edge that joins this tailnet will be reached by the Tailscale route. The API key below is optional."))
-          : fr("Installez Tailscale sur ce PC et connectez-le pour activer la route Tailscale vers les edges.", "Install Tailscale on this PC and sign in to enable the Tailscale route to edges.")}
-      />
-      <Rangee
-        icone={pc.iroh.installe ? ok : non}
-        titre={pc.iroh.installe ? fr("iroh : prêt", "iroh: ready") : fr("iroh : non installé sur ce PC", "iroh: not installed on this PC")}
-        description={fr("Tunnel Internet sans port ouvert, utilisé par les edges qui l'annoncent.", "Internet tunnel with no open port, used by edges that announce it.")}
-      />
-      <Rangee
-        icone={<ShieldCheck size={20} strokeWidth={1.6} />}
-        titre={fr("Clé SSH de ce PC : créée", "This PC's SSH key: created")}
-        description={<span className="mono">{pc.ssh.empreinte}</span>}
-      />
-      <Rangee
-        icone={pc.huggingface.jeton ? ok : <Network size={20} strokeWidth={1.6} />}
-        titre={pc.huggingface.jeton ? fr("Hugging Face : jeton enregistré", "Hugging Face: token saved") : fr("Hugging Face : sans jeton", "Hugging Face: no token")}
-        description={pc.huggingface.jeton ? fr("Les modèles protégés dont vous avez accepté la licence ont un cadenas ouvert.", "Gated models whose licence you accepted show an open padlock.") : fr("Les modèles protégés gardent un cadenas fermé. Le jeton se saisit plus bas.", "Gated models keep a closed padlock. Enter the token below.")}
-      />
-    </Groupe>
+    <>
+      <h2 className="mb-2.5 mt-1 text-[13.5px] font-semibold">{fr("Ce PC", "This PC")}</h2>
+      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {cartes.map(([logo, nom, ok, etat, texte]) => (
+          <div key={nom} className="flex items-start gap-3 rounded-2xl border-[0.5px] border-border bg-white p-4 dark:border-white/[0.08] dark:bg-[#1c1d20]">
+            {logo}
+            <div className="min-w-0 flex-1">
+              <div className="text-[13.5px] font-medium">{nom}</div>
+              <Point ok={ok} texte={etat} />
+              <div className="mt-1 truncate text-[11.5px] text-muted-foreground" title={texte}>{texte}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </>
   );
 }

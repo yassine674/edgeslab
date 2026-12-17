@@ -120,9 +120,9 @@ function Fil({ id, q }: { id: string; q: Pose }) {
     <g>
       <defs>
         <linearGradient id={`gf-${id}`} gradientUnits="userSpaceOnUse" x1={x1} y1={y1} x2={x2} y2={y2}>
-          <stop offset="0" stopColor="var(--ok)" stopOpacity="0" />
-          <stop offset="0.45" stopColor="var(--ok)" stopOpacity="0.35" />
-          <stop offset="1" stopColor="var(--ok)" stopOpacity="0.85" />
+          <stop offset="0" stopColor="var(--ink)" stopOpacity="0" />
+          <stop offset="0.45" stopColor="var(--ink)" stopOpacity="0.18" />
+          <stop offset="1" stopColor="var(--ink)" stopOpacity="0.45" />
         </linearGradient>
       </defs>
       <path className="rd3-fil" d={d} stroke={`url(#gf-${id})`} />
@@ -161,8 +161,8 @@ export function Radar({ points, actif, onActif, onChoisir, balaye, ultime, onSca
     <div className={`rd3${balaye ? " balaye" : ""}${ultime ? " ultime" : ""}`}>
       <Degrades />
       <div className="aspect-square group relative mx-auto flex max-w-[22rem] items-center justify-center sm:max-w-sm" role="group" aria-label={titrePc}>
-        <div role="presentation" className="bg-linear-to-b border-foreground/5 absolute inset-0 z-10 aspect-square animate-spin items-center justify-center rounded-full border-t from-lime-500/15 to-transparent to-25% opacity-0 duration-[3.5s]" />
-        <div role="presentation" className="bg-linear-to-b border-foreground/5 absolute inset-16 z-10 aspect-square scale-90 animate-spin items-center justify-center rounded-full border-t from-blue-500/15 to-transparent to-25% opacity-0 duration-[3.5s]" />
+        <div role="presentation" className="bg-linear-to-b border-foreground/5 absolute inset-0 z-10 aspect-square animate-spin items-center justify-center rounded-full border-t from-foreground/[0.07] to-transparent to-25% opacity-0 duration-[3.5s]" />
+        <div role="presentation" className="bg-linear-to-b border-foreground/5 absolute inset-16 z-10 aspect-square scale-90 animate-spin items-center justify-center rounded-full border-t from-foreground/[0.05] to-transparent to-25% opacity-0 duration-[3.5s]" />
         <div className="rd3-disque bg-linear-to-b from-muted-foreground/15 absolute inset-0 flex aspect-square items-center justify-center rounded-full border to-transparent to-25%" />
         <div className="rd3-disque bg-linear-to-b from-muted-foreground/15 absolute inset-16 flex aspect-square scale-90 items-center justify-center rounded-full border to-transparent to-25%" />
 
@@ -182,7 +182,7 @@ export function Radar({ points, actif, onActif, onChoisir, balaye, ultime, onSca
               <button
                 key={p.cle}
                 type="button"
-                className={`rd3-point rd3-place ${p.etat}${actif === p.cle ? " actif" : ""} z-30 flex size-12 rounded-full border bg-white shadow-sm shadow-black/5 dark:bg-white/5 dark:backdrop-blur-md`}
+                className={`rd3-point rd3-place ${p.etat}${actif === p.cle ? " actif" : ""} z-30 flex size-12 rounded-[14px] border bg-white shadow-sm shadow-black/5 dark:bg-white/5 dark:backdrop-blur-md`}
                 style={{ left: `${q.x}%`, top: `${q.y}%` }}
                 onMouseEnter={() => onActif(p.cle)}
                 onMouseLeave={() => onActif(null)}

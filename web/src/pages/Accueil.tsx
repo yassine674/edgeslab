@@ -38,8 +38,8 @@ export function EtatTache({ x }: { x: Tache }) {
         </span>
       </span>
     );
-  const cls = x.etat === "termine" ? "ok" : x.etat === "erreur" ? "trop" : "";
-  return <span className={`etiquette ${cls}`}>{x.etat === "termine" ? t("Terminé") : x.etat === "erreur" ? t("Erreur") : t("Annulé")}</span>;
+  // texte neutre + petit point : pas de pastille colorée (fond clair et texte de couleur)
+  return <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><span className={`size-1.5 rounded-full ${x.etat === "termine" ? "bg-[var(--ok-fonce)]" : x.etat === "erreur" ? "bg-red-500" : "bg-foreground/30"}`} />{x.etat === "termine" ? t("Terminé") : x.etat === "erreur" ? t("Erreur") : t("Annulé")}</span>;
 }
 
 export function lienTache(x: Tache): string {

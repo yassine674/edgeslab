@@ -1,3 +1,4 @@
+import { Guide } from "./Guide";
 import { FenetreConnexions, MarqueConnexion, ouvrirConnexion, useConnexions } from "./Connexions";
 import { IconePleine } from "./IconesPleines";
 import { BarreOnglets, ouvrir, suivreVolets, useOngletActif } from "./Onglets";
@@ -182,6 +183,7 @@ function CoquillePleine({ children }: { children: ReactNode }) {
     <div data-ui="app.shell" className={`flex h-screen w-screen flex-col overflow-hidden bg-sidebar text-foreground`}>
       <BarreHorsLigne />
       <FenetreConnexions />
+      <Guide />
       <BarreOnglets replie={replie} largeur={largeur} basculer={basculer} />
       <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
         <div className="flex shrink-0">

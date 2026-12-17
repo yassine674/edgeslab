@@ -632,8 +632,9 @@ export function FenetreConnexions() {
   const [ouvert, setOuvert] = useState(false);
   const [liste, setListe] = useState<Connexion[] | null>(null);
   const [vue, setVue] = useState<string>("");
+  const [compact, setCompact] = useState(false);   // « Ajouter » seul : petite fenêtre centrée
   useEffect(() => {
-    const f = (e: Event) => { setVue((e as CustomEvent).detail ?? ""); setOuvert(true); };
+    const f = (e: Event) => { const d = (e as CustomEvent).detail ?? ""; setVue(d); setCompact(d === "ajouter"); setOuvert(true); };
     addEventListener("edgeslab:ouvrir-connexion", f);
     return () => removeEventListener("edgeslab:ouvrir-connexion", f);
   }, []);  // id de connexion, ou "ajouter"
@@ -664,6 +665,11 @@ export function FenetreConnexions() {
     <>
       {ouvert && (
         <div className="api-fond fixed inset-0 z-50 grid place-items-center bg-black/30 p-6 backdrop-blur-[2px]" onMouseDown={(e) => e.target === e.currentTarget && setOuvert(false)}>
+          {compact ? (
+            <div role="dialog" aria-modal="true" aria-label={fr("Ajouter une machine API", "Add an API machine")} className="flex max-h-[85vh] w-[min(640px,100%)] overflow-hidden rounded-[20px] border-[0.5px] border-border bg-popover shadow-[0_24px_80px_rgba(0,0,0,.22)] dark:bg-[#1f1f23] dark:shadow-[0_24px_80px_rgba(0,0,0,.6)]">
+              <Ajout fermer={() => setOuvert(false)} ajoute={(c) => { setListe((l) => [...(l ?? []), c]); setVue(c.id); setCompact(false); window.dispatchEvent(new Event("edgeslab:connexions")); }} />
+            </div>
+          ) : (
           <div role="dialog" aria-modal="true" aria-label={fr("Machines API", "API machines")} className="api-fenetre flex h-[min(860px,100%)] w-[min(1240px,100%)] overflow-hidden rounded-[20px] border-[0.5px] border-border bg-popover shadow-[0_24px_80px_rgba(0,0,0,.22)] dark:bg-[#1f1f23] dark:shadow-[0_24px_80px_rgba(0,0,0,.6)]">
             <aside className="flex w-[290px] shrink-0 flex-col border-r-[0.5px] border-border bg-foreground/[0.015] dark:bg-black/25">
               <div className="px-5 pb-3 pt-6 text-[17px] font-semibold tracking-[-0.01em]">{fr("Machines API", "API machines")}</div>
@@ -706,6 +712,7 @@ export function FenetreConnexions() {
               ? (liste ? <Ajout fermer={() => setOuvert(false)} ajoute={(c) => { setListe((l) => [...(l ?? []), c]); setVue(c.id); window.dispatchEvent(new Event("edgeslab:connexions")); }} /> : <div className="flex-1" />)
               : <Detail key={courante.id} c={courante} fermer={() => setOuvert(false)} modifier={(ch) => modifier(courante.id, ch)} supprimer={() => supprimer(courante.id)} />}
           </div>
+          )}
         </div>
       )}
     </>

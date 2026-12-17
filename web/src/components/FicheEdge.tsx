@@ -38,6 +38,8 @@ export function SuiviEdge({ a }: { a: Appareil }) {
     ...(m.gpu_pct != null ? [["GPU", `${Math.round(m.gpu_pct)} %`, "", serie.map((x) => x.gpu_pct ?? 0), 100] as any] : []),
     ...(m.temp_c != null ? [[fr("Température", "Temperature"), `${nombre(m.temp_c, 1)} °C`, "", serie.map((x) => x.temp_c ?? 0), 90] as any] : []),
     ...(m.puissance_w != null ? [[fr("Puissance", "Power"), `${nombre(m.puissance_w, 1)} W`, "", serie.map((x) => x.puissance_w ?? 0), Math.max(10, ...serie.map((x) => x.puissance_w ?? 0))] as any] : []),
+    ["Swap", octets(m.swap_utilise), "", serie.map((x) => x.swap_utilise ?? 0), Math.max(1, ...serie.map((x) => x.swap_utilise ?? 0))],
+    ...(m.disque_libre != null ? [[fr("Disque libre", "Free disk"), octets(m.disque_libre), "", serie.map((x) => x.disque_libre ?? m.disque_libre), Math.max(1, ...serie.map((x) => x.disque_libre ?? 0))] as any] : []),
   ];
   return (
     <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -89,34 +91,45 @@ export function ModelesEdge({ a }: { a: Appareil }) {
     const params = base.match(/(\d+(?:\.\d+)?)\s*([BM])\b/i);
     return { base, quant, params: params ? `${params[1]} ${params[2].toUpperCase() === "B" ? fr("Md", "B") : "M"} ${fr("paramètres", "parameters")}` : null };
   };
-  const vus = tout ? liste : liste.slice(0, 3);
+  const vus = tout ? liste : liste.slice(0, 4);
   return (
-    <div className="overflow-hidden rounded-2xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
-      <div className={tout ? "max-h-[360px] overflow-auto" : ""}>
+    <>
+      <div className="mb-2.5 mt-7 flex items-center gap-2">
+        <h2 className="m-0 text-[14px] font-semibold">{fr("Modèles sur l'appareil", "Models on the device")}</h2>
+        <span className="text-[12px] text-muted-foreground">{liste.length}</span>
+        {liste.length > 4 && (
+          <button type="button" onClick={() => setTout(!tout)} className="ml-auto inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[12.5px] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground">
+            {tout ? fr("Réduire", "Show less") : fr(`Tout voir (${liste.length})`, `See all (${liste.length})`)}
+            <ChevronDown size={14} className={`transition-transform ${tout ? "rotate-180" : ""}`} />
+          </button>
+        )}
+      </div>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {vus.map((x) => {
           const { base, quant, params } = infos(x.chemin);
           const actif = !!charge && charge.toLowerCase().includes(base.toLowerCase().slice(0, 12));
           return (
-            <div key={x.chemin} className="group flex items-center gap-3 border-t-[0.5px] border-border px-4 py-2.5 first:border-t-0 dark:border-white/[0.06]">
-              <LogoDepot depot={base} taille={30} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 truncate text-[13.5px]">{base}{actif && <span className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground"><span className="size-1.5 rounded-full bg-[var(--ok-fonce)]" />{fr("chargé", "loaded")}</span>}</div>
-                <div className="text-[12px] text-muted-foreground">{[params, quant?.toUpperCase(), octets(x.taille)].filter(Boolean).join(" · ")}</div>
+            <div key={x.chemin} className={`group relative flex flex-col gap-3 rounded-2xl border-[0.5px] p-4 dark:bg-white/[0.025] ${actif ? "border-foreground/30" : "border-border dark:border-white/[0.08]"}`}>
+              <div className="flex items-start justify-between">
+                <LogoDepot depot={base} taille={34} />
+                {actif && <span className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground"><span className="size-1.5 rounded-full bg-[var(--ok-fonce)]" />{fr("chargé", "loaded")}</span>}
+              </div>
+              <div className="min-w-0">
+                <div className="truncate text-[13.5px] font-medium" title={base}>{base}</div>
+                <div className="mt-0.5 text-[12px] text-muted-foreground">{params ?? "–"}</div>
+              </div>
+              <div className="mt-auto flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+                {quant && <span className="rounded-md bg-foreground/[0.06] px-1.5 py-px font-medium text-foreground/80">{quant.toUpperCase()}</span>}
+                <span className="tabular-nums">{octets(x.taille)}</span>
               </div>
               <button type="button" title={fr("Effacer de l'appareil", "Delete from device")}
                 onClick={() => api(`/api/appareils/${a.id}/supprimer_modele`, { corps: { dossier: x.chemin.split("/")[0] } }).catch((e: any) => toast(e.message, "erreur"))}
-                className="grid size-7 place-items-center rounded-full text-muted-foreground opacity-0 hover:bg-foreground/[0.06] hover:text-foreground group-hover:opacity-100"><Trash2 size={14} /></button>
+                className="absolute bottom-3 right-3 grid size-7 place-items-center rounded-full text-muted-foreground opacity-0 hover:bg-foreground/[0.06] hover:text-foreground group-hover:opacity-100"><Trash2 size={14} /></button>
             </div>
           );
         })}
       </div>
-      {liste.length > 3 && (
-        <button type="button" onClick={() => setTout(!tout)} className="flex w-full items-center justify-center gap-1.5 border-t-[0.5px] border-border py-2 text-[12.5px] text-muted-foreground hover:bg-foreground/[0.03] hover:text-foreground dark:border-white/[0.06]">
-          {tout ? fr("Réduire", "Show less") : fr(`Voir les ${liste.length - 3} autres`, `Show ${liste.length - 3} more`)}
-          <ChevronDown size={14} className={tout ? "rotate-180" : ""} />
-        </button>
-      )}
-    </div>
+    </>
   );
 }
 
@@ -126,20 +139,22 @@ export function TrajetEdge({ a, active }: { a: Appareil; active?: Route }) {
   const relais = active?.type === "via" && active.via ? appareils[active.via] : undefined;
   const lien = !active ? fr("aucune route", "no route") : active.type === "via" || active.cable ? fr("câble", "cable") : active.type === "direct" ? fr("réseau local", "local network") : active.type === "tailscale" ? "Tailscale" : active.type === "pont" ? "Funnel" : "iroh";
   const Noeud = ({ logo, nom, sous }: { logo: React.ReactNode; nom: string; sous: string }) => (
-    <div className="flex w-[150px] flex-col items-center gap-2 text-center">{logo}<span className="text-[14px] font-medium">{nom}</span><span className="text-[11.5px] text-muted-foreground">{sous}</span></div>
+    <div className="flex w-[120px] flex-col items-center gap-1 text-center">{logo}<span className="text-[13px] font-medium">{nom}</span><span className="text-[11.5px] text-muted-foreground">{sous}</span></div>
   );
   const Fil = ({ texte }: { texte: string }) => (
-    <div className="relative mb-12 flex flex-1 items-center">
-      <div className={`h-[2px] w-full rounded-full ${active ? "bg-[linear-gradient(90deg,var(--foreground)_50%,transparent_50%)] bg-[length:10px_2px] opacity-40" : "bg-foreground/10"}`} />
-      <span className="absolute left-1/2 top-[-22px] -translate-x-1/2 whitespace-nowrap rounded-full bg-foreground/[0.05] px-2.5 py-0.5 text-[11.5px]">{texte}</span>
+    <div className="relative mb-9 flex flex-1 items-center">
+      <span className="size-[7px] shrink-0 rounded-full border-[1.5px] border-foreground/40 bg-background" />
+      <div className="relative h-[2px] flex-1 overflow-hidden rounded-full bg-foreground/[0.1]">{active && <span className="fil-flux absolute inset-y-0 w-1/4 rounded-full bg-gradient-to-r from-transparent via-foreground/50 to-transparent" />}</div>
+      <span className="size-[7px] shrink-0 rounded-full border-[1.5px] border-foreground/40 bg-background" />
+      <span className="absolute left-1/2 top-[-24px] -translate-x-1/2 whitespace-nowrap rounded-full border-[0.5px] border-border bg-background px-2.5 py-0.5 text-[11.5px] text-muted-foreground">{texte}</span>
     </div>
   );
   return (
-    <div className="flex items-center gap-2 rounded-2xl border-[0.5px] border-border px-10 py-10 dark:border-white/[0.08] dark:bg-white/[0.025]">
-      <Noeud logo={<LogoPC taille={84} />} nom={fr("Ce PC", "This PC")} sous="EdgesLab" />
+    <div className="flex items-center gap-2 rounded-2xl border-[0.5px] border-border px-8 py-5 dark:border-white/[0.08] dark:bg-white/[0.025]">
+      <Noeud logo={<LogoPC taille={44} />} nom={fr("Ce PC", "This PC")} sous="EdgesLab" />
       <Fil texte={lien} />
-      {relais && <><Noeud logo={<LogoAppareil famille={relais.fiche?.famille} taille={84} />} nom={relais.nom} sous={fr("relais", "relay")} /><Fil texte={fr("câble", "cable")} /></>}
-      <Noeud logo={<LogoAppareil famille={a.fiche?.famille} taille={84} />} nom={a.nom} sous={active?.mesure?.latence_ms != null ? `${nombre(active.mesure.latence_ms, 1)} ms${active.mesure.debit_mbps ? ` · ${active.mesure.debit_mbps} Mbit/s` : ""}` : a.en_ligne ? fr("en ligne", "online") : fr("hors ligne", "offline")} />
+      {relais && <><Noeud logo={<LogoAppareil famille={relais.fiche?.famille} taille={44} />} nom={relais.nom} sous={fr("relais", "relay")} /><Fil texte={fr("câble", "cable")} /></>}
+      <Noeud logo={<LogoAppareil famille={a.fiche?.famille} taille={44} />} nom={a.nom} sous={active?.mesure?.latence_ms != null ? `${nombre(active.mesure.latence_ms, 1)} ms${active.mesure.debit_mbps ? ` · ${active.mesure.debit_mbps} Mbit/s` : ""}` : a.en_ligne ? fr("en ligne", "online") : fr("hors ligne", "offline")} />
     </div>
   );
 }

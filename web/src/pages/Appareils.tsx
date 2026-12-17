@@ -1,15 +1,16 @@
 import {
+  MessagesSquare,
+  RotateCcw,
+  SlidersHorizontal,
   ChevronRight,
   Cpu,
   Gauge,
-  History,
   MemoryStick,
   Monitor,
   MonitorPlay,
   Network,
   Pencil,
   Power,
-  Scale,
   Thermometer,
   Trash2,
   TriangleAlert,
@@ -25,16 +26,17 @@ import {
   type Appareil,
 } from "../api";
 import { Barre } from "../components/commun";
-import { Analyser } from "../components/Analyse";
 import { RoutesAppareil } from "../components/Routes";
-import { InterfaceEdge } from "../components/InterfaceEdge";
 import {
-  Depliable,
   Groupe,
   MiniEcran,
   Rangee,
 } from "../components/Fluent";
 import { ComparaisonMemoire, Trace } from "../components/graphiques";
+import { DepannageDialogue } from "../components/Depannage";
+import { ouvrirInterface, ReglageLanEdge } from "../components/InterfaceEdge";
+import { LogoDepot } from "../components/LogoDepot";
+import { FicheGroupe } from "../components/FicheGroupe";
 import { InfosEdge, ModelesEdge, SanteEdge, SuiviEdge, Titre } from "../components/FicheEdge";
 import { VncDirect } from "../components/Ecran";
 import { t, useLangue } from "../i18n";
@@ -51,7 +53,6 @@ import {
   useRoute,
 } from "../outils";
 import { TableauAppareils } from "../components/TableauAppareils";
-import { GroupesEdges } from "../components/Groupes";
 import { ArrowLeft } from "lucide-react";
 import { Orbe, etatOrbe } from "../components/Orbe";
 import { RooflineAppareil } from "../components/Roofline";
@@ -113,8 +114,8 @@ export function Appareils() {
   if (!choisi && groupe)
     return (
       <>
-        <Barre fil={retour} titre={fr("Groupes", "Groups")} />
-        <div className="page"><div className="contenu"><GroupesEdges appareils={liste} /></div></div>
+        <Barre fil={retour} titre={groupe === "nouveau" ? fr("Nouveau groupe", "New group") : fr("Groupe", "Group")} />
+        <div className="page"><div className="contenu"><FicheGroupe id={groupe} appareils={liste} /></div></div>
       </>
     );
   return (
@@ -189,20 +190,17 @@ function FicheAppareil({ a }: { a: Appareil }) {
     api(`/api/appareils/${a.id}/bureau`).then(setGui, () => setGui(null));
   }, [a.id, a.en_ligne]);
   const [lib, setLib] = useState<any>(null);
+  const [depanner, setDepanner] = useState(false);
   const [libOccupe, setLibOccupe] = useState(false);
-  const [libErreur, setLibErreur] = useState("");
   const libererMemoire = async (restaurer = false) => {
     setLibOccupe(true);
-    setLibErreur("");
     try {
-      setLib(
-        await api(
-          `/api/appareils/${a.id}/memoire/${restaurer ? "restaurer" : "liberer"}`,
-          { methode: "POST" },
-        ),
-      );
+      const r: any = await api(`/api/appareils/${a.id}/memoire/${restaurer ? "restaurer" : "liberer"}`, { methode: "POST" });
+      setLib(r);
+      toast(r?.services_relances ? fr(`${r.services_relances.length} service(s) relancé(s)`, `${r.services_relances.length} service(s) restarted`)
+        : r?.disponible_apres ? fr(`${Math.round((r.disponible_apres - r.disponible_avant) / 1048576)} Mo libérés`, `${Math.round((r.disponible_apres - r.disponible_avant) / 1048576)} MB freed`) : fr("Fait", "Done"));
     } catch (e: any) {
-      setLibErreur(e?.message ?? String(e));
+      toast(e?.message ?? String(e), "erreur");
     } finally {
       setLibOccupe(false);
     }
@@ -283,15 +281,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
                     <X size={13} /> {fr("Arrêter le partage", "Stop sharing")}
                   </button>
                 </>
-              ) : (
-                <button
-                  className="btn petit"
-                  disabled={!a.en_ligne}
-                  onClick={() => setPartage(true)}
-                >
-                  <MonitorPlay size={13} /> {t("Voir l'écran")}
-                </button>
-              )}
+              ) : null}
             </div>
           )}
         </div>
@@ -339,23 +329,20 @@ function FicheAppareil({ a }: { a: Appareil }) {
             {a.liaison?.type === "direct" && a.liaison.adresse ? ` (${a.liaison.adresse})` : ""}
           </div>
           {a.en_ligne && a.statut === "approuve" && (
-            <div className="mt-3.5 flex flex-wrap gap-2">
-              <a className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] transition-colors disabled:opacity-40 bg-foreground font-medium text-background hover:opacity-90" href={`/discuter?appareil=${a.id}`} onClick={(ev) => lien(ev, `/discuter?appareil=${a.id}`)}>
-                {t("Discuter")}
-              </a>
-              <a className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] transition-colors disabled:opacity-40 bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]" href={`/benchmark/tester?appareil=${a.id}`} onClick={(ev) => lien(ev, `/benchmark/tester?appareil=${a.id}`)}>
-                {t("Tester")}
-              </a>
-              <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] transition-colors disabled:opacity-40 bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]" disabled={!bureau} title={!bureau ? fr("Aucun bureau détecté sur cet appareil", "No desktop detected on this device") : t("Le partage ne tourne que pendant que ce panneau est ouvert.")}
+            <div className="mt-3.5 flex flex-nowrap gap-2 whitespace-nowrap">
+              <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors disabled:opacity-40 bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]" disabled={!bureau} title={!bureau ? fr("Aucun bureau détecté sur cet appareil", "No desktop detected on this device") : t("Le partage ne tourne que pendant que ce panneau est ouvert.")}
                 onClick={() => setPartage(!partage)}>
                 <MonitorPlay size={15} strokeWidth={1.7} />{partage ? fr("Arrêter le partage", "Stop sharing") : fr("Partager l'écran", "Share screen")}
               </button>
               {gui?.gestionnaire && (
-                <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] transition-colors disabled:opacity-40 bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]" disabled={guiOccupe} onClick={basculerGui}
+                <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors disabled:opacity-40 bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]" disabled={guiOccupe} onClick={basculerGui}
                   title={guiErreur || (gui.actif ? fr("L'éteindre libère jusqu'à 500 Mo pour le modèle ; l'écran devient noir.", "Turning it off frees up to 500 MB for the model; the screen goes black.") : fr("Éteinte : la mémoire est pour le modèle.", "Off: memory is reserved for the model."))}>
                   <Monitor size={15} strokeWidth={1.7} />{guiOccupe ? "…" : gui.actif ? fr("Éteindre le bureau", "Desktop off") : fr("Allumer le bureau", "Desktop on")}
                 </button>
               )}
+              <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-foreground/[0.06] px-3.5 text-[13px] text-foreground transition-colors hover:bg-foreground/[0.1]" onClick={() => setDepanner(true)}>
+                <SlidersHorizontal size={15} strokeWidth={1.7} />{fr("Diagnostic et réglages", "Diagnose and tune")}
+              </button>
             </div>
           )}
         </div>
@@ -466,12 +453,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
       </div>
 
       {onglet === "apercu" && <>
-      <Titre>{fr("Suivi", "Monitoring")}</Titre>
-      {a.en_ligne && m ? <SuiviEdge a={a} /> : <p className="faible petit">{fr("Les mesures reviennent dès que l'appareil se reconnecte.", "Measurements come back as soon as the device reconnects.")}</p>}
-      {a.en_ligne && <><Titre droite={(a.sante ?? []).length ? `${(a.sante ?? []).length} ${fr("points", "points")}` : undefined}>{t("Santé de l'appareil")}</Titre><SanteEdge a={a} /></>}
-      <Titre droite={`${(a.modeles_locaux ?? []).length}`}>{fr("Modèles sur l'appareil", "Models on the device")}</Titre>
-      <ModelesEdge a={a} />
-      <Groupe titre={fr("Outils", "Tools")}>
+      {a.aide && <Groupe titre={fr("Répartition", "Split")}>
         {a.aide && (
           <Rangee
             icone={<Network size={20} strokeWidth={1.6} />}
@@ -479,120 +461,72 @@ function FicheAppareil({ a }: { a: Appareil }) {
             description={`ggml-rpc-server · ${a.aide.hote}:${a.aide.port}${a.mesure?.aide_rss ? ` · ${octets(a.mesure.aide_rss)}` : ""}`}
           />
         )}
-        {m?.alertes && m.alertes.length > 0 && <div className="erreur-bloc">{m.alertes.join(" · ")}</div>}
-        <Rangee
-          icone={<Gauge size={20} strokeWidth={1.6} />}
-          titre={fr("Libérer la mémoire", "Free up memory")}
-          description={
-            libErreur ||
-            (lib?.disponible_apres
-              ? lib.services_relances
-                ? fr(
-                    `${lib.services_relances.length} service(s) relancé(s).`,
-                    `${lib.services_relances.length} service(s) restarted.`,
-                  )
-                : fr(
-                    `${Math.round((lib.disponible_apres - lib.disponible_avant) / 1048576)} Mo gagnés : ${lib.services_arretes.length} service(s) et ${lib.processus_arretes} processus arrêtés, caches vidés.`,
-                    `${Math.round((lib.disponible_apres - lib.disponible_avant) / 1048576)} MB gained: ${lib.services_arretes.length} service(s) and ${lib.processus_arretes} process(es) stopped, caches cleared.`,
-                  )
-              : fr(
-                  "Arrête ce qui tourne en arrière-plan sans servir au modèle (docker, ollama, mises à jour, indexation\u2026), vide les caches et le swap. Liste fixe, rien d'autre n'est touché.",
-                  "Stops background services that do not help the model (docker, ollama, updates, indexing\u2026), clears caches and swap. Fixed list, nothing else is touched.",
-                ))
-          }
-          droite={
-            <>
-              <button
-                className="btn"
-                disabled={!a.en_ligne || libOccupe}
-                onClick={() => libererMemoire(false)}
-              >
-                {libOccupe ? "\u2026" : fr("Libérer", "Free up")}
-              </button>
-              {lib?.services_arretes?.length > 0 && (
-                <button
-                  className="btn"
-                  disabled={!a.en_ligne || libOccupe}
-                  onClick={() => libererMemoire(true)}
-                >
-                  {fr("Relancer", "Restart")}
-                </button>
-              )}
-            </>
-          }
-        />
-        <InterfaceEdge a={a} />
-      </Groupe>
-      <div className="mt-4"><Analyser a={a} /></div>
+      </Groupe>}
+      <Titre>{fr("Suivi", "Monitoring")}</Titre>
+      {a.en_ligne && m ? <SuiviEdge a={a} /> : <p className="faible petit">{fr("Les mesures reviennent dès que l'appareil se reconnecte.", "Measurements come back as soon as the device reconnects.")}</p>}
+      {a.en_ligne && <><Titre droite={(a.sante ?? []).length ? `${(a.sante ?? []).length} ${fr("points", "points")}` : undefined}>{t("Santé de l'appareil")}</Titre><SanteEdge a={a} /></>}
+      {a.en_ligne && a.statut === "approuve" && <>
+      <Titre>{fr("Actions", "Actions")}</Titre>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          <button type="button" className="group flex items-start gap-3 rounded-2xl border-[0.5px] border-border p-4 text-left transition-colors hover:bg-foreground/[0.03] disabled:opacity-45 disabled:hover:bg-transparent dark:border-white/[0.08] dark:bg-white/[0.025]" disabled={!bureau} onClick={() => setPartage(!partage)}>
+            <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-foreground/[0.06] text-foreground/80"><MonitorPlay size={17} strokeWidth={1.7} /></span>
+            <span className="min-w-0"><span className="block text-[13.5px] font-medium">{partage ? fr("Arrêter le partage", "Stop sharing") : fr("Partager l'écran", "Share screen")}</span><span className="block text-[12px] leading-snug text-muted-foreground">{bureau ? fr("Voir et piloter le bureau de l'appareil", "See and control the device desktop") : fr("Aucun bureau détecté", "No desktop detected")}</span></span>
+          </button>
+          {gui?.gestionnaire && (
+          <button type="button" className="group flex items-start gap-3 rounded-2xl border-[0.5px] border-border p-4 text-left transition-colors hover:bg-foreground/[0.03] disabled:opacity-45 disabled:hover:bg-transparent dark:border-white/[0.08] dark:bg-white/[0.025]" disabled={guiOccupe} onClick={basculerGui}>
+            <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-foreground/[0.06] text-foreground/80"><Monitor size={17} strokeWidth={1.7} /></span>
+            <span className="min-w-0"><span className="block text-[13.5px] font-medium">{gui?.actif ? fr("Éteindre le bureau", "Turn off desktop") : fr("Allumer le bureau", "Turn on desktop")}</span><span className="block text-[12px] leading-snug text-muted-foreground">{guiErreur || (gui?.actif ? fr("Libère jusqu'à 500 Mo pour le modèle", "Frees up to 500 MB for the model") : fr("La mémoire est réservée au modèle", "Memory is reserved for the model"))}</span></span>
+          </button>
+          )}
+          <button type="button" className="group flex items-start gap-3 rounded-2xl border-[0.5px] border-border p-4 text-left transition-colors hover:bg-foreground/[0.03] disabled:opacity-45 disabled:hover:bg-transparent dark:border-white/[0.08] dark:bg-white/[0.025]" disabled={libOccupe} onClick={() => libererMemoire(false)}>
+            <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-foreground/[0.06] text-foreground/80"><Gauge size={17} strokeWidth={1.7} /></span>
+            <span className="min-w-0"><span className="block text-[13.5px] font-medium">{libOccupe ? "…" : fr("Libérer la mémoire", "Free up memory")}</span><span className="block text-[12px] leading-snug text-muted-foreground">{fr("Arrête les services inutiles, vide caches et swap", "Stops unneeded services, clears caches and swap")}</span></span>
+          </button>
+          {lib?.services_arretes?.length > 0 && (
+          <button type="button" className="group flex items-start gap-3 rounded-2xl border-[0.5px] border-border p-4 text-left transition-colors hover:bg-foreground/[0.03] disabled:opacity-45 disabled:hover:bg-transparent dark:border-white/[0.08] dark:bg-white/[0.025]" disabled={libOccupe} onClick={() => libererMemoire(true)}>
+            <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-foreground/[0.06] text-foreground/80"><RotateCcw size={17} strokeWidth={1.7} /></span>
+            <span className="min-w-0"><span className="block text-[13.5px] font-medium">{fr("Relancer les services", "Restart services")}</span><span className="block text-[12px] leading-snug text-muted-foreground">{fr("Remet ce que « Libérer » a arrêté", "Brings back what Free up stopped")}</span></span>
+          </button>
+          )}
+          <button type="button" className="group flex items-start gap-3 rounded-2xl border-[0.5px] border-border p-4 text-left transition-colors hover:bg-foreground/[0.03] disabled:opacity-45 disabled:hover:bg-transparent dark:border-white/[0.08] dark:bg-white/[0.025]" disabled={false} onClick={() => ouvrirInterface(a)}>
+            <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-foreground/[0.06] text-foreground/80"><MessagesSquare size={17} strokeWidth={1.7} /></span>
+            <span className="min-w-0"><span className="block text-[13.5px] font-medium">{fr("Interface de l'edge", "Edge interface")}</span><span className="block text-[12px] leading-snug text-muted-foreground">{fr("Les discussions de l'appareil, même PC éteint", "Device conversations, even with the PC off")}</span></span>
+          </button>
+          <button type="button" className="group flex items-start gap-3 rounded-2xl border-[0.5px] border-border p-4 text-left transition-colors hover:bg-foreground/[0.03] disabled:opacity-45 disabled:hover:bg-transparent dark:border-white/[0.08] dark:bg-white/[0.025]" disabled={false} onClick={() => setDepanner(true)}>
+            <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-foreground/[0.06] text-foreground/80"><SlidersHorizontal size={17} strokeWidth={1.7} /></span>
+            <span className="min-w-0"><span className="block text-[13.5px] font-medium">{fr("Diagnostic et réglages", "Diagnose and tune")}</span><span className="block text-[12px] leading-snug text-muted-foreground">{fr("Vérifie l'agent, le moteur et la liaison", "Checks the agent, engine and link")}</span></span>
+          </button>
+        </div>
+      </>}
+      <ModelesEdge a={a} />
       </>}
 
-      {onglet === "connexion" && <RoutesAppareil a={a} />}
+      {onglet === "connexion" && <><RoutesAppareil a={a} /><Groupe titre={fr("Interface de l'edge", "Edge interface")}><ReglageLanEdge a={a} /></Groupe></>}
+      {depanner && <DepannageDialogue appareil={a.id} nom={a.nom} onFermer={() => setDepanner(false)} />}
 
       {onglet === "infos" && <>
       <InfosEdge a={a} accel={accel} />
-      <Titre droite={`${(a.modeles_locaux ?? []).length}`}>{fr("Modèles sur l'appareil", "Models on the device")}</Titre>
       <ModelesEdge a={a} />
       {a.en_ligne && a.moteur?.etat === "pret" && a.moteur.modele && <RooflineAppareil appareil={a.id} modele={a.moteur.modele} />}
-      <Groupe titre={fr("Inférence", "Inference")}>
-        <Depliable
-          ouvert
-          icone={<Cpu size={20} strokeWidth={1.6} />}
-          titre={fr("Moteur d'inférence", "Inference engine")}
-          description={
-            a.moteur_choisi
-              ? `${a.moteur_choisi.titre ?? a.moteur_choisi.variante} · ${a.moteur_choisi.ok ? fr("essayé sur l'appareil", "tried on the device") : fr("ne démarre pas", "does not start")}`
-              : fr("Aucun moteur choisi", "No engine chosen")
-          }
-          
-        >
+      <Titre>{fr("Inférence", "Inference")}</Titre>
+      <div className="grid gap-3 lg:grid-cols-2">
+        <div className="rounded-2xl border-[0.5px] border-border p-4 dark:border-white/[0.08] dark:bg-white/[0.025]">
+          <div className="mb-2 text-[12.5px] text-muted-foreground">{fr("Moteur d'inférence", "Inference engine")}</div>
           <MoteurChoisi a={a} />
-        </Depliable>
-        <Rangee
-          icone={<Power size={20} strokeWidth={1.6} />}
-          titre={
-            a.moteur?.etat === "pret"
-              ? nomModele(a.moteur.modele)
-              : a.moteur?.etat === "demarrage"
-                ? t("Chargement du modèle")
-                : a.moteur?.etat === "erreur"
-                  ? t("Erreur")
-                  : t("Aucun modèle chargé")
-          }
-          description={
-            a.moteur?.etat === "pret"
-              ? `${t("Chargement")} ${nombre(a.moteur.chargement_s, 1)} s · ${t("Mémoire mesurée")} ${octets(a.moteur.memoire_octets)}`
-              : a.moteur?.detail ||
-                fr(
-                  "Le modèle se charge quand on discute ou qu'on lance un test",
-                  "The model loads when you chat or run a test",
-                )
-          }
-          droite={
-            a.moteur?.etat === "pret" ? (
-              <button
-                className="btn"
-                onClick={async () => {
-                  try {
-                    await api(`/api/appareils/${a.id}/moteur/arreter`, {
-                      corps: {},
-                    });
-                  } catch (err: any) {
-                    toast(err.message, "erreur");
-                  }
-                }}
-              >
-                {t("Arrêter le moteur")}
-              </button>
-            ) : undefined
-          }
-        />
-        {(details?.observations ?? []).length > 0 && (
-          <Depliable
-          ouvert
-            icone={<Scale size={20} strokeWidth={1.6} />}
-            titre={t("Estimation contre mesure")}
-            description={`${details.observations.length} ${fr("comparaisons de la mémoire estimée et mesurée", "estimated vs measured memory comparisons")}`}
-          >
+        </div>
+        <div className="rounded-2xl border-[0.5px] border-border p-4 dark:border-white/[0.08] dark:bg-white/[0.025] flex items-center gap-3">
+          {a.moteur?.modele ? <LogoDepot depot={a.moteur.modele} taille={36} /> : <span className="grid size-9 place-items-center rounded-[10px] bg-foreground/[0.06]"><Power size={17} strokeWidth={1.7} /></span>}
+          <div className="min-w-0 flex-1">
+            <div className="text-[12.5px] text-muted-foreground">{fr("Modèle chargé", "Loaded model")}</div>
+            <div className="truncate text-[14px] font-medium">{a.moteur?.etat === "pret" ? nomModele(a.moteur.modele) : a.moteur?.etat === "demarrage" ? t("Chargement du modèle") : a.moteur?.etat === "erreur" ? t("Erreur") : t("Aucun modèle chargé")}</div>
+            <div className="text-[12px] text-muted-foreground">{a.moteur?.etat === "pret" ? `${t("Chargement")} ${nombre(a.moteur.chargement_s, 1)} s · ${octets(a.moteur.memoire_octets)}` : a.moteur?.detail || fr("Se charge quand on discute ou qu'on lance un test", "Loads when you chat or run a test")}</div>
+          </div>
+          {a.moteur?.etat === "pret" && <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-foreground/[0.06] px-4 text-[13px] text-foreground transition-colors hover:bg-foreground/[0.1] disabled:opacity-40" onClick={() => api(`/api/appareils/${a.id}/moteur/arreter`, { corps: {} }).catch((err: any) => toast(err.message, "erreur"))}>{t("Arrêter le moteur")}</button>}
+        </div>
+      </div>
+      {(details?.observations ?? []).length > 0 && <>
+        <Titre droite={`${details.observations.length} ${fr("comparaisons", "comparisons")}`}>{t("Estimation contre mesure")}</Titre>
+        <div className="rounded-2xl border-[0.5px] border-border p-4 dark:border-white/[0.08] dark:bg-white/[0.025] estimation-carte">
             {(() => {
               const o =
                 details.observations.find((x: any) => x.detail?.estime) ?? null;
@@ -656,21 +590,11 @@ function FicheAppareil({ a }: { a: Appareil }) {
                 </tbody>
               </table>
             </div>
-          </Depliable>
-        )}
-      </Groupe>
-
-      <Groupe titre={fr("Appareil", "Device")}>
-        <Depliable
-          ouvert
-          icone={<History size={20} strokeWidth={1.6} />}
-          titre={t("Historique")}
-          description={
-            historique.length
-              ? `${historique.length} ${fr("tâches récentes", "recent tasks")}`
-              : t("Aucune tâche pour l'instant.")
-          }
-        >
+        </div>
+      </>}
+      <Titre droite={historique.length ? `${historique.length}` : undefined}>{t("Historique")}</Titre>
+      <div className="overflow-hidden rounded-2xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025] [&>a]:border-t-[0.5px] [&>a]:border-border [&>a]:px-4 [&>a]:py-2.5 [&>a:first-child]:border-t-0 [&>a:hover]:bg-foreground/[0.03]">
+        {historique.length === 0 && <p className="m-0 px-4 py-3 text-[13px] text-muted-foreground">{t("Aucune tâche pour l'instant.")}</p>}
           {historique.map((x) => (
             <a
               key={x.id}
@@ -692,29 +616,14 @@ function FicheAppareil({ a }: { a: Appareil }) {
               <EtatTache x={x} />
             </a>
           ))}
-        </Depliable>
-        <Rangee
-          icone={<Trash2 size={20} strokeWidth={1.6} />}
-          danger
-          titre={fr("Retirer l'appareil", "Remove the device")}
-          description={fr(
-            "Efface aussi la clé du PC sur l'appareil",
-            "Also deletes the PC key on the device",
-          )}
-          droite={
-            <button
-              className="btn danger"
-              onClick={async () => {
-                if (!confirm(`${fr("Retirer", "Remove")} ${a.nom} ?`)) return;
-                await api(`/api/appareils/${a.id}`, { methode: "DELETE" });
-                naviguer("/appareils");
-              }}
-            >
-              {fr("Retirer", "Remove")}
-            </button>
-          }
-        />
-      </Groupe>
+      </div>
+      <div className="mt-7 flex items-center justify-between gap-4 rounded-2xl border-[0.5px] border-border px-4 py-3 dark:border-white/[0.08] dark:bg-white/[0.025]">
+        <div><div className="text-[13.5px] font-medium">{fr("Retirer l'appareil", "Remove the device")}</div><div className="text-[12px] text-muted-foreground">{fr("Efface aussi la clé du PC sur l'appareil", "Also deletes the PC key on the device")}</div></div>
+        <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-foreground/[0.06] px-4 text-[13px] text-foreground hover:bg-foreground/[0.1]"
+          onClick={async () => { if (!confirm(`${fr("Retirer", "Remove")} ${a.nom} ?`)) return; await api(`/api/appareils/${a.id}`, { methode: "DELETE" }); naviguer("/appareils"); }}>
+          <Trash2 size={15} strokeWidth={1.7} />{fr("Retirer", "Remove")}
+        </button>
+      </div>
       </>}
     </>
   );
@@ -796,15 +705,7 @@ function MoteurChoisi({ a }: { a: Appareil }) {
           <>
             <span className="gras">{choix.titre ?? choix.variante}</span>
             <span className="mono tres-faible petit">{choix.variante}</span>
-            {choix.ok ? (
-              <span className="etiquette ok">
-                {langueEn() ? "tried on the device" : "essayé sur l'appareil"}
-              </span>
-            ) : (
-              <span className="etiquette trop">
-                {langueEn() ? "does not start" : "ne démarre pas"}
-              </span>
-            )}
+            <span className="inline-flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><span className={`size-1.5 rounded-full ${choix.ok ? "bg-[var(--ok-fonce)]" : "bg-red-500"}`} />{choix.ok ? (langueEn() ? "tried on the device" : "essayé sur l'appareil") : (langueEn() ? "does not start" : "ne démarre pas")}</span>
           </>
         ) : (
           <span className="faible">

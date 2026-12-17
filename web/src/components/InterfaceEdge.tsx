@@ -9,7 +9,12 @@ import { Rangee } from "./Fluent";
 const fr = (f: string, e: string) => (document.documentElement.lang === "en" ? e : f);
 type Reglage = { port: number; lan: boolean; ecoute: string };
 
-export function InterfaceEdge({ a }: { a: Appareil }) {
+export function ouvrirInterface(a: Appareil) {
+  const theme = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  window.open(`/api/appareils/${a.id}/interface/?theme=${theme}`, "_blank", "noopener");
+}
+
+export function InterfaceEdge({ a, seulementLan }: { a: Appareil; seulementLan?: boolean }) {
   const [r, setR] = useState<Reglage | null>(null);
   const [occupe, setOccupe] = useState(false);
   useEffect(() => {
@@ -34,7 +39,7 @@ export function InterfaceEdge({ a }: { a: Appareil }) {
 
   return (
     <>
-      <Rangee
+      {!seulementLan && <Rangee
         icone={<MessagesSquare size={20} strokeWidth={1.6} />}
         titre={fr("Interface de l'edge", "Edge interface")}
         description={fr("Les discussions de cet appareil, consultables même quand le PC est éteint", "This device's conversations, available even when the PC is off")}
@@ -43,7 +48,7 @@ export function InterfaceEdge({ a }: { a: Appareil }) {
             <ExternalLink size={14} /> {fr("Ouvrir", "Open")}
           </button>
         }
-      />
+      />}
       <Rangee
         icone={<Wifi size={20} strokeWidth={1.6} />}
         titre={fr("Accessible depuis le réseau local", "Reachable from the local network")}
@@ -62,3 +67,5 @@ export function InterfaceEdge({ a }: { a: Appareil }) {
     </>
   );
 }
+
+export const ReglageLanEdge = ({ a }: { a: Appareil }) => <InterfaceEdge a={a} seulementLan />;

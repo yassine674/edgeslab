@@ -637,8 +637,8 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Page Appareils au moule de l'accueil : tuiles Edges / Groupes / Machines API, bouton retour
 - [x] Bouton Tailscale en haut à droite : machines du tailnet, sinon lien vers Comptes et clés
 - [x] Fiche d'un edge (page de l'appareil) au nouveau style
-- [ ] Fiche d'un groupe (remplace l'ancien bloc de gestion)
-- [ ] Fenêtres « Ajouter » : edge, groupe, machine API
-- [ ] Refonte des Paramètres
-- [ ] Guide d'utilisation : bouton dans Paramètres, affiché au prochain lancement, captures de simulations
+- [x] Fiche d'un groupe (remplace l'ancien bloc de gestion)
+- [x] Fenêtres « Ajouter » : edge (page radar en cartes), groupe (fenêtre), machine API (fenêtre compacte)
+- [x] Refonte des Paramètres (au moule de Cherry Studio : logos, choix illustrés)
+- [x] Guide d'utilisation : 8 pages de présentation (fond noir, titres deux tons, captures réelles inclinées en 3D avec repères et logos), au premier lancement et depuis Paramètres
 - [ ] Maquette d'une autre organisation de la page Appareils (proposition, sans toucher la page)
