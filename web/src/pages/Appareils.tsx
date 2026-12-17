@@ -39,8 +39,6 @@ import {
   Groupe,
   MiniEcran,
   Rangee,
-  TuileAjouter,
-  TuileAppareil,
 } from "../components/Fluent";
 import { BarreRam, ComparaisonMemoire, Trace } from "../components/graphiques";
 import { VncDirect } from "../components/Ecran";
@@ -58,7 +56,9 @@ import {
   octets,
   useRoute,
 } from "../outils";
+import { TableauAppareils } from "../components/TableauAppareils";
 import { GroupesEdges } from "../components/Groupes";
+import { ArrowLeft } from "lucide-react";
 import { Orbe, etatOrbe } from "../components/Orbe";
 import { RooflineAppareil } from "../components/Roofline";
 import { EtatTache, libelleTache, lienTache } from "./Accueil";
@@ -108,18 +108,26 @@ export function Appareils() {
         </div>
       </>
     );
+  const groupe = params.get("groupe");
+  const retour = (
+    <button type="button" onClick={() => (history.length > 1 ? history.back() : naviguer("/appareils"))} title={fr("Retour", "Back")}
+      className="-ml-1 mr-1 grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground">
+      <ArrowLeft size={18} />
+    </button>
+  );
+  if (!choisi && !groupe) return <div className="h-full overflow-auto"><TableauAppareils liste={liste} taches={taches} /></div>;
+  if (!choisi && groupe)
+    return (
+      <>
+        <Barre fil={retour} titre={fr("Groupes", "Groups")} />
+        <div className="page"><div className="contenu"><GroupesEdges appareils={liste} /></div></div>
+      </>
+    );
   return (
     <>
       {choisi ? (
         <Barre
-          fil={
-            <>
-              <a href="/appareils" onClick={(e) => lien(e, "/appareils")}>
-                {t("Appareils")}
-              </a>
-              <ChevronRight size={22} strokeWidth={2} className="tres-faible" />
-            </>
-          }
+          fil={retour}
           titre={choisi.nom}
         />
       ) : (
@@ -130,50 +138,10 @@ export function Appareils() {
           {choisi ? (
             <FicheAppareil key={choisi.id} a={choisi} />
           ) : (
-            <VueTuiles liste={liste} taches={taches} />
+            <TableauAppareils liste={liste} taches={taches} />
           )}
         </div>
       </div>
-    </>
-  );
-}
-
-// tous les appareils en tuiles, comme « Bluetooth et appareils »
-function VueTuiles({ liste, taches }: { liste: Appareil[]; taches: any }) {
-  const enLigne = liste.filter((a) => a.en_ligne).length;
-  return (
-    <>
-      <div className="tuiles">
-        {liste.map((a) => (
-          <TuileAppareil key={a.id} a={a} taches={taches} />
-        ))}
-        <TuileAjouter href="/appareils?ajouter=1" />
-      </div>
-      <GroupesEdges appareils={liste} />
-      <Groupe titre={fr("Réseau", "Network")}>
-        <Rangee
-          icone={<Network size={20} strokeWidth={1.6} />}
-          titre={fr("Connexion aux appareils", "Connection to devices")}
-          description={fr(
-            "Le PC appelle chaque appareil par SSH. Rien n'est ouvert sur votre PC.",
-            "The PC calls each device over SSH. Nothing is opened on your PC.",
-          )}
-          droite={
-            <span className="num">
-              {enLigne} / {liste.length} {fr("en ligne", "online")}
-            </span>
-          }
-        />
-        <Rangee
-          icone={<CircuitBoard size={20} strokeWidth={1.6} />}
-          titre={t("Ajouter un appareil")}
-          description={fr(
-            "Raspberry Pi, Jetson, Mac ou toute carte Linux avec SSH",
-            "Raspberry Pi, Jetson, Mac or any Linux board with SSH",
-          )}
-          href="/appareils?ajouter=1"
-        />
-      </Groupe>
     </>
   );
 }

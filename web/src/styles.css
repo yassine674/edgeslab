@@ -35,6 +35,7 @@
   --accent-ink: #0b1020;
   --focus: #ffffff;
   --ok: #6ccb5f;
+  --ok-fonce: #57c46c;
   --ok-soft: rgb(108 203 95 / 0.14);
   --warn: #fce100;
   --warn-soft: rgb(252 225 0 / 0.12);
@@ -96,6 +97,7 @@
   --accent-ink: #ffffff;
   --focus: #1a1a1a;
   --ok: #0f7b0f;
+  --ok-fonce: #08803a;
   --ok-soft: rgb(15 123 15 / 0.1);
   --warn: #9d5d00;
   --warn-soft: rgb(157 93 0 / 0.1);
@@ -4431,16 +4433,40 @@ a.ex-bouton { text-decoration: none; }
 .orbe-fondu canvas {
   display: block;
 }
-.o-hors {
-  opacity: 0.7;
+/* pastille : un disque teinté derrière l'orbe, et un halo qui respire quand l'edge travaille */
+.orbe::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--t) 6%, color-mix(in srgb, var(--foreground) 4%, transparent));
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--t) 14%, color-mix(in srgb, var(--foreground) 10%, transparent));
+  transition: background 300ms ease-out;
 }
+.orbe-actif::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--t) 35%, transparent);
+  animation: orbe-halo 1.8s cubic-bezier(0.23, 1, 0.32, 1) infinite;
+}
+@keyframes orbe-halo {
+  to { box-shadow: 0 0 0 6px transparent; }
+}
+.o-hors { opacity: 0.55; }
+.o-occupe { opacity: 0.5; }
+.o-occupe::before { background: none; box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--foreground) 22%, transparent); }
+
+.o-hors::before { background: none; box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--foreground) 18%, transparent); }
 @keyframes orbe-fondu {
   from {
     opacity: 0;
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .orbe-fondu {
+  .orbe-fondu,
+  .orbe-actif::after {
     animation: none;
   }
 }

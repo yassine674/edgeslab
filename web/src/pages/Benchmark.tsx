@@ -1,6 +1,6 @@
 // page Benchmark, dans le moule de Cherry Studio : la liste des benchmarks à gauche (comme des discussions),
 // l'espace de travail à droite (nouveau benchmark, détail d'un résultat, ou comparaison de plusieurs résultats)
-import { Check, FileDown, Flame, Gauge, GitCompareArrows, MessageSquareText, Plus, Send, SlidersHorizontal, X } from "lucide-react";
+import { Check, FileDown, ListFilter, Flame, Gauge, GitCompareArrows, MessageSquareText, Plus, Send, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, estLLM, toast, useEtat, type Tache } from "../api";
 import { DetailApi, ms, nb } from "../components/BenchApi";
@@ -85,19 +85,71 @@ export function Benchmark() {
     const a = x.appareil ? appareils[x.appareil] : undefined;
     return { nom: g ? g.nom : a?.nom || x.appareil || "?", logo: (t: number) => (g ? <IconeGroupe taille={t + 2} /> : <IconeEdge taille={t + 2} />) };
   };
+  const [filtre, setFiltre] = useState<{ cible?: string; question?: string; sansEchec?: boolean }>({});
+  const [menuFiltre, setMenuFiltre] = useState(false);
+  const qDe = (x: Tache) => (x.type === "benchmark_cnx" ? "vitesse" : QUESTION_DE[x.sous_type ?? ""]?.id ?? "vitesse");
+  const cibles = useMemo(() => { const m = new Map<string, ReturnType<typeof cible>>(); for (const x of liste) { const c = cible(x); if (!m.has(c.nom)) m.set(c.nom, c); } return [...m.values()]; }, [liste, groupes, connexions, appareils]);
+  const nbFiltres = (filtre.cible ? 1 : 0) + (filtre.question ? 1 : 0) + (filtre.sansEchec ? 1 : 0);
+  const visibles = liste.filter((x) => (!filtre.cible || cible(x).nom === filtre.cible) && (!filtre.question || qDe(x) === filtre.question) && (!filtre.sansEchec || (x.etat !== "erreur" && x.etat !== "annule")));
   const jours = useMemo(() => {
     const debut = new Date(); debut.setHours(0, 0, 0, 0);
     const d = debut.getTime() / 1000;
     const g: [string, Tache[]][] = [[fr("Aujourd'hui", "Today"), []], [fr("Hier", "Yesterday"), []], [fr("Cette semaine", "This week"), []], [fr("Plus ancien", "Older"), []]];
-    for (const x of liste) g[x.cree >= d ? 0 : x.cree >= d - 86400 ? 1 : x.cree >= d - 7 * 86400 ? 2 : 3][1].push(x);
+    for (const x of visibles) g[x.cree >= d ? 0 : x.cree >= d - 86400 ? 1 : x.cree >= d - 7 * 86400 ? 2 : 3][1].push(x);
     return g.filter(([, l]) => l.length);
-  }, [liste]);
+  }, [visibles]);
 
   return (
     <div className="flex h-full min-h-0">
       <aside className="flex w-[290px] shrink-0 flex-col border-r-[0.5px] border-border bg-foreground/[0.015]">
         <div className="flex items-center gap-2 px-4 pb-2 pt-5">
           <div className="flex-1 text-[17px] font-semibold tracking-[-0.01em]">Benchmark</div>
+          <div className="relative">
+            <button type="button" onClick={() => setMenuFiltre(!menuFiltre)} title={fr("Filtrer la liste", "Filter the list")}
+              className={`relative grid size-8 place-items-center rounded-full ${menuFiltre || nbFiltres ? "bg-foreground/[0.07] text-foreground" : "text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"}`}>
+              <ListFilter size={15} strokeWidth={1.75} />
+              {nbFiltres > 0 && <span className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center rounded-full bg-foreground text-[9.5px] font-semibold text-background">{nbFiltres}</span>}
+            </button>
+            {menuFiltre && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setMenuFiltre(false)} />
+                <div className="absolute left-1/2 top-10 z-50 w-[268px] -translate-x-1/2 rounded-2xl border-[0.5px] border-border bg-background p-2 shadow-[0_12px_40px_-8px_rgba(0,0,0,0.25)] dark:border-white/[0.1] dark:bg-[#1c1c1f]">
+                  <div className="px-2 pb-1 pt-1.5 text-[11px] text-muted-foreground">{fr("Appareil", "Device")}</div>
+                  {cibles.map((c) => {
+                    const on = filtre.cible === c.nom;
+                    return (
+                      <button key={c.nom} type="button" onClick={() => setFiltre({ ...filtre, cible: on ? undefined : c.nom })}
+                        className={`flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-left text-[13px] ${on ? "bg-foreground/[0.07]" : "hover:bg-foreground/[0.04]"}`}>
+                        <span className="grid size-6 place-items-center text-muted-foreground">{c.logo(14)}</span>
+                        <span className="flex-1 truncate">{c.nom}</span>
+                        <span className="text-[11.5px] tabular-nums text-muted-foreground">{liste.filter((x) => cible(x).nom === c.nom).length}</span>
+                        {on && <Check size={14} />}
+                      </button>
+                    );
+                  })}
+                  <div className="mx-2 my-1.5 h-px bg-border" />
+                  <div className="px-2 pb-1 text-[11px] text-muted-foreground">{fr("Test", "Test")}</div>
+                  <div className="grid grid-cols-2 gap-1">
+                    {QUESTIONS.map((q) => {
+                      const on = filtre.question === q.id;
+                      return (
+                        <button key={q.id} type="button" onClick={() => setFiltre({ ...filtre, question: on ? undefined : q.id })}
+                          className={`flex items-center gap-2 rounded-[10px] px-2 py-1.5 text-left text-[12.5px] ${on ? "bg-foreground/[0.07]" : "hover:bg-foreground/[0.04]"}`}>
+                          <LogoTest question={q.id} taille={20} /><span className="truncate">{({ conversation: fr("Conversation", "Conversation"), reglages: fr("Réglages", "Settings") } as Record<string, string>)[q.id] ?? q.nom()}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="mx-2 my-1.5 h-px bg-border" />
+                  <button type="button" onClick={() => setFiltre({ ...filtre, sansEchec: !filtre.sansEchec })} className="flex w-full items-center gap-2.5 rounded-[10px] px-2 py-1.5 text-[13px] hover:bg-foreground/[0.04]">
+                    <span className="flex-1 text-left">{fr("Masquer les échecs", "Hide failures")}</span>
+                    <span className={`relative h-[18px] w-[30px] rounded-full transition-colors ${filtre.sansEchec ? "bg-foreground" : "bg-foreground/15"}`}><span className={`absolute top-[2px] size-[14px] rounded-full bg-background transition-all ${filtre.sansEchec ? "left-[14px]" : "left-[2px]"}`} /></span>
+                  </button>
+                  {nbFiltres > 0 && <button type="button" onClick={() => setFiltre({})} className="mt-1 w-full rounded-[10px] px-2 py-1.5 text-[12.5px] text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground">{fr("Tout afficher", "Show all")}</button>}
+                </div>
+              </>
+            )}
+          </div>
           {!choix && <button type="button" onClick={() => setChoix([])} title={fr("Comparer des tests entre eux", "Compare tests side by side")}
             className="flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground"><GitCompareArrows size={15} strokeWidth={1.75} /> {fr("Comparer", "Compare")}</button>}
         </div>

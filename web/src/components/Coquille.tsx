@@ -146,7 +146,7 @@ function CoquillePleine({ children }: { children: ReactNode }) {
       label: g.nom,
       sectionTitle: i === 0 && !liste.length ? t("Vos edges") : undefined,
       description: `${g.membres.length} edges${g.memoire ? ` · ${octets(g.memoire)}` : ""}`,
-      suffix: <Orbe etat={g.membres.some((m) => appareils[m]?.activite) ? "pense" : g.membres.some((m) => appareils[m]?.en_ligne) ? "repos" : "hors"} />,
+      suffix: <Orbe etat={g.membres.some((m) => appareils[m]?.aide?.actif) ? "aide" : g.membres.some((m) => appareils[m]?.activite) ? "occupe" : g.membres.some((m) => appareils[m]?.en_ligne) ? "repos" : "hors"} />,
       statusLabel: `${g.membres.length} edges${g.memoire ? ` · ${octets(g.memoire)}` : ""}`,
       renderIcon: () => <span className="inline-flex size-5 items-center justify-center text-foreground-secondary"><IconeGroupe taille={18} /></span>,
       isActive: false,

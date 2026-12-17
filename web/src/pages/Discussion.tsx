@@ -721,7 +721,7 @@ function DiscussionOuverte({ id }: { id: string }) {
   // discussion servie par une connexion (API) : un pseudo-appareil toujours joignable, avec son logo et son nom
   const cnxD = nomConnexion(connexionsD, d.appareil);
   const editeurCnx = cnxD?.infos.modeles.find((m) => m.id === d.modele)?.editeur ?? undefined;
-  const a = String(d.appareil).startsWith("cnx:") ? { id: d.appareil, nom: cnxD?.nom ?? "API", en_ligne: true, connexion: cnxD ?? true } as any : appareils[d.appareil];
+  const a = String(d.appareil).startsWith("cnx:") ? { id: d.appareil, nom: cnxD?.nom ?? "API", en_ligne: true, connexion: cnxD ?? true, estApi: true } as any : appareils[d.appareil];
   const derniere = [...d.messages].reverse().find((m: any) => m.role === "assistant" && m.mesures);
   const vitesseLive = flux && flux.n > 2 ? (flux.n - 1) / ((performance.now() - flux.debut) / 1000) : null;
   const fiche = stock.find((m) => m.id === d.modele);
@@ -766,12 +766,12 @@ function DiscussionOuverte({ id }: { id: string }) {
               </div>
             )}
             {d.messages.map((m: any, i: number) => (
-              <Message key={m.id} m={m} appareil={d.appareil} modele={d.modele} format={fiche?.format} editeur={a?.connexion ? editeurCnx ?? "" : undefined}
+              <Message key={m.id} m={m} appareil={d.appareil} modele={d.modele} format={fiche?.format} editeur={a?.estApi ? editeurCnx ?? "" : undefined}
                 derniere={i === d.messages.length - 1 && !tache} relancer={relancer} />
             ))}
             {flux && (
               <div className="flex gap-3.5">
-                <span className="shrink-0">{a?.connexion ? <LogoDepot depot={d.modele ?? ""} editeur={editeurCnx || undefined} taille={28} /> : <LogoDepot depot={d.modele ?? ""} taille={28} />}</span>
+                <span className="shrink-0">{a?.estApi ? <LogoDepot depot={d.modele ?? ""} editeur={editeurCnx || undefined} taille={28} /> : <LogoDepot depot={d.modele ?? ""} taille={28} />}</span>
                 <div className="grid min-w-0 flex-1 gap-2">
                   {flux.edge && (
                     <div className="petit faible">
@@ -878,11 +878,11 @@ function DiscussionOuverte({ id }: { id: string }) {
                   <span className="truncate font-medium">{nomModele(d.modele)}</span>
                   {fiche?.format && !nomModele(d.modele).includes(fiche.format) && <span className="text-[11px] text-muted-foreground">{fiche.format}</span>}
                 </span>
-                {a?.connexion ? <a href="#" onClick={(e) => { e.preventDefault(); ouvrirConnexion(String(d.appareil).slice(4)); }} title={fr("Voir la connexion", "See the connection")}
+                {a?.estApi ? <a href="#" onClick={(e) => { e.preventDefault(); ouvrirConnexion(String(d.appareil).slice(4)); }} title={fr("Voir la connexion", "See the connection")}
                   className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] !text-foreground !no-underline hover:bg-accent"><MarqueConnexion genre={cnxD?.genre} />{a.nom}</a> : <MenuAppareils appareils={Object.values(appareils).filter((x: any) => x.statut === "approuve")} groupes={groupesD}
                   valeur={d.reglages?.groupe ? `groupe:${d.reglages.groupe}` : d.appareil} onChange={(v) => { if (!tache) changerCible(v); }} modele={d.modele} compat={null} />}
                 {d.reglages?.groupe && <ChoixCible d={d} apres={charger} actif={!tache} />}
-                {!d.reglages?.groupe && !a?.connexion && d.modele.includes(":") && (() => {
+                {!d.reglages?.groupe && !a?.estApi && d.modele.includes(":") && (() => {
                   const [depotD, formatD] = [d.modele.slice(0, d.modele.lastIndexOf(":")), d.modele.slice(d.modele.lastIndexOf(":") + 1)];
                   const url = `/modeles/optimiser?${new URLSearchParams({ depot: depotD, appareil: d.appareil, format: formatD, etape: "deployer", discussion: d.id })}`;
                   return <a href={url} onClick={(e) => lien(e, url)} title={fr("Changer les réglages de cette discussion", "Change this chat's settings")}
@@ -925,8 +925,8 @@ function DiscussionOuverte({ id }: { id: string }) {
         </div>
       </section>
 
-      {panneau && a?.connexion && <PanneauConnexion c={cnxD} d={d} derniere={derniere} vitesseLive={vitesseLive} fermer={() => basculerPanneau(false)} />}
-      {panneau && a && !a.connexion && <PanneauInference a={a} d={d} fiche={fiche} vitesseLive={vitesseLive} derniere={derniere} fermer={() => basculerPanneau(false)} />}
+      {panneau && a?.estApi && <PanneauConnexion c={cnxD} d={d} derniere={derniere} vitesseLive={vitesseLive} fermer={() => basculerPanneau(false)} />}
+      {panneau && a && !a.estApi && <PanneauInference a={a} d={d} fiche={fiche} vitesseLive={vitesseLive} derniere={derniere} fermer={() => basculerPanneau(false)} />}
     </div>
   );
 }

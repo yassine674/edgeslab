@@ -9,7 +9,7 @@ import type { Appareil, Tache } from "../api";
 import { langueActuelle } from "../i18n";
 import { etatEdge } from "../outils";
 
-export type EtatOrbe = "ecrit" | "teste" | "pense" | "charge" | "transfert" | "aide" | "repos" | "hors" | "erreur" | "attente";
+export type EtatOrbe = "ecrit" | "teste" | "pense" | "charge" | "transfert" | "aide" | "repos" | "hors" | "erreur" | "attente" | "occupe";
 
 type Ton = "accent" | "ok" | "muet" | "danger" | "alerte";
 
@@ -21,13 +21,14 @@ const VISUELS: Record<EtatOrbe, { orbe: OrbState; ton: Ton; vitesse: number; fig
   charge: { orbe: "working", ton: "accent", vitesse: 1.2 },         // charge un modèle en mémoire
   transfert: { orbe: "connecting", ton: "accent", vitesse: 1 },     // reçoit un fichier
   aide: { orbe: "weaving", ton: "ok", vitesse: 0.7 },               // porte des couches d'un modèle découpé
-  repos: { orbe: "breathing", ton: "ok", vitesse: 0.6, repos: true },
-  attente: { orbe: "shaping", ton: "alerte", vitesse: 0.8, repos: true },
+  repos: { orbe: "breathing", ton: "ok", vitesse: 0.32 },            // respiration lente et ample, sans à-coups
+  occupe: { orbe: "breathing", ton: "muet", vitesse: 1, fige: true }, // groupe dont un membre travaille seul : inutilisable             // respire lentement, sans s'arrêter
+  attente: { orbe: "shaping", ton: "alerte", vitesse: 0.6 },
   hors: { orbe: "searching", ton: "muet", vitesse: 0.5, repos: true },
   erreur: { orbe: "breathing", ton: "danger", vitesse: 1, fige: true },
 };
 
-const JETONS: Record<Ton, string> = { accent: "--el-accent", ok: "--ok", muet: "--ink-3", danger: "--danger", alerte: "--warn" };
+const JETONS: Record<Ton, string> = { accent: "--el-accent", ok: "--ok-fonce", muet: "--ink-3", danger: "--danger", alerte: "--warn" };
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
@@ -57,6 +58,7 @@ export function libelleOrbe(e: EtatOrbe): string {
     hors: fr("Hors connexion", "Offline"),
     erreur: fr("Erreur", "Error"),
     attente: fr("En attente d'approbation", "Waiting for approval"),
+    occupe: fr("Indisponible : un membre travaille seul", "Unavailable: a member is busy on its own"),
   }[e];
 }
 
@@ -120,7 +122,7 @@ function useImmobile(etat: EtatOrbe, repos: boolean, ms = 5000) {
 }
 
 /** taille : 20 (dans le texte), 32 (petit avatar) ou 64 (avatar) — les trois réglages de la bibliothèque. */
-export function Orbe({ etat, taille = 20, titre }: { etat: EtatOrbe; taille?: 20 | 32 | 64; titre?: string }) {
+export function Orbe({ etat, taille = 20, titre, epaisseur }: { etat: EtatOrbe; taille?: 20 | 32 | 64; titre?: string; epaisseur?: number }) {
   const v = VISUELS[etat];
   const hote = useRef<HTMLSpanElement>(null);
   const teinte = useTeinte(hote, JETONS[v.ton]);
@@ -128,11 +130,18 @@ export function Orbe({ etat, taille = 20, titre }: { etat: EtatOrbe; taille?: 20
   const immobile = useImmobile(etat, !!v.repos);
   const nom = titre ?? libelleOrbe(etat);
   return (
-    <span ref={hote} className={`orbe o-${etat}`} style={{ width: taille, height: taille }} role="img" aria-label={nom} title={nom}>
+    <span ref={hote} className={`orbe o-${etat} ${v.ton === "accent" ? "orbe-actif" : ""}`} style={{ width: taille, height: taille, ["--t" as any]: `var(${JETONS[v.ton]})` }} role="img" aria-label={nom} title={nom}>
       {teinte && (
         <span key={`${v.orbe}-${v.ton}`} className="orbe-fondu">
-          <ThinkingOrb aria-hidden state={v.orbe} size={taille} color={teinte} speed={v.vitesse}
-                       dotSize={taille === 20 ? 1.3 : taille === 32 ? 1.15 : 1} paused={!!v.fige || reduit || immobile} />
+          {(() => {
+            // préréglage 64 avec moitié moins de points (≈ 55 au lieu de 110), réduit à la taille voulue
+            const base = 64, k = taille === 20 ? 1.18 : 1.3;
+            return (
+              <span style={{ position: "absolute", width: base, height: base, left: (taille - base) / 2, top: (taille - base) / 2, transform: `scale(${(taille * k) / base})` }}>
+                <ThinkingOrb aria-hidden state={v.orbe} size={64} color={teinte} speed={v.vitesse} dotSize={epaisseur ?? (taille === 20 ? 1.4 : 1.6)} opts={v.orbe === "breathing" ? { segs: 40 } : undefined} paused={!!v.fige || reduit || immobile} />
+              </span>
+            );
+          })()}
         </span>
       )}
     </span>

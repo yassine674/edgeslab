@@ -250,7 +250,7 @@ function EnCours({ taches, appareils, approuves }: { taches: Tache[]; appareils:
   );
 }
 
-function Tuile({ href, logo, nom, detail, point, pale, auClic }: { auClic?: () => void; href: string; logo: React.ReactNode; nom: string; detail: string; point?: "ok" | "occupe" | "hors"; pale?: boolean }) {
+export function Tuile({ href, logo, nom, detail, point, pale, auClic }: { auClic?: () => void; href: string; logo: React.ReactNode; nom: string; detail: string; point?: "ok" | "occupe" | "hors"; pale?: boolean }) {
   return (
     <a href={href} onClick={(e) => { if (auClic) { e.preventDefault(); auClic(); } else lien(e, href); }}
       className={`flex flex-col items-center gap-2 rounded-2xl px-1 py-2 text-center transition-transform duration-200 hover:scale-105 active:scale-95 ${pale ? "opacity-55" : ""}`}>
