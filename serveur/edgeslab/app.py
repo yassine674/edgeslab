@@ -1,3 +1,4 @@
+import socket
 # serveur EdgesLab (sur le PC, dans Docker) : API pour l'interface web (seulement sur ce PC),
 # et liaison avec les appareils, que le PC appelle lui-même par SSH (voir appareils.py).
 import asyncio
@@ -757,6 +758,7 @@ async def api_tailscale_appareils():
         edge = next((a for a in edges if ((a.get("connexion") or {}).get("tailscale") == m["ip"] and m["ip"])
                      or (a["nom"] or "").lower() == (m["nom"] or "").lower()), None)
         m["edge"] = {"id": edge["id"], "nom": edge["nom"]} if edge else None
+        m["ce_pc"] = (m.get("hote") or m["nom"] or "").lower() == socket.gethostname().lower()
     return {"appareils": machines}
 
 

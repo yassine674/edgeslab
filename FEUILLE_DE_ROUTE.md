@@ -632,3 +632,13 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Cibles : edges, groupes (Vitesse seulement), machines API (Vitesse, essais 1/3/5).
 - [x] Comparer : cocher 2 résultats ou plus, tableau côte à côte, meilleure valeur en gras, écart en %.
 - [ ] Nettoyer le code mort : Lanceur (Tests.tsx), Resultats (Tableau.tsx) (le rapport PDF est dans l'en-tête de la liste).
+
+## Refonte Appareils et suite (2026-12-17)
+- [x] Page Appareils au moule de l'accueil : tuiles Edges / Groupes / Machines API, bouton retour
+- [x] Bouton Tailscale en haut à droite : machines du tailnet, sinon lien vers Comptes et clés
+- [ ] Fiche d'un edge (page de l'appareil) au nouveau style
+- [ ] Fiche d'un groupe (remplace l'ancien bloc de gestion)
+- [ ] Fenêtres « Ajouter » : edge, groupe, machine API
+- [ ] Refonte des Paramètres
+- [ ] Guide d'utilisation : bouton dans Paramètres, affiché au prochain lancement, captures de simulations
+- [ ] Maquette d'une autre organisation de la page Appareils (proposition, sans toucher la page)
