@@ -220,6 +220,7 @@ function Sante({ a }: { a: Appareil }) {
 
 // un appareil, comme la page « Système » : le mini écran et ses chiffres, puis les réglages
 function FicheAppareil({ a }: { a: Appareil }) {
+  const [onglet, setOnglet] = useState<"apercu" | "inference" | "connexion" | "appareil">("apercu");
   useLangue();
   const appareils = useEtat((e) => e.appareils);
   const taches = useEtat((e) => e.taches);
@@ -496,6 +497,16 @@ function FicheAppareil({ a }: { a: Appareil }) {
         </a>
       )}
 
+      <div className="mt-6 mb-1">
+        <span className="inline-flex rounded-full bg-foreground/[0.05] p-[3px]">
+          {([["apercu", fr("Aperçu", "Overview")], ["inference", fr("Inférence", "Inference")], ["connexion", fr("Connexion", "Connection")], ["appareil", fr("Appareil", "Device")]] as const).map(([k, n]) => (
+            <button key={k} type="button" onClick={() => setOnglet(k)}
+              className={`rounded-full px-4 py-1.5 text-[13px] transition-colors ${onglet === k ? "bg-background font-medium text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:bg-white/[0.12]" : "text-muted-foreground hover:text-foreground"}`}>{n}</button>
+          ))}
+        </span>
+      </div>
+
+      {onglet === "apercu" && <>
       <Groupe titre={fr("En direct", "Live")}>
         {a.en_ligne && <Sante a={a} />}
         {a.en_ligne && a.moteur?.etat === "pret" && a.moteur.modele && <RooflineAppareil appareil={a.id} modele={a.moteur.modele} />}
@@ -697,10 +708,12 @@ function FicheAppareil({ a }: { a: Appareil }) {
         />
         <InterfaceEdge a={a} />
       </Groupe>
+      <div className="mt-4"><Analyser a={a} /></div>
+      </>}
 
-      <RoutesAppareil a={a} />
+      {onglet === "connexion" && <RoutesAppareil a={a} />}
 
-      <Groupe titre={fr("Inférence", "Inference")}>
+      {onglet === "inference" && <Groupe titre={fr("Inférence", "Inference")}>
         <Depliable
           icone={<Cpu size={20} strokeWidth={1.6} />}
           titre={fr("Moteur d'inférence", "Inference engine")}
@@ -868,17 +881,9 @@ function FicheAppareil({ a }: { a: Appareil }) {
             </div>
           </Depliable>
         )}
-      </Groupe>
+      </Groupe>}
 
-      <div className="actions-appareil" role="group" aria-label={fr("Actions", "Actions")}>
-        <button className="btn petit" onClick={() => naviguer("/discuter")}>{fr("Discuter", "Chat")}</button>
-        <button className="btn petit" onClick={() => naviguer("/tests")}>{fr("Tester et optimiser", "Test and optimise")}</button>
-        <button className="btn petit" onClick={() => naviguer("/modeles")}>{fr("Choisir un modèle", "Pick a model")}</button>
-        <Analyser a={a} />
-        <button className="btn petit fantome" onClick={() => naviguer("/resultats")}>{fr("Résultats", "Results")}</button>
-      </div>
-
-      <Groupe titre={fr("Appareil", "Device")}>
+      {onglet === "appareil" && <Groupe titre={fr("Appareil", "Device")}>
         <Depliable
           icone={<CircuitBoard size={20} strokeWidth={1.6} />}
           titre={t("Matériel")}
@@ -987,7 +992,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
             </button>
           }
         />
-      </Groupe>
+      </Groupe>}
     </>
   );
 }
