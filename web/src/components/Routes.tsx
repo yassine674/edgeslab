@@ -1,10 +1,11 @@
 // Connexion d'un appareil : toutes les routes que le PC peut prendre pour le joindre (réseau local, à travers un
 // autre appareil, iroh, accueil du PC), leur état mesuré, et le choix : automatique, la plus rapide, la plus sûre,
 // ou une route précise. Le serveur (routes.py) bascule tout seul selon ce choix.
-import { Cable, Globe, Network, RefreshCw, Waypoints, Wifi } from "lucide-react";
+import { Cable, Globe, Network, RefreshCw, Wifi } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { api, toast, useEtat, type Appareil } from "../api";
-import { Depliable, Groupe } from "./Fluent";
+import { Groupe } from "./Fluent";
+import { TrajetEdge } from "./FicheEdge";
 
 const fr = (f: string, e: string) => (document.documentElement.lang === "en" ? e : f);
 
@@ -98,9 +99,12 @@ const SURETE = [
   [fr("Adresse publique", "Public address"), "juste"],
 ] as const;
 
+function LogoTailscale() {
+  return <svg viewBox="0 0 24 24" width={18} height={18} fill="currentColor">{[[5,5,.35],[12,5,.35],[19,5,.35],[5,12,1],[12,12,1],[19,12,1],[5,19,.35],[12,19,1],[19,19,.35]].map(([x,y,o])=><circle key={`${x}${y}`} cx={x} cy={y} r={2.6} opacity={o}/>)}</svg>;
+}
 function Icone({ type }: { type: Route["type"] }) {
-  const p = { size: 16, strokeWidth: 1.7 };
-  return type === "direct" ? <Cable {...p} /> : type === "via" ? <Waypoints {...p} /> : type === "iroh" || type === "tailscale" ? <Network {...p} /> : <Globe {...p} />;
+  const p = { size: 18, strokeWidth: 1.6 };
+  return type === "direct" ? <Wifi {...p} /> : type === "via" ? <Cable {...p} /> : type === "tailscale" ? <LogoTailscale /> : type === "iroh" ? <Network {...p} /> : <Globe {...p} />;
 }
 
 export function RoutesAppareil({ a }: { a: Appareil }) {
@@ -136,18 +140,12 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
 
   return (
     <Groupe titre={fr("Connexion", "Connection")}>
-      <Depliable
-        icone={<Waypoints size={20} strokeWidth={1.6} />}
-        titre={active ? libelleRoute(active, nom) : fr("Aucune route active", "No active route")}
-        description={
-          active
-            ? [active.mesure?.latence_ms != null ? `${active.mesure.latence_ms} ms` : null, active.mesure?.debit_mbps ? `${active.mesure.debit_mbps} Mbit/s` : null,
-               preferee ? fr("route préférée", "preferred route") : fr("automatique : la plus rapide", "automatic: the fastest")]
-                .filter(Boolean).join(" · ")
-            : fr("Reconnexion automatique, toutes les routes sont guettées", "Reconnecting automatically, every route is watched")
-        }
-        ouvert={!active}
-      >
+      <TrajetEdge a={a} active={active} />
+      <div className="mb-2.5 mt-7 flex items-baseline gap-2">
+        <h2 className="m-0 text-[14px] font-semibold">{fr("Moyens de connexion", "Ways to connect")}</h2>
+        <span className="text-[12px] text-muted-foreground">{active ? (preferee ? fr("route préférée", "preferred route") : fr("automatique : la plus rapide qui répond", "automatic: the fastest that answers")) : fr("reconnexion automatique, toutes les routes sont guettées", "reconnecting automatically, every route is watched")}</span>
+      </div>
+      <div className="rt-carte">
         <div className="rt">
           {preferee && (
             <div className="rt-tete">
@@ -252,7 +250,7 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
             {e.journal.length > 0 && <span>{fr("Dernier changement", "Last change")} {new Date(e.journal[e.journal.length - 1].t * 1000).toLocaleTimeString()}</span>}
           </p>
         </div>
-      </Depliable>
+      </div>
     </Groupe>
   );
 }

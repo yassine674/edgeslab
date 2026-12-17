@@ -636,7 +636,7 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 ## Refonte Appareils et suite (2026-12-17)
 - [x] Page Appareils au moule de l'accueil : tuiles Edges / Groupes / Machines API, bouton retour
 - [x] Bouton Tailscale en haut à droite : machines du tailnet, sinon lien vers Comptes et clés
-- [ ] Fiche d'un edge (page de l'appareil) au nouveau style
+- [x] Fiche d'un edge (page de l'appareil) au nouveau style
 - [ ] Fiche d'un groupe (remplace l'ancien bloc de gestion)
 - [ ] Fenêtres « Ajouter » : edge, groupe, machine API
 - [ ] Refonte des Paramètres

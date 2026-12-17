@@ -50,7 +50,7 @@ function CauseRacine({ causes, nb }: { causes?: Causes | null; nb: number }) {
 }
 
 // Explication en mots par le modèle déjà chargé sur l'edge (serveur/edgeslab/explication.py) : il ne voit que le diagnostic.
-function Explication({ appareil, liste, causes }: { appareil: string; liste: Constat[]; causes?: Causes | null }) {
+export function Explication({ appareil, liste, causes }: { appareil: string; liste: Constat[]; causes?: Causes | null }) {
   const [texte, setTexte] = useState<string | null>(null);
   const [diagnostic, setDiagnostic] = useState("");
   const [ecarts, setEcarts] = useState<string[]>([]);

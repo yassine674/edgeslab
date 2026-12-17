@@ -1,9 +1,5 @@
 import {
-  Activity,
-  HeartPulse,
-  Boxes,
   ChevronRight,
-  CircuitBoard,
   Cpu,
   Gauge,
   History,
@@ -26,28 +22,26 @@ import {
   suivreTache,
   toast,
   useEtat,
-  useSeries,
   type Appareil,
 } from "../api";
-import { Barre, Fait } from "../components/commun";
+import { Barre } from "../components/commun";
 import { Analyser } from "../components/Analyse";
 import { RoutesAppareil } from "../components/Routes";
 import { InterfaceEdge } from "../components/InterfaceEdge";
-import { Constats, compteConstats } from "../components/Constats";
 import {
   Depliable,
   Groupe,
   MiniEcran,
   Rangee,
 } from "../components/Fluent";
-import { BarreRam, ComparaisonMemoire, Trace } from "../components/graphiques";
+import { ComparaisonMemoire, Trace } from "../components/graphiques";
+import { InfosEdge, ModelesEdge, SanteEdge, SuiviEdge, Titre } from "../components/FicheEdge";
 import { VncDirect } from "../components/Ecran";
 import { t, useLangue } from "../i18n";
 import {
   depuis,
   entier,
   etatEdge,
-  identite,
   libelleEtat,
   lien,
   naviguer,
@@ -146,7 +140,7 @@ export function Appareils() {
   );
 }
 
-function MesureCarte({
+export function MesureCarte({
   titre,
   valeur,
   serie,
@@ -178,53 +172,11 @@ function MesureCarte({
   );
 }
 
-// santé en direct : ce qui freine l'appareil en ce moment (30 dernières secondes de mesures)
-function Sante({ a }: { a: Appareil }) {
-  const liste = a.sante ?? [];
-  const compte = compteConstats(liste);
-  return (
-    <Depliable
-      key={compte ? "a-signaler" : "rien"}
-      icone={<HeartPulse size={20} strokeWidth={1.6} />}
-      titre={t("Santé de l'appareil")}
-      description={
-        compte
-          ? liste[0].titre
-          : fr(
-              "Ni swap, ni bridage, ni sous-tension, tous les cœurs actifs",
-              "No swap, no throttling, no undervoltage, all cores online",
-            )
-      }
-      droite={
-        compte ? (
-          <span className={`etiquette ${compte.classe}`}>{compte.texte}</span>
-        ) : (
-          <span className="etiquette ok">{t("Rien à signaler")}</span>
-        )
-      }
-      ouvert={!!compte}
-    >
-      {compte ? (
-        <Constats liste={liste} appareil={a.id} />
-      ) : (
-        <p className="faible petit" style={{ margin: 0 }}>
-          {fr(
-            "EdgesLab surveille la mémoire (swap, pages du modèle relues depuis la carte SD), la chaleur, l'alimentation, les cœurs et la fréquence du processeur, et le moteur.",
-            "EdgesLab watches memory (swap, model pages re-read from the SD card), heat, power supply, CPU cores and frequency, and the engine.",
-          )}
-        </p>
-      )}
-    </Depliable>
-  );
-}
-
-// un appareil, comme la page « Système » : le mini écran et ses chiffres, puis les réglages
 function FicheAppareil({ a }: { a: Appareil }) {
-  const [onglet, setOnglet] = useState<"apercu" | "inference" | "connexion" | "appareil">("apercu");
+  const [onglet, setOnglet] = useState<"apercu" | "connexion" | "infos">("apercu");
   useLangue();
   const appareils = useEtat((e) => e.appareils);
   const taches = useEtat((e) => e.taches);
-  const serie = useSeries(a.id);
   const [details, setDetails] = useState<any>(null);
   const [partage, setPartage] = useState(false);
   const [plein, setPlein] = useState(0);
@@ -278,7 +230,6 @@ function FicheAppareil({ a }: { a: Appareil }) {
   const m = a.mesure;
   const mat = a.materiel ?? {};
   const e = etatEdge(a, taches);
-  const teinte = identite(a.id);
 
   useEffect(() => {
     api(`/api/appareils/${a.id}`)
@@ -291,8 +242,6 @@ function FicheAppareil({ a }: { a: Appareil }) {
     .sort((x, y) => y.cree - x.cree)
     .slice(0, 12);
   const enCours = historique.find((x) => x.etat === "en_cours");
-  const modeles = a.modeles_locaux ?? [];
-  const tailleModeles = modeles.reduce((s, x) => s + (x.taille || 0), 0);
   const liaison =
     a.liaison?.type === "passerelle" || a.liaison?.type === "via"
       ? `${fr("câble", "cable")} · ${appareils[a.liaison.via!]?.nom ?? a.liaison.via ?? ""}`
@@ -390,13 +339,23 @@ function FicheAppareil({ a }: { a: Appareil }) {
             {a.liaison?.type === "direct" && a.liaison.adresse ? ` (${a.liaison.adresse})` : ""}
           </div>
           {a.en_ligne && a.statut === "approuve" && (
-            <div style={{ display: "flex", gap: 8, marginTop: 14 }}>
-              <a className="btn principal" href={`/discuter?appareil=${a.id}`} onClick={(ev) => lien(ev, `/discuter?appareil=${a.id}`)}>
+            <div className="mt-3.5 flex flex-wrap gap-2">
+              <a className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] transition-colors disabled:opacity-40 bg-foreground font-medium text-background hover:opacity-90" href={`/discuter?appareil=${a.id}`} onClick={(ev) => lien(ev, `/discuter?appareil=${a.id}`)}>
                 {t("Discuter")}
               </a>
-              <a className="btn" href={`/benchmark/tester?appareil=${a.id}`} onClick={(ev) => lien(ev, `/benchmark/tester?appareil=${a.id}`)}>
+              <a className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] transition-colors disabled:opacity-40 bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]" href={`/benchmark/tester?appareil=${a.id}`} onClick={(ev) => lien(ev, `/benchmark/tester?appareil=${a.id}`)}>
                 {t("Tester")}
               </a>
+              <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] transition-colors disabled:opacity-40 bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]" disabled={!bureau} title={!bureau ? fr("Aucun bureau détecté sur cet appareil", "No desktop detected on this device") : t("Le partage ne tourne que pendant que ce panneau est ouvert.")}
+                onClick={() => setPartage(!partage)}>
+                <MonitorPlay size={15} strokeWidth={1.7} />{partage ? fr("Arrêter le partage", "Stop sharing") : fr("Partager l'écran", "Share screen")}
+              </button>
+              {gui?.gestionnaire && (
+                <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full px-4 text-[13px] transition-colors disabled:opacity-40 bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]" disabled={guiOccupe} onClick={basculerGui}
+                  title={guiErreur || (gui.actif ? fr("L'éteindre libère jusqu'à 500 Mo pour le modèle ; l'écran devient noir.", "Turning it off frees up to 500 MB for the model; the screen goes black.") : fr("Éteinte : la mémoire est pour le modèle.", "Off: memory is reserved for the model."))}>
+                  <Monitor size={15} strokeWidth={1.7} />{guiOccupe ? "…" : gui.actif ? fr("Éteindre le bureau", "Desktop off") : fr("Allumer le bureau", "Desktop on")}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -499,7 +458,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
 
       <div className="mt-6 mb-1">
         <span className="inline-flex rounded-full bg-foreground/[0.05] p-[3px]">
-          {([["apercu", fr("Aperçu", "Overview")], ["inference", fr("Inférence", "Inference")], ["connexion", fr("Connexion", "Connection")], ["appareil", fr("Appareil", "Device")]] as const).map(([k, n]) => (
+          {([["apercu", fr("Aperçu", "Overview")], ["connexion", fr("Connexion", "Connection")], ["infos", fr("Informations", "Information")]] as const).map(([k, n]) => (
             <button key={k} type="button" onClick={() => setOnglet(k)}
               className={`rounded-full px-4 py-1.5 text-[13px] transition-colors ${onglet === k ? "bg-background font-medium text-foreground shadow-[0_1px_3px_rgba(0,0,0,0.12)] dark:bg-white/[0.12]" : "text-muted-foreground hover:text-foreground"}`}>{n}</button>
           ))}
@@ -507,9 +466,12 @@ function FicheAppareil({ a }: { a: Appareil }) {
       </div>
 
       {onglet === "apercu" && <>
-      <Groupe titre={fr("En direct", "Live")}>
-        {a.en_ligne && <Sante a={a} />}
-        {a.en_ligne && a.moteur?.etat === "pret" && a.moteur.modele && <RooflineAppareil appareil={a.id} modele={a.moteur.modele} />}
+      <Titre>{fr("Suivi", "Monitoring")}</Titre>
+      {a.en_ligne && m ? <SuiviEdge a={a} /> : <p className="faible petit">{fr("Les mesures reviennent dès que l'appareil se reconnecte.", "Measurements come back as soon as the device reconnects.")}</p>}
+      {a.en_ligne && <><Titre droite={(a.sante ?? []).length ? `${(a.sante ?? []).length} ${fr("points", "points")}` : undefined}>{t("Santé de l'appareil")}</Titre><SanteEdge a={a} /></>}
+      <Titre droite={`${(a.modeles_locaux ?? []).length}`}>{fr("Modèles sur l'appareil", "Models on the device")}</Titre>
+      <ModelesEdge a={a} />
+      <Groupe titre={fr("Outils", "Tools")}>
         {a.aide && (
           <Rangee
             icone={<Network size={20} strokeWidth={1.6} />}
@@ -517,126 +479,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
             description={`ggml-rpc-server · ${a.aide.hote}:${a.aide.port}${a.mesure?.aide_rss ? ` · ${octets(a.mesure.aide_rss)}` : ""}`}
           />
         )}
-        <Depliable
-          icone={<Activity size={20} strokeWidth={1.6} />}
-          titre={t("Mesures en direct")}
-          description={
-            a.en_ligne
-              ? fr(
-                  "Mémoire, processeur, température, puissance, chaque seconde",
-                  "Memory, CPU, temperature, power, every second",
-                )
-              : `${t("Hors connexion")} · ${depuis(a.vu)}`
-          }
-          ouvert={a.en_ligne}
-        >
-          {a.en_ligne && m ? (
-            <>
-              <div style={{ display: "grid", gap: 8 }}>
-                <span className="num" style={{ fontSize: 15, fontWeight: 600 }}>
-                  {octets(m.ram_utilisee)}{" "}
-                  <span className="tres-faible" style={{ fontWeight: 420 }}>
-                    / {octets(m.ram_totale)}
-                  </span>
-                </span>
-                <BarreRam utilisee={m.ram_utilisee} totale={m.ram_totale} />
-              </div>
-              <div className="mesures-grille">
-                <MesureCarte
-                  titre={t("Mémoire")}
-                  valeur={octets(m.ram_utilisee)}
-                  serie={serie.map((x) => x.ram_utilisee)}
-                  max={m.ram_totale}
-                  couleur={teinte}
-                />
-                <MesureCarte
-                  titre={t("Processeur")}
-                  valeur={`${entier(m.cpu_pct)} %`}
-                  serie={serie.map((x) => x.cpu_pct)}
-                  max={100}
-                  couleur={teinte}
-                />
-                {m.gpu_pct != null && (
-                  <MesureCarte
-                    titre={t("GPU")}
-                    valeur={`${entier(m.gpu_pct)} %`}
-                    serie={serie.map((x) => x.gpu_pct)}
-                    max={100}
-                    couleur={teinte}
-                  />
-                )}
-                {m.temp_c != null && (
-                  <MesureCarte
-                    titre={t("Température")}
-                    valeur={`${nombre(m.temp_c, 1)} °C`}
-                    serie={serie.map((x) => x.temp_c)}
-                    couleur={m.temp_c >= 80 ? "var(--danger)" : teinte}
-                  />
-                )}
-                {m.puissance_w != null && (
-                  <MesureCarte
-                    titre={t("Puissance")}
-                    valeur={`${nombre(m.puissance_w, 2)} W`}
-                    serie={serie.map((x) => x.puissance_w)}
-                    couleur={teinte}
-                  />
-                )}
-                <MesureCarte
-                  titre={t("Swap")}
-                  valeur={octets(m.swap_utilise)}
-                  serie={serie.map((x) => x.swap_utilise)}
-                  couleur={
-                    // rouge seulement si le swap travaille (diagnostic), pas pour un vieux swap immobile
-                    a.sante?.some((c) => c.code === "swap")
-                      ? "var(--danger)"
-                      : "var(--ink-3)"
-                  }
-                />
-              </div>
-              {m.alertes && m.alertes.length > 0 && (
-                <div className="erreur-bloc">{m.alertes.join(" · ")}</div>
-              )}
-            </>
-          ) : (
-            <p className="faible petit">
-              {fr(
-                "Les mesures reviennent dès que l'appareil se reconnecte.",
-                "Measurements come back as soon as the device reconnects.",
-              )}
-            </p>
-          )}
-        </Depliable>
-        {gui?.gestionnaire && (
-          <Rangee
-            icone={<Monitor size={20} strokeWidth={1.6} />}
-            titre={fr("Interface graphique", "Graphical interface")}
-            description={
-              guiErreur ||
-              (gui.actif
-                ? fr(
-                    "Allumée. L'éteindre libère jusqu'à 500 Mo de mémoire pour le modèle ; l'écran de l'appareil devient noir.",
-                    "On. Turning it off frees up to 500 MB of memory for the model; the device screen goes black.",
-                  )
-                : fr(
-                    "Éteinte : la mémoire est pour le modèle. Rallumez-la pour voir l'écran.",
-                    "Off: memory is reserved for the model. Turn it on to see the screen.",
-                  ))
-            }
-            droite={
-              <button
-                className="btn"
-                disabled={!a.en_ligne || guiOccupe}
-                onClick={basculerGui}
-              >
-                {guiOccupe
-                  ? "…"
-                  : gui.actif
-                    ? fr("Éteindre", "Turn off")
-                    : fr("Allumer", "Turn on")}
-              </button>
-            }
-          />
-        )}
+        {m?.alertes && m.alertes.length > 0 && <div className="erreur-bloc">{m.alertes.join(" · ")}</div>}
         <Rangee
           icone={<Gauge size={20} strokeWidth={1.6} />}
           titre={fr("Libérer la mémoire", "Free up memory")}
@@ -678,34 +521,6 @@ function FicheAppareil({ a }: { a: Appareil }) {
             </>
           }
         />
-        <Rangee
-          icone={<MonitorPlay size={20} strokeWidth={1.6} />}
-          titre={t("Partage d'écran")}
-          description={
-            !mat.ecran?.bureau && !mat.ecran?.vnc_actif
-              ? fr(
-                  "Aucun bureau détecté sur cet appareil",
-                  "No desktop detected on this device",
-                )
-              : t("Le partage ne tourne que pendant que ce panneau est ouvert.")
-          }
-          droite={
-            <button
-              className="btn"
-              disabled={!a.en_ligne || !bureau}
-              onClick={() => {
-                setPartage(!partage);
-                document
-                  .querySelector(".page")
-                  ?.scrollTo({ top: 0, behavior: "smooth" });
-              }}
-            >
-              {partage
-                ? fr("Arrêter le partage", "Stop sharing")
-                : t("Voir l'écran")}
-            </button>
-          }
-        />
         <InterfaceEdge a={a} />
       </Groupe>
       <div className="mt-4"><Analyser a={a} /></div>
@@ -713,8 +528,14 @@ function FicheAppareil({ a }: { a: Appareil }) {
 
       {onglet === "connexion" && <RoutesAppareil a={a} />}
 
-      {onglet === "inference" && <Groupe titre={fr("Inférence", "Inference")}>
+      {onglet === "infos" && <>
+      <InfosEdge a={a} accel={accel} />
+      <Titre droite={`${(a.modeles_locaux ?? []).length}`}>{fr("Modèles sur l'appareil", "Models on the device")}</Titre>
+      <ModelesEdge a={a} />
+      {a.en_ligne && a.moteur?.etat === "pret" && a.moteur.modele && <RooflineAppareil appareil={a.id} modele={a.moteur.modele} />}
+      <Groupe titre={fr("Inférence", "Inference")}>
         <Depliable
+          ouvert
           icone={<Cpu size={20} strokeWidth={1.6} />}
           titre={fr("Moteur d'inférence", "Inference engine")}
           description={
@@ -722,7 +543,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
               ? `${a.moteur_choisi.titre ?? a.moteur_choisi.variante} · ${a.moteur_choisi.ok ? fr("essayé sur l'appareil", "tried on the device") : fr("ne démarre pas", "does not start")}`
               : fr("Aucun moteur choisi", "No engine chosen")
           }
-          ouvert={!!a.moteur_choisi && !a.moteur_choisi.ok}
+          
         >
           <MoteurChoisi a={a} />
         </Depliable>
@@ -765,53 +586,9 @@ function FicheAppareil({ a }: { a: Appareil }) {
             ) : undefined
           }
         />
-        <Depliable
-          icone={<Boxes size={20} strokeWidth={1.6} />}
-          titre={t("Modèles sur l'appareil")}
-          description={
-            modeles.length
-              ? `${modeles.length} ${fr("fichiers", "files")} · ${octets(tailleModeles)}`
-              : fr("Aucun modèle pour l'instant", "No model yet")
-          }
-        >
-          {modeles.length === 0 && (
-            <p className="tres-faible petit">{t("Rien à afficher.")}</p>
-          )}
-          {modeles.map((x) => (
-            <div
-              key={x.chemin}
-              style={{
-                display: "grid",
-                gridTemplateColumns: "minmax(0, 1fr) auto auto",
-                gap: 12,
-                alignItems: "center",
-              }}
-            >
-              <span className="mono petit" style={{ overflowWrap: "anywhere" }}>
-                {x.chemin.split("/").pop()}
-              </span>
-              <span className="num faible petit">{octets(x.taille)}</span>
-              <button
-                className="btn fantome petit icone"
-                aria-label={t("Effacer")}
-                title={t("Effacer")}
-                onClick={async () => {
-                  try {
-                    await api(`/api/appareils/${a.id}/supprimer_modele`, {
-                      corps: { dossier: x.chemin.split("/")[0] },
-                    });
-                  } catch (err: any) {
-                    toast(err.message, "erreur");
-                  }
-                }}
-              >
-                <Trash2 size={14} />
-              </button>
-            </div>
-          ))}
-        </Depliable>
         {(details?.observations ?? []).length > 0 && (
           <Depliable
+          ouvert
             icone={<Scale size={20} strokeWidth={1.6} />}
             titre={t("Estimation contre mesure")}
             description={`${details.observations.length} ${fr("comparaisons de la mémoire estimée et mesurée", "estimated vs measured memory comparisons")}`}
@@ -881,66 +658,11 @@ function FicheAppareil({ a }: { a: Appareil }) {
             </div>
           </Depliable>
         )}
-      </Groupe>}
+      </Groupe>
 
-      {onglet === "appareil" && <Groupe titre={fr("Appareil", "Device")}>
+      <Groupe titre={fr("Appareil", "Device")}>
         <Depliable
-          icone={<CircuitBoard size={20} strokeWidth={1.6} />}
-          titre={t("Matériel")}
-          description={`${a.fiche.nom_carte} · ${octets(mat.ram_totale)} · ${accel}`}
-        >
-          <dl className="grille-faits">
-            <Fait titre={t("Processeur")}>{mat.processeur || "–"}</Fait>
-            <Fait titre={t("Cœurs")}>
-              <span className="num">{mat.coeurs_physiques ?? "–"}</span>{" "}
-              <span className="tres-faible">/ {mat.coeurs ?? "–"} log.</span>
-            </Fait>
-            <Fait titre={t("RAM")}>
-              <span className="num">{octets(mat.ram_totale)}</span>
-              {a.fiche.type_memoire && (
-                <span className="tres-faible"> {a.fiche.type_memoire}</span>
-              )}
-            </Fait>
-            <Fait titre="GPU">
-              {mat.gpu?.nom || fr("aucun", "none")}
-              {mat.gpu?.cuda && (
-                <span className="tres-faible"> · CUDA {mat.gpu.cuda}</span>
-              )}
-            </Fait>
-            <Fait titre={fr("Bande passante mémoire", "Memory bandwidth")}>
-              {a.fiche.bande_passante_go_s ? (
-                <span className="num">
-                  {nombre(a.fiche.bande_passante_go_s, 1)} Go/s
-                </span>
-              ) : (
-                "–"
-              )}
-              {a.fiche.bande_passante_go_s && (
-                <span className="tres-faible">
-                  {" "}
-                  ({fr("fiche technique", "spec sheet")})
-                </span>
-              )}
-            </Fait>
-            <Fait titre={t("Système")}>
-              {mat.systeme ?? "–"}
-              {mat.glibc && (
-                <span className="tres-faible"> · glibc {mat.glibc}</span>
-              )}
-            </Fait>
-            <Fait titre={t("Disque")}>
-              <span className="num">
-                {octets(m?.disque_libre ?? mat.disque?.libre)}
-              </span>{" "}
-              <span className="tres-faible">{t("Libre").toLowerCase()}</span>
-            </Fait>
-            <Fait titre="Agent">
-              <span className="num">{octets(m?.agent_rss)}</span>{" "}
-              <span className="tres-faible">RAM</span>
-            </Fait>
-          </dl>
-        </Depliable>
-        <Depliable
+          ouvert
           icone={<History size={20} strokeWidth={1.6} />}
           titre={t("Historique")}
           description={
@@ -992,7 +714,8 @@ function FicheAppareil({ a }: { a: Appareil }) {
             </button>
           }
         />
-      </Groupe>}
+      </Groupe>
+      </>}
     </>
   );
 }

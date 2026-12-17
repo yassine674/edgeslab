@@ -29,7 +29,7 @@ export function RooflineAppareil({ appareil, modele }: { appareil: string; model
   const e = x.ecriture;
   const pct = e.efficacite ? Math.round(100 * e.efficacite) : null;
   return (
-    <Depliable
+    <Depliable ouvert
       icone={<Gauge size={20} strokeWidth={1.6} />}
       titre={fr("Ce que le matériel permet", "What the hardware allows")}
       description={

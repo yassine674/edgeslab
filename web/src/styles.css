@@ -3576,16 +3576,20 @@ textarea.champ {
 /* connexion d'un appareil : routes, mesures, choix */
 .rt { display: grid; gap: 10px; padding: 4px 0 2px; }
 .rt-tete { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-.rt-liste { margin: 0 -14px; display: grid; }
-.rt-grp { display: flex; align-items: center; gap: 12px; min-height: 30px; padding: 8px 14px 2px; font-size: 11px; letter-spacing: 0.07em; text-transform: uppercase; color: var(--ink-3); font-weight: 600; border-top: 1px solid var(--hairline); }
+.rt-liste { display: grid; }
+.rt-carte { border: 0.5px solid var(--hairline); border-radius: 16px; padding: 6px 0; }
+[data-theme="dark"] .rt-carte { border-color: rgba(255,255,255,0.08); background: rgba(255,255,255,0.025); }
+.rt-carte .rt-tete { padding: 8px 16px; }
+.rt-carte .rt-identite { margin: 6px 16px 6px; }
+.rt-grp { display: flex; align-items: center; gap: 12px; min-height: 30px; padding: 12px 16px 4px; font-size: 12px; color: var(--ink-3); font-weight: 500; border-top: 0.5px solid var(--hairline); }
 .rt-groupe:first-child .rt-grp { border-top: 0; }
 .rt-grp-titre { display: inline-flex; align-items: center; gap: 8px; }
 .rt-aide { margin: 0; padding: 0 14px 4px 14px; font-size: 12px; text-transform: none; letter-spacing: normal; }
-.rt-ligne { display: grid; grid-template-columns: 18px 20px minmax(0, 1fr) 72px 96px 96px; gap: 10px; align-items: center; min-height: 34px; padding: 4px 14px; position: relative; font-size: 13px; }
-.rt-ligne.on { background: color-mix(in srgb, var(--el-accent) 8%, transparent); }
-.rt-ligne.on::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 3px; border-radius: 3px; background: var(--el-accent); }
+.rt-ligne { display: grid; grid-template-columns: 18px 36px minmax(0, 1fr) 90px 96px 104px; gap: 12px; align-items: center; min-height: 52px; padding: 6px 16px; position: relative; font-size: 13px; }
+.rt-ligne.on { background: color-mix(in srgb, var(--foreground) 4%, transparent); }
+
 .rt-ligne.panne { opacity: 0.6; }
-.rt-ligne.absent { min-height: 28px; font-size: 12.5px; }
+.rt-ligne.absent { min-height: 44px; font-size: 12.5px; }
 .rt-ligne.absent .rt-tag { grid-column: 5 / 7; text-align: right; white-space: nowrap; }
 .rt-ligne.absent .rt-large { grid-column: 3 / 5; }
 .rt-ligne.absent .rt-large .petit { white-space: normal; }
@@ -3596,7 +3600,8 @@ textarea.champ {
 .rt-radio:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .rt-ligne.on .rt-radio { border-color: var(--el-accent); }
 .rt-ligne.on .rt-radio::after { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--el-accent); }
-.rt-icone { display: grid; place-items: center; color: var(--ink-2); }
+.rt-icone { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; background: color-mix(in srgb, var(--foreground) 5%, transparent); color: var(--ink-2); }
+.rt-ligne.on .rt-icone { background: var(--foreground); color: var(--background); }
 .rt-texte { display: grid; gap: 1px; min-width: 0; }
 .rt-texte .petit { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rt-lat { display: grid; gap: 5px; font-size: 13px; }
@@ -3607,7 +3612,7 @@ textarea.champ {
 .rt-lien { all: unset; cursor: pointer; font-size: 12px; color: var(--el-accent); }
 .rt-lien:hover { text-decoration: underline; }
 .rt-lien:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 3px; }
-.rt-mesure { font-size: 12.5px; text-align: right; }
+.rt-mesure { font-size: 12.5px; text-align: right; white-space: nowrap; }
 .rt-debit { text-align: right; }
 .rt-identite { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--hairline); }
 .rt-identite .mono { color: var(--ink-2); }
