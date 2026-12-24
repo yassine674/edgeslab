@@ -16,6 +16,7 @@ import {
   TriangleAlert,
   Maximize2,
   X,
+  Plug,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import {
@@ -223,6 +224,18 @@ function FicheAppareil({ a }: { a: Appareil }) {
       setGuiOccupe(false);
     }
   };
+  const [connexion, setConnexion] = useState(false);
+  const connecter = async () => {
+    setConnexion(true);
+    try {
+      const r: any = await api(`/api/appareils/${a.id}/connecter`, { methode: "POST" });
+      toast(r?.en_ligne ? fr("Appareil joint", "Device reached") : fr("Aucune route ne répond pour l'instant : la reconnexion automatique continue.", "No route answers yet: automatic reconnection goes on."), r?.en_ligne ? undefined : "erreur");
+    } catch (e: any) {
+      toast(e?.message ?? String(e), "erreur");
+    } finally {
+      setConnexion(false);
+    }
+  };
   const [renommer, setRenommer] = useState(false);
   const [nom, setNom] = useState(a.nom);
   const m = a.mesure;
@@ -328,21 +341,22 @@ function FicheAppareil({ a }: { a: Appareil }) {
             {libelleEtat(e)} · {liaison}
             {a.liaison?.type === "direct" && a.liaison.adresse ? ` (${a.liaison.adresse})` : ""}
           </div>
-          {a.en_ligne && a.statut === "approuve" && (
+          {a.statut === "approuve" && (
             <div className="mt-3.5 flex flex-nowrap gap-2 whitespace-nowrap">
+              <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors disabled:opacity-40 bg-foreground text-background hover:bg-foreground/85" disabled={connexion}
+                title={a.en_ligne ? fr("Remesure toutes les routes tout de suite et prend la meilleure.", "Measures every route now and takes the best one.") : fr("Essaie toutes les routes tout de suite, sans attendre la reconnexion automatique.", "Tries every route now, without waiting for automatic reconnection.")}
+                onClick={connecter}>
+                <Plug size={15} strokeWidth={1.7} className={connexion ? "tourne" : undefined} />{connexion ? fr("Connexion…", "Connecting…") : a.en_ligne ? fr("Reconnecter", "Reconnect") : fr("Connecter", "Connect")}
+              </button>
+              {a.en_ligne && (<>
               <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors disabled:opacity-40 bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]" disabled={!bureau} title={!bureau ? fr("Aucun bureau détecté sur cet appareil", "No desktop detected on this device") : t("Le partage ne tourne que pendant que ce panneau est ouvert.")}
                 onClick={() => setPartage(!partage)}>
                 <MonitorPlay size={15} strokeWidth={1.7} />{partage ? fr("Arrêter le partage", "Stop sharing") : fr("Partager l'écran", "Share screen")}
               </button>
-              {gui?.gestionnaire && (
-                <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full px-3.5 text-[13px] transition-colors disabled:opacity-40 bg-foreground/[0.06] text-foreground hover:bg-foreground/[0.1]" disabled={guiOccupe} onClick={basculerGui}
-                  title={guiErreur || (gui.actif ? fr("L'éteindre libère jusqu'à 500 Mo pour le modèle ; l'écran devient noir.", "Turning it off frees up to 500 MB for the model; the screen goes black.") : fr("Éteinte : la mémoire est pour le modèle.", "Off: memory is reserved for the model."))}>
-                  <Monitor size={15} strokeWidth={1.7} />{guiOccupe ? "…" : gui.actif ? fr("Éteindre le bureau", "Desktop off") : fr("Allumer le bureau", "Desktop on")}
-                </button>
-              )}
               <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-foreground/[0.06] px-3.5 text-[13px] text-foreground transition-colors hover:bg-foreground/[0.1]" onClick={() => setDepanner(true)}>
                 <SlidersHorizontal size={15} strokeWidth={1.7} />{fr("Diagnostic et réglages", "Diagnose and tune")}
               </button>
+              </>)}
             </div>
           )}
         </div>

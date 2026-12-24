@@ -70,6 +70,27 @@ def cibles_cable(a, interfaces):
     return sorted({f"{ll}%{nom}" for ll in liens_locaux(a) for nom in interfaces} | adresses_cable(a))
 
 
+def cable_du_relais(relais, hote):
+    """Interface filaire branchée du relais par laquelle il joint `hote` (« eth0 »), ou None si le saut passe par un
+    autre réseau (Wi-Fi, box) : un fe80:: porte sa zone ; une IPv4 est dans le /24 d'une interface filaire branchée."""
+    filaires = [i for i in ((relais.get("materiel") or {}).get("reseau") or {}).get("interfaces") or []
+                if i.get("type") in ("ethernet", "usb") and i.get("branche")]
+    if "%" in hote:
+        zone = hote.split("%", 1)[1]
+        return zone if any(i["nom"] == zone for i in filaires) else None
+    try:
+        cible = ipaddress.ip_address(hote)
+    except ValueError:
+        return None
+    for i in filaires:
+        try:
+            if i.get("adresse") and cible in ipaddress.ip_network(f"{i['adresse']}/24", strict=False):
+                return i["nom"]
+        except ValueError:
+            continue
+    return None
+
+
 def sans_zone(adresse):
     return adresse.split("%", 1)[0]
 
@@ -95,7 +116,11 @@ def possibles(a, appareils, voisins, interfaces_pc=(), adresses_pc=(), cables_pc
     port = int(cx.get("port") or 22)
     routes, vus = [], set()
 
+    par_id = {x["id"]: x for x in appareils}
+
     def ajouter(r):
+        if r["type"] == "via" and r.get("via") in par_id and (nom := cable_du_relais(par_id[r["via"]], r["hote"])):
+            r = {**r, "cable": nom}                 # le relais est branché à l'appareil par un câble
         if r["type"] == "direct" and (nom := PC.cable_vers(r["hote"], interfaces_pc)):
             r = {**r, "cable": nom}                 # branché directement au PC : c'est un câble, pas un réseau local
         if r["type"] == "direct" and est_tailscale(r["hote"]):

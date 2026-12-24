@@ -21,6 +21,7 @@ export type Route = {
 };
 type EtatRoutes = {
   politique: string; active: string | null; routes: Route[];
+  relaie?: { id: string; nom: string | null; cable: string | null }[];
   tailscale?: { installe: boolean; actif: boolean; ip: string | null; voulu: boolean } | null; journal: { t: number; de: string | null; vers: string; raison: string }[] };
 
 export function libelleRoute(r: Pick<Route, "type" | "hote" | "via" | "cable">, nom: (id: string) => string) {
@@ -28,7 +29,10 @@ export function libelleRoute(r: Pick<Route, "type" | "hote" | "via" | "cable">, 
     case "direct":
       if (r.cable) return fr(`Câble · PC (${r.cable})`, `Cable · PC (${r.cable})`);
       return fr(`SSH · ${r.hote}`, `SSH · ${r.hote}`);
-    case "via": return fr(`Câble · via ${nom(r.via ?? "")}`, `Cable · via ${nom(r.via ?? "")}`);
+    case "via":
+      return r.cable
+        ? fr(`Câble · via ${nom(r.via ?? "")} (${r.cable})`, `Cable · via ${nom(r.via ?? "")} (${r.cable})`)
+        : fr(`Réseau local · via ${nom(r.via ?? "")}`, `Local network · via ${nom(r.via ?? "")}`);
     case "pont": return fr("Funnel · appairage et secours", "Funnel · pairing and fallback");
     case "tailscale": return "Internet · Tailscale";
     default: return "Internet · iroh";
@@ -38,9 +42,9 @@ export function libelleRoute(r: Pick<Route, "type" | "hote" | "via" | "cable">, 
 // Trois façons de joindre un appareil, toujours dans le même ordre. Ce qui manque est dit en une ligne, sauf le lien
 // public (secours de l'appairage) : s'il n'existe pas pour cet appareil, il n'y a rien à dire.
 type Famille = { id: string; titre: () => string; aide: () => string; types: Route["type"][]; icone: typeof Wifi };
-const familleDe = (r: Route) => (r.type === "direct" ? (r.cable ? "cable" : "local") : r.type === "via" ? "cable" : "internet");
+const familleDe = (r: Route) => (r.type === "direct" || r.type === "via" ? (r.cable ? "cable" : "local") : "internet");
 const FAMILLES: Famille[] = [
-  { id: "local", types: ["direct"], icone: Wifi, titre: () => fr("Réseau local", "Local network"),
+  { id: "local", types: ["direct", "via"], icone: Wifi, titre: () => fr("Réseau local", "Local network"),
     aide: () => fr("Wi-Fi ou Ethernet : le PC et l'appareil sont sur le même réseau (SSH).", "Wi-Fi or Ethernet: the PC and the device are on the same network (SSH).") },
   { id: "cable", types: ["direct", "via"], icone: Cable, titre: () => fr("Câble", "Cable"),
     aide: () => fr("Branché au PC par un câble, ou à un autre appareil déjà joint qui le relaie. Aucune adresse à gérer.", "Plugged into the PC by a cable, or into another device already reached, which relays it. No address to manage.") },
@@ -162,8 +166,10 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
               const presentes = f.types.flatMap((type) => lignesDe(type, deLaFamille));
               // ce que la famille n'offre pas : une seule ligne courte, l'explication est dans l'infobulle
               const absents = f.types.filter((type) => type !== "pont" && !deLaFamille.some((r) => r.type === type)
-                && !(f.id === "cable" && type === "direct") && !(f.id === "local" && e.routes.some((r) => r.cable)) && !(f.id === "cable" && type === "via" && deLaFamille.length > 0));
-              if (!presentes.length && !absents.length) return null;
+                && !(f.id === "cable" && type === "direct") && !(f.id === "local" && type === "via") && !(f.id === "local" && e.routes.some((r) => r.cable)) && !(f.id === "cable" && type === "via" && deLaFamille.length > 0));
+              const relaies = f.id === "cable" ? (e.relaie ?? []).filter((x) => x.cable) : [];
+              if (relaies.length) absents.splice(0, absents.length, ...absents.filter((type) => type !== "via"));
+              if (!presentes.length && !absents.length && !relaies.length) return null;
               return (
                 <div key={f.id} className="rt-groupe">
                   <div className="rt-grp" title={f.aide()}>
@@ -220,6 +226,16 @@ export function RoutesAppareil({ a }: { a: Appareil }) {
                       </div>
                     );
                   })}
+                  {relaies.map((x) => (
+                    <div key={"relaie" + x.id} className="rt-ligne ok" title={fr("Cet appareil sert de relais : l'autre est joint à travers lui, par ce câble.", "This device is a relay: the other one is reached through it, over this cable.")}>
+                      <span />
+                      <span className="rt-icone"><Icone type="via" /></span>
+                      <span className="rt-texte rt-large">
+                        <span>{fr(`Câble · relaie ${x.nom ?? x.id} (${x.cable})`, `Cable · relays ${x.nom ?? x.id} (${x.cable})`)}</span>
+                      </span>
+                      <span className="rt-tag" />
+                    </div>
+                  ))}
                   {absents.map((type) => {
                     const [titre, texte] = manque(type, e.tailscale);
                     return (

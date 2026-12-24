@@ -404,7 +404,19 @@ class Concentrateur:
         return {"politique": pol, "active": active, "journal": self.journal_routes.get(id_, [])[-8:],
                 "tailscale": {**self.ts_info[id_], "voulu": bool((a.get("connexion") or {}).get("tailscale_voulu"))} if id_ in self.ts_info else None,
                 "routes": [{**{k: v for k, v in r.items() if k != "ticket"}, "exposition": R.EXPOSITION.get(r["type"], 9), "mesure": m.get(r["id"]),
-                            "active": r["id"] == active, "rang": i, "cable": r.get("cable")} for i, r in enumerate(routes)]}
+                            "active": r["id"] == active, "rang": i, "cable": r.get("cable")} for i, r in enumerate(routes)],
+                "relaie": self.relaies_par(id_)}
+
+    def relaies_par(self, id_):
+        """Appareils joints en ce moment à travers celui-ci : [{id, nom, cable}] (cable : interface du câble, ou None)."""
+        sortie = []
+        for autre in self.stockage.appareils():
+            route = self.route_active.get(autre["id"]) or ""
+            if autre["id"] == id_ or not route.startswith(f"via:{id_}:"):
+                continue
+            r = next((x for x in self.routes_de(autre["id"]) if x["id"] == route), None)
+            sortie.append({"id": autre["id"], "nom": autre.get("nom"), "cable": (r or {}).get("cable")})
+        return sortie
 
     async def _banniere(self, ouvrir, delai=4):
         """Latence d'un chemin : temps pour que le serveur SSH au bout envoie sa bannière (sans s'authentifier)."""
@@ -513,18 +525,37 @@ class Concentrateur:
         conn, _ = await self.joindre(via, interdits=interdits)
         return conn
 
+    async def connecter(self, id_, delai=20):
+        """Bouton « Connecter » : la boucle de reconnexion est réveillée tout de suite (sans attendre son prochain
+        essai) ; si l'appareil est déjà joint, toutes les routes sont remesurées et la meilleure peut être prise.
+        Rend True dès que la liaison existe, False après `delai` secondes."""
+        self.surveiller(id_)
+        if id_ in self.liens:
+            await self.sonder_routes(id_)
+            return True
+        self.reveiller(id_)
+        fin = time.monotonic() + delai
+        while time.monotonic() < fin:
+            if id_ in self.liens:
+                return True
+            await asyncio.sleep(0.25)
+        return False
+
     def reveiller(self, id_):
         """Un appareil vient d'ouvrir une connexion vers le PC : on se reconnecte tout de suite."""
         if e := self._reveil.get(id_):
             e.set()
 
     async def _dormir(self, id_, delai):
+        # le signal n'est effacé qu'APRÈS l'attente : un réveil demandé juste avant (bouton Connecter, appareil qui
+        # rappelle le PC) n'est pas perdu
         e = self._reveil.setdefault(id_, asyncio.Event())
-        e.clear()
         try:
             await asyncio.wait_for(e.wait(), delai)
         except asyncio.TimeoutError:
             pass
+        finally:
+            e.clear()
 
     async def connexion_route(self, cx, route, interdits=frozenset()):
         """Connexion SSH par la clé du PC en suivant une route précise."""

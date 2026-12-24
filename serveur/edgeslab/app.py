@@ -404,6 +404,15 @@ async def api_tailscale(id_: str, corps: dict):
     return etat.concentrateur.etat_routes(id_)
 
 
+@app.post("/api/appareils/{id_}/connecter")
+async def api_connecter_appareil(id_: str):
+    """Lance la connexion tout de suite (sans attendre la reconnexion automatique) ; remesure les routes si déjà joint."""
+    if not etat.stockage.appareil(id_):
+        raise HTTPException(404, "appareil inconnu")
+    ok = await etat.concentrateur.connecter(id_)
+    return {"en_ligne": ok, "routes": etat.concentrateur.etat_routes(id_)}
+
+
 @app.post("/api/appareils/{id_}/routes/sonder")
 async def api_routes_sonder(id_: str):
     """Mesure toutes les routes tout de suite (latence)."""

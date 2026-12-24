@@ -137,7 +137,7 @@ export function ModelesEdge({ a }: { a: Appareil }) {
 export function TrajetEdge({ a, active }: { a: Appareil; active?: Route }) {
   const appareils = useEtat((e) => e.appareils);
   const relais = active?.type === "via" && active.via ? appareils[active.via] : undefined;
-  const lien = !active ? fr("aucune route", "no route") : active.type === "via" || active.cable ? fr("câble", "cable") : active.type === "direct" ? fr("réseau local", "local network") : active.type === "tailscale" ? "Tailscale" : active.type === "pont" ? "Funnel" : "iroh";
+  const lien = !active ? fr("aucune route", "no route") : active.cable ? fr("câble", "cable") : active.type === "direct" || active.type === "via" ? fr("réseau local", "local network") : active.type === "tailscale" ? "Tailscale" : active.type === "pont" ? "Funnel" : "iroh";
   const Noeud = ({ logo, nom, sous }: { logo: React.ReactNode; nom: string; sous: string }) => (
     <div className="flex w-[120px] flex-col items-center gap-1 text-center">{logo}<span className="text-[13px] font-medium">{nom}</span><span className="text-[11.5px] text-muted-foreground">{sous}</span></div>
   );

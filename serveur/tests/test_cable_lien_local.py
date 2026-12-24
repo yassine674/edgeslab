@@ -26,7 +26,7 @@ def test_un_wifi_n_a_pas_de_lien_local_de_cable():
 def test_la_nano_derriere_la_pi_par_lien_local():
     routes = R.possibles(NANO, [NANO, PI], {"pi": {"fe80::1%eth0"}})
     via = [r for r in routes if r["type"] == "via"]
-    assert via == [{"id": "via:pi:fe80::1%eth0", "type": "via", "via": "pi", "hote": "fe80::1%eth0", "port": 22}]
+    assert via == [{"id": "via:pi:fe80::1%eth0", "type": "via", "via": "pi", "hote": "fe80::1%eth0", "port": 22, "cable": "eth0"}]
 
 
 def test_un_voisin_inconnu_ne_donne_pas_de_route():
@@ -47,3 +47,21 @@ def test_cables_pc_lit_carrier(tmp_path):
         (d / "device").symlink_to(tmp_path)
         (d / "carrier").write_text(carrier + "\n")
     assert PC.cables_pc(str(tmp_path)) == [{"nom": "enp0s1", "type": "ethernet"}]
+
+
+def test_une_route_via_est_un_cable_seulement_par_une_interface_filaire():
+    nano = _app("nano", [{"nom": "eth0", "type": "ethernet", "adresse": "192.168.1.98", "branche": True},
+                         {"nom": "wlan0", "type": "wifi", "adresse": "10.233.50.9"}])
+    assert R.cable_du_relais(nano, "192.168.1.1") == "eth0"
+    assert R.cable_du_relais(nano, "10.233.50.221") is None
+    assert R.cable_du_relais(nano, "fe80::2%eth0") == "eth0"
+    assert R.cable_du_relais(nano, "fe80::2%wlan0") is None
+
+
+def test_possibles_marque_le_cable_du_relais():
+    nano = _app("nano", [{"nom": "eth0", "type": "ethernet", "adresse": "192.168.1.98", "branche": True}])
+    pi = _app("pi", [{"nom": "eth0", "type": "ethernet", "adresse": "192.168.1.1", "branche": True}],
+              ["192.168.1.1", "10.233.50.221"])
+    routes = {r["id"]: r for r in R.possibles(pi, [nano, pi], {"nano": {"192.168.1.1", "10.233.50.221"}})}
+    assert routes["via:nano:192.168.1.1"]["cable"] == "eth0"
+    assert "cable" not in routes["via:nano:10.233.50.221"]
