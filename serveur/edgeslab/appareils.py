@@ -284,7 +284,7 @@ class Concentrateur:
         if not a:
             return []
         routes = R.possibles(a, self.stockage.appareils(), {i: v for i, v in self.voisins.items()}, PCM.interfaces_pc(),
-                             PCM.adresses_pc())
+                             PCM.adresses_pc(), cables_pc=PCM.cables_pc())
         # un relais joint à travers cet appareil ne peut pas le relayer à son tour (boucle PC -> A -> B -> A)
         return [r for r in routes if not (r["type"] == "via" and (self.route_active.get(r["via"]) or "").startswith(f"via:{id_}:"))]
 
@@ -736,11 +736,16 @@ class Concentrateur:
         adresses locales que les autres ont annoncées (aucun balayage du réseau) : ceux qu'il voit sont des cibles
         qu'il peut relayer."""
         vus = set()
+        moi = (self.stockage.appareil(id_) or {}).get("materiel")
+        # câbles branchés sur ce relais : un appareil au bout n'a parfois qu'une adresse de lien local (pas de DHCP)
+        ses_cables = [i["nom"] for i in ((moi or {}).get("reseau") or {}).get("interfaces") or []
+                      if i.get("branche") and i.get("type") in ("ethernet", "usb")]
+        siennes = set(R.adresses_locales({"materiel": moi})) | R.adresses_cable({"materiel": moi})
         for autre in self.stockage.appareils():
             if autre["id"] == id_ or not autre.get("connexion"):
                 continue
-            for ip in R.adresses_locales(autre):
-                if ip in R.adresses_locales({"materiel": (self.stockage.appareil(id_) or {}).get("materiel")}):
+            for ip in R.adresses_locales(autre) + R.cibles_cable(autre, ses_cables):
+                if ip in siennes:
                     continue                       # c'est une adresse de l'appareil lui-même
                 try:
                     rep = await commande_json(lien.conn, f"sonder {ip} {int((autre['connexion'] or {}).get('port') or 22)}", delai=8)

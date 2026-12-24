@@ -137,11 +137,11 @@ func Passage(c *Config) int {
 		// cet appareil sert de passerelle (ex. Jetson branchée sur la Pi) : la clé du PC peut
 		// désormais rejoindre le SSH de CETTE adresse locale, et rien d'autre
 		port, err := strconv.Atoi(arg(2))
-		ip := net.ParseIP(arg(1))
-		if err != nil || port <= 0 || port > 65535 || ip == nil || ip.To4() == nil || !ip.IsPrivate() {
-			return echec(errors.New("usage : autoriser-passage <adresse IPv4 privée> <port>"))
+		hote, ok := cibleLocale(arg(1))
+		if err != nil || port <= 0 || port > 65535 || !ok {
+			return echec(errors.New("usage : autoriser-passage <adresse locale> <port>"))
 		}
-		if err := ajouterPassage(fmt.Sprintf("%s:%d", ip.String(), port)); err != nil {
+		if err := ajouterPassage(net.JoinHostPort(hote, strconv.Itoa(port))); err != nil {
 			return echec(err)
 		}
 		repondre(map[string]any{"ok": true})
@@ -153,11 +153,11 @@ func Passage(c *Config) int {
 	case "sonder":
 		// l'appareil sert de relais possible : il dit s'il voit cette adresse locale, et en combien de temps
 		port, err := strconv.Atoi(arg(2))
-		ip := net.ParseIP(arg(1))
-		if err != nil || port <= 0 || port > 65535 || ip == nil || ip.To4() == nil || !ip.IsPrivate() {
-			return echec(errors.New("usage : sonder <adresse IPv4 privée> <port>"))
+		hote, ok := cibleLocale(arg(1))
+		if err != nil || port <= 0 || port > 65535 || !ok {
+			return echec(errors.New("usage : sonder <adresse locale> <port>"))
 		}
-		if ms, err := sonderTCP(ip.String(), port, 3*time.Second); err != nil {
+		if ms, err := sonderTCP(hote, port, 3*time.Second); err != nil {
 			repondre(map[string]any{"ok": false, "erreur": "adresse injoignable depuis ce relais"})
 		} else {
 			repondre(map[string]any{"ok": true, "ms": ms})
@@ -507,6 +507,26 @@ func ajouterPassage(cible string) error {
 		return err
 	}
 	return os.Rename(tmp, chemin)
+}
+
+// cibleLocale : adresse qu'un relais a le droit de joindre : IPv4 privée, IPv4 de lien local (169.254.x.x, câble sans
+// DHCP) ou IPv6 de lien local avec l'interface du câble (« fe80::1%eth0 », l'interface doit exister ici).
+func cibleLocale(s string) (string, bool) {
+	adresse, zone, avecZone := strings.Cut(s, "%")
+	ip := net.ParseIP(adresse)
+	if ip == nil {
+		return "", false
+	}
+	if ip.To4() != nil {
+		return ip.String(), !avecZone && (ip.IsPrivate() || ip.IsLinkLocalUnicast())
+	}
+	if !ip.IsLinkLocalUnicast() || !avecZone || zone == "" {
+		return "", false
+	}
+	if _, err := net.InterfaceByName(zone); err != nil {
+		return "", false
+	}
+	return ip.String() + "%" + zone, true
 }
 
 func voisins() []map[string]string {

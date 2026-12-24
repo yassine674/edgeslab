@@ -123,6 +123,27 @@ def adresses_pc(chemin="/proc/net/fib_trie"):
     return valeur
 
 
+def cables_pc(racine="/sys/class/net"):
+    """Interfaces filaires du PC (Ethernet, USB) où un câble est branché, qu'elles aient une adresse IPv4 ou non : un
+    câble direct sans DHCP n'en a pas, mais l'IPv6 de lien local (fe80::) y passe toujours."""
+    liste = []
+    try:
+        noms = sorted(os.listdir(racine))
+    except OSError:
+        return liste
+    for nom in noms:
+        t = type_interface(racine, nom)
+        if t not in ("ethernet", "usb"):
+            continue
+        try:
+            branche = open(os.path.join(racine, nom, "carrier")).read().strip() == "1"
+        except OSError:
+            branche = False
+        if branche:
+            liste.append({"nom": nom, "type": t})
+    return liste
+
+
 def interfaces_pc(racine="/sys/class/net"):
     """Interfaces physiques du PC avec lien actif : [{nom, type, adresse, reseau, passerelle}] (gardé 10 s en mémoire)."""
     if time.monotonic() - _cache["t"] < 10 and racine == "/sys/class/net":

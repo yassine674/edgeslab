@@ -45,6 +45,35 @@ def adresses_locales(a, exclues=()):
     return [x for x in toutes if _locale(x) and x not in exclues]
 
 
+def liens_locaux(a):
+    """Adresses IPv6 de lien local (fe80::, sans zone) des interfaces filaires de l'appareil : sur un câble direct sans
+    DHCP, ce sont les seules adresses qui existent."""
+    return {i["lien_local"] for i in ((a.get("materiel") or {}).get("reseau") or {}).get("interfaces") or []
+            if i.get("lien_local") and i.get("type") in ("ethernet", "usb")}
+
+
+def adresses_cable(a):
+    """Adresses IPv4 de lien local (169.254.x.x) que l'appareil s'est données faute de DHCP."""
+    r = set()
+    for x in ((a.get("materiel") or {}).get("reseau") or {}).get("adresses", []):
+        try:
+            if ipaddress.ip_address(x).is_link_local:
+                r.add(x)
+        except ValueError:
+            pass
+    return r
+
+
+def cibles_cable(a, interfaces):
+    """Adresses à essayer pour joindre `a` par un câble branché sur `interfaces` (noms d'interfaces de l'autre bout) :
+    chaque fe80:: de `a` avec la zone de chaque interface, plus ses 169.254.x.x."""
+    return sorted({f"{ll}%{nom}" for ll in liens_locaux(a) for nom in interfaces} | adresses_cable(a))
+
+
+def sans_zone(adresse):
+    return adresse.split("%", 1)[0]
+
+
 TAILSCALE_PLAGE = ipaddress.ip_network("100.64.0.0/10")      # adresses distribuées par Tailscale (CGNAT)
 
 
@@ -57,7 +86,7 @@ def est_tailscale(ip):
         return False
 
 
-def possibles(a, appareils, voisins, interfaces_pc=(), adresses_pc=()):
+def possibles(a, appareils, voisins, interfaces_pc=(), adresses_pc=(), cables_pc=()):
     """Routes possibles pour l'appareil `a`.
 
     appareils : toutes les lignes d'appareils ; voisins : {id d'un appareil joint -> adresses qu'il voit sur ses réseaux}.
@@ -88,6 +117,14 @@ def possibles(a, appareils, voisins, interfaces_pc=(), adresses_pc=()):
         if cx.get("via") and ip == cx.get("hote"):
             continue                     # adresse atteinte seulement à travers le relais : pas de route directe
         ajouter({"id": f"direct:{ip}", "type": "direct", "hote": ip, "port": port})
+    # câble branché sur le PC sans adresse IPv4 : lien local, avec la zone de l'interface du PC
+    for c in cables_pc:
+        for ll in sorted(liens_locaux(a)):
+            ajouter({"id": f"direct:{ll}%{c['nom']}", "type": "direct", "hote": f"{ll}%{c['nom']}", "port": port,
+                     "cable": c["nom"]})
+    for ip in sorted(adresses_cable(a)):
+        if PC.cable_vers(ip, interfaces_pc):
+            ajouter({"id": f"direct:{ip}", "type": "direct", "hote": ip, "port": port})
     if cx.get("tailscale"):
         ajouter({"id": "tailscale", "type": "tailscale", "hote": cx["tailscale"], "port": port})
     if cx.get("iroh"):
@@ -95,8 +132,9 @@ def possibles(a, appareils, voisins, interfaces_pc=(), adresses_pc=()):
     for autre in appareils:
         if autre["id"] == a["id"]:
             continue
-        for ip in mes:
-            if ip in voisins.get(autre["id"], ()):
+        cable = liens_locaux(a) | adresses_cable(a)
+        for ip in sorted(voisins.get(autre["id"], ())):
+            if ip in mes or sans_zone(ip) in cable:
                 ajouter({"id": f"via:{autre['id']}:{ip}", "type": "via", "via": autre["id"], "hote": ip, "port": port})
     return routes
 

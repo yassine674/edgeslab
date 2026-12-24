@@ -10,6 +10,7 @@ import { langueActuelle, nomTest, t, useLangue } from "../i18n";
 import { depuis, lien, naviguer, nomModele } from "../outils";
 import { MenuAppareils, MenuModeles, useMenu } from "./Discussion";
 import { ouvrirConnexion, useConnexions } from "../components/Connexions";
+import { TropGros } from "../components/AideModele";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
@@ -88,11 +89,25 @@ function Saisie({ approuves, groupes, temporaire }: { approuves: Appareil[]; gro
   useEffect(() => { if (!appareil && approuves[0]) setAppareil(approuves.find((x) => x.en_ligne)?.id ?? approuves[0].id); }, [approuves.length]);
   const groupe = appareil.startsWith("groupe:") ? groupes.find((g) => g.id === appareil.slice(7)) : null;
   const cible = groupe ? groupe.membres[0] ?? "" : appareil;
+  const choisi = stock.find((m) => m.id === modele);
+  // même calcul que la discussion : le modèle tient-il sur cet appareil, sinon quelles aides
+  const [apercu, setApercu] = useState<any>(null);
+  const [streaming, setStreaming] = useState(false);
+  useEffect(() => {
+    setApercu(null);
+    if (!choisi || !cible || groupe || choisi.categorie === "generation") return;
+    api<any[]>("/api/optimiser", { corps: { depot: choisi.depot, appareil: cible, imposer: { format: choisi.format } } })
+      .then((r) => setApercu(r[0] ?? null), () => setApercu(null));
+  }, [modele, cible, !!groupe]);
+  const pApercu = apercu?.proposition;
+  const stSeul = !groupe && apercu && !pApercu ? apercu.streaming : null;
+  const refusApercu = !groupe && apercu && !pApercu ? apercu.refus_streaming : null;
+  const aCible = approuves.find((x) => x.id === cible);
+  const tropGros = !!choisi && !groupe && !!aCible?.en_ligne && !!apercu && !pApercu && !refusApercu;
   useEffect(() => {
     setCompat(null);
     if (cible) api<Record<string, any>>(`/api/stock/compat?appareil=${encodeURIComponent(cible)}`).then(setCompat, () => setCompat(null));
   }, [cible, stock.length]);
-  const choisi = stock.find((m) => m.id === modele);
   // une connexion (API) comme appareil : son premier modèle visible répond
   const [reseau, setReseau] = useState<any[]>([]);
   useEffect(() => { api<any[]>("/api/connexions/modeles").then(setReseau, () => {}); }, []);
@@ -139,6 +154,8 @@ function Saisie({ approuves, groupes, temporaire }: { approuves: Appareil[]; gro
   }
 
   return (
+    <div className="w-full">
+    {tropGros && <TropGros taille={choisi!.taille_octets} cible={aCible?.nom ?? ""} libre={aCible?.mesure?.ram_disponible} st={stSeul} streaming={streaming} basculer={setStreaming} versions={`/modeles/fiche?depot=${encodeURIComponent(choisi!.depot)}`} autre="/modeles" />}
     <form className="relative w-full rounded-3xl border-[0.5px] border-border bg-composer-surface shadow-sm" onSubmit={(e) => { e.preventDefault(); envoyer(); }}>
       <textarea autoFocus style={{ outline: "none", boxShadow: "none", border: 0 }}
         className="block max-h-[200px] w-full resize-none bg-transparent px-5 pt-4 pb-1 text-[15px] outline-none placeholder:text-muted-foreground"
@@ -173,6 +190,7 @@ function Saisie({ approuves, groupes, temporaire }: { approuves: Appareil[]; gro
         </div>
       </div>
     </form>
+    </div>
   );
 }
 

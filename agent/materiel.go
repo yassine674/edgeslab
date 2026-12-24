@@ -91,6 +91,10 @@ type InterfaceReseau struct {
 	Type    string `json:"type"`
 	Adresse string `json:"adresse,omitempty"`
 	Vitesse int    `json:"vitesse_mbps,omitempty"`
+	// adresse IPv6 de lien local (fe80::…, sans zone) : elle existe sur tout câble branché, même sans DHCP, et
+	// permet à un autre appareil branché sur le même câble de joindre celui-ci
+	LienLocal string `json:"lien_local,omitempty"`
+	Branche   bool   `json:"branche,omitempty"` // câble branché et lien actif (/sys/class/net/<nom>/carrier)
 }
 
 func lireFichier(p string) string {
@@ -385,18 +389,25 @@ func reseau() Reseau {
 			continue // Docker, VPN... : leurs adresses existent aussi ailleurs, le PC n'y joindrait pas cet appareil
 		}
 		adresses, _ := i.Addrs()
-		premiere := ""
+		premiere, lienLocal := "", ""
 		for _, a := range adresses {
-			if ip, _, err := net.ParseCIDR(a.String()); err == nil && ip.To4() != nil {
+			ip, _, err := net.ParseCIDR(a.String())
+			if err != nil {
+				continue
+			}
+			if ip.To4() != nil {
 				r.Adresses = append(r.Adresses, ip.String())
 				if premiere == "" {
 					premiere = ip.String()
 				}
+			} else if ip.IsLinkLocalUnicast() && lienLocal == "" {
+				lienLocal = ip.String()
 			}
 		}
 		if t := typeInterface("/sys/class/net", i.Name); t != "" {
 			r.Interfaces = append(r.Interfaces, InterfaceReseau{Nom: i.Name, Type: t, Adresse: premiere,
-				Vitesse: vitesseInterface("/sys/class/net", i.Name)})
+				Vitesse: vitesseInterface("/sys/class/net", i.Name), LienLocal: lienLocal,
+				Branche: strings.TrimSpace(lireFichier(filepath.Join("/sys/class/net", i.Name, "carrier"))) == "1"})
 		}
 	}
 	// passerelle par défaut : /proc/net/route, destination 00000000
