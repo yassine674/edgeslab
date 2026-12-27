@@ -45,6 +45,7 @@ class Conc:
 
 def execution(conc):
     x = Execution.__new__(Execution)
+    x._essais_moteur, x._echec_recent = set(), set()
     x.c, x.repartitions = conc, {}
     return x
 

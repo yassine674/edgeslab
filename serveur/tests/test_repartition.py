@@ -167,6 +167,7 @@ def test_groupe_decoupe_le_modele_entre_ses_edges():
 
     def decoupage(taille, tient):
         x = Execution.__new__(Execution)
+        x._essais_moteur, x._echec_recent = set(), set()
         x.c, x.stockage, x.repartitions = C(), S(taille), {}
         x.candidats_groupe = lambda g, m: [{"id": i, "en_ligne": True, "tient": tient} for i in ("n", "p")]
         return x.decoupage_groupe("g", "m")

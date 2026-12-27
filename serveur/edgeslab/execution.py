@@ -152,6 +152,8 @@ class Execution:
         self.repartitions = {}   # principal -> {aides, demandes, modele, reglages, estimation, plan}
         self._chargements = {}   # id appareil -> verrou : un seul chargement de modèle à la fois
         self._pre = {}           # id modèle du stock -> découpeur de mots lu dans son fichier
+        self._essais_moteur = set()  # (appareil, modèle) lancés pour mesurer le moteur récent
+        self._echec_recent = set()   # (appareil, modèle) où le moteur récent a échoué : plus d'essai
         self.streaming = {}      # id appareil -> modèle lancé en streaming (poids lus sur le disque)
         self.file = {}           # id appareil -> réponses de discussion en cours (attente, chargement ou écriture)
 
@@ -333,7 +335,19 @@ class Execution:
     async def demarrer(self, ctx, appareil_id, modele_id, reglages):
         # deux demandes en même temps (deux discussions, API) : la seconde attend et trouve le modèle chargé
         async with self._chargements.setdefault(appareil_id, asyncio.Lock()):
-            return await self._demarrer(ctx, appareil_id, modele_id, reglages)
+            self._essais_moteur.discard((appareil_id, modele_id))
+            try:
+                return await self._demarrer(ctx, appareil_id, modele_id, reglages)
+            except ErreurAppareil as e:
+                # repli : l'essai du moteur récent a échoué, on revient au moteur de l'appareil et on ne le réessaie plus
+                cle = (appareil_id, modele_id)
+                if cle not in self._essais_moteur:
+                    raise
+                self._essais_moteur.discard(cle)
+                self._echec_recent.add(cle)
+                await ctx.evenement({"type": "etape", "etape": "moteur",
+                                     "detail": f"le moteur récent a échoué ({e}) : retour au moteur de l'appareil"})
+                return await self._demarrer(ctx, appareil_id, modele_id, reglages)
 
     def _decoupage_vivant(self, principal):
         """Le découpage de ce principal tant qu'il sert encore : moteur chargé et tous ses serveurs d'aide actifs."""
@@ -465,11 +479,16 @@ class Execution:
             if impose == "recent":
                 return MO.GROUPE, f"moteur imposé : llama.cpp {VERSION_LLAMA} sur le processeur"
             if impose != "appareil":
-                gain = MO.gain_mesure_recent(self.stockage.vitesses(appareil_id, 200, modele.get("id"))
+                cle = (appareil_id, modele.get("id"))
+                decision = MO.decision_moteur(self.stockage.vitesses(appareil_id, 200, modele.get("id"))
                                               if hasattr(self.stockage, "vitesses") else [])
-                if gain:
-                    return MO.GROUPE, (f"mesuré {gain:.1f} fois plus rapide sur cet appareil avec ce modèle : "
+                if decision and decision[0] == "recent":
+                    return MO.GROUPE, (f"mesuré {decision[1]:.1f} fois plus rapide sur cet appareil avec ce modèle : "
                                        f"llama.cpp {VERSION_LLAMA} sur le processeur")
+                if decision and decision[0] == "essai" and cle not in self._echec_recent:
+                    self._essais_moteur.add(cle)
+                    return MO.GROUPE, (f"essai mesuré du moteur llama.cpp {VERSION_LLAMA} ({decision[1] + 1}/"
+                                       f"{MO.MESURES_MOTEUR_MIN}) : comparé au moteur de l'appareil, le plus rapide sera gardé")
         return None, None
 
     def version_moteur_choisi(self, appareil_id):

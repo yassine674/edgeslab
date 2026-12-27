@@ -51,3 +51,48 @@ def test_reglages_appliques_acceptent_les_nouvelles_valeurs():
     assert _reglages_valides({"couches_gpu": 12})["couches_gpu"] == 12
     with pytest.raises(HTTPException):
         _reglages_valides({"speculatif": "nimporte"})
+
+
+def test_decision_moteur_essaie_puis_garde_le_plus_rapide():
+    from edgeslab import moteurs as MO
+    recent = MO.GROUPE.rsplit("-", 1)[0] + "-b13145:b13145"
+    vieux = "jetson-cuda10-b5050:b5050"
+    ligne = lambda m, v: {"moteur": m, "ecriture": v}
+    # pas assez de mesures du moteur de l'appareil : rien à décider
+    assert MO.decision_moteur([ligne(vieux, 5)] * 2) is None
+    # le moteur de l'appareil a ses mesures, le récent aucune : on l'essaie
+    assert MO.decision_moteur([ligne(vieux, 5)] * 3) == ("essai", 0)
+    assert MO.decision_moteur([ligne(vieux, 5)] * 3 + [ligne(recent, 9)]) == ("essai", 1)
+    # les deux sont mesurés : le récent gagne s'il est au moins 10 % plus rapide
+    d = MO.decision_moteur([ligne(vieux, 5)] * 3 + [ligne(recent, 9)] * 3)
+    assert d[0] == "recent" and d[1] > 1.7
+    # sinon on garde le moteur de l'appareil, et on ne l'essaie plus
+    assert MO.decision_moteur([ligne(vieux, 5)] * 3 + [ligne(recent, 5)] * 3) is None
+    # les mesures dégradées ou réparties ne comptent pas
+    assert MO.decision_moteur([{**ligne(vieux, 5), "degrade": True}] * 3) is None
+
+
+def test_essai_du_moteur_recent_rate_revient_au_moteur_de_l_appareil():
+    import asyncio
+    from edgeslab.execution import Execution
+    from edgeslab.appareils import ErreurAppareil
+    x = Execution.__new__(Execution)
+    x._chargements, x._essais_moteur, x._echec_recent = {}, set(), set()
+    appels = []
+
+    async def demarrer(ctx, a, m, r):
+        appels.append(("a", "m") in x._echec_recent)
+        if len(appels) == 1:
+            x._essais_moteur.add((a, m))     # moteur_pour a choisi l'essai du moteur récent
+            raise ErreurAppareil("échec du lancement", "moteur")
+        return {"ok": True}
+
+    class Ctx:
+        evenements = []
+        async def evenement(self, e): self.evenements.append(e)
+
+    x._demarrer = demarrer
+    ctx = Ctx()
+    assert asyncio.run(x.demarrer(ctx, "a", "m", {})) == {"ok": True}
+    assert appels == [False, True] and ("a", "m") in x._echec_recent
+    assert "retour au moteur de l'appareil" in ctx.evenements[0]["detail"]

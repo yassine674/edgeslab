@@ -183,3 +183,21 @@ def gain_mesure_recent(vitesses):
     g = _mediane(groupe) / _mediane(autre)
     return g if g >= GAIN_MOTEUR_MIN else None
 
+
+
+def decision_moteur(vitesses):
+    """Règle de la base de connaissances (synthèse 04) : le moteur se choisit par la mesure. vitesses : lignes de la
+    table vitesses (un appareil, un modèle). Renvoie ("recent", gain) si le moteur récent est nettement plus rapide,
+    ("essai", n) s'il faut encore le mesurer (le moteur de l'appareil a déjà ses mesures, le récent en a n), sinon None."""
+    groupe, autre = 0, 0
+    for v in vitesses:
+        if not v.get("ecriture") or v.get("degrade") or v.get("reparti") or not v.get("moteur"):
+            continue
+        if v["moteur"].startswith(GROUPE.rsplit("-", 1)[0]):
+            groupe += 1
+        else:
+            autre += 1
+    if autre >= MESURES_MOTEUR_MIN and groupe < MESURES_MOTEUR_MIN:
+        return "essai", groupe
+    gain = gain_mesure_recent(vitesses)
+    return ("recent", gain) if gain else None

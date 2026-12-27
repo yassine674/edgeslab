@@ -211,6 +211,7 @@ def test_streaming_demande_la_reponse_sans_reflexion():
     from edgeslab.execution import Execution
     vu = {}
     x = Execution.__new__(Execution)
+    x._essais_moteur, x._echec_recent = set(), set()
     x.streaming = {"pi": {}}
     x.c = type("C", (), {"appeler_flux": lambda self, a, m, p, delai_silence: vu.update(p=p, d=delai_silence)})()
     x._flux("pi", {"messages": []})

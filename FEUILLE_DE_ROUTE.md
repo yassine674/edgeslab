@@ -646,6 +646,7 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 ## Moteur choisi par la mesure et nettoyage du code (2026-12-27, version 1.9.14)
 
 - [x] Le moteur llama.cpp récent (groupe arm64) est pris dès qu'il est mesuré au moins 10 % plus rapide sur l'appareil (3 mesures de chaque côté au minimum), ou quand l'auto-optimisation le recommande (`moteur=recent`).
+- [x] Le moteur récent est essayé automatiquement : dès que le moteur de l'appareil a ses 3 mesures pour un modèle, les lancements suivants mesurent le moteur récent (3 fois), puis le plus rapide est gardé. Si l'essai échoue au lancement, retour au moteur de l'appareil, sans nouvel essai (règle 04 de la base de connaissances).
 - [x] `-fitt` (llama.cpp choisit lui-même le nombre de couches sur le GPU) proposé comme candidat « auto » de l'auto-optimisation, mesuré comme les autres.
 - [x] Décodage spéculatif sans fichier brouillon : tête MTP (`--spec-type draft-mtp`, détectée par la clé GGUF `nextn_predict_layers`) et `ngram-simple`, proposés comme candidats mesurés.
 - [x] `-np 4 -kvu` : plusieurs requêtes servies en parallèle sur un cache KV partagé, sans mémoire en plus (moteurs récents seulement).

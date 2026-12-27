@@ -78,6 +78,7 @@ def execution(**ram):
     c = Conc(**ram)
     x = X.Execution.__new__(X.Execution)
     x.c, x.stockage, x.repartitions, x.file, x._chargements = c, Stock(), {}, {}, {}
+    x._essais_moteur, x._echec_recent = set(), set()
     x.stock, x._pre, x.streaming = None, {}, {}
     x.present = lambda *a, **k: True
     return x
