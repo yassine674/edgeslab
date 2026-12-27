@@ -1273,6 +1273,18 @@ async def api_optimiser(corps: dict):
     return resultats
 
 
+@app.get("/api/moteur/choix")
+async def api_choix_moteur(appareils: str, modele: str, mode: str = "normal", utilisateurs: int = 1):
+    """Moteur d'inférence conseillé pour ces cartes, ce modèle et ce mode (normal, streaming, decoupage), avec le mur
+    franchi, la source dans la base de connaissances et les moteurs écartés (choix_moteur.py)."""
+    from . import choix_moteur as CM
+    m = etat.stockage.modele(modele)
+    if not m:
+        raise HTTPException(404, "modèle absent du stock du PC")
+    ids = [a for a in appareils.split(",") if a]
+    return CM.choisir([(etat.concentrateur.etat(a) or {}).get("materiel") or {} for a in ids], m, mode, utilisateurs)
+
+
 @app.get("/api/regler/modes")
 async def api_regler_modes(depot: str, pour: str):
     """Page Régler, étape Télécharger : chaque façon de faire tourner ce modèle sur la cible (en mémoire, équilibré,

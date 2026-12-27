@@ -28,6 +28,17 @@ GLIBC_GROUPE = (2, 31)         # image de compilation du moteur de groupe (Docke
 CUDA_MIN = {"x64": (12, 8), "arm64": (13, 5)}
 
 
+VULKAN_UTILE = ("v3d", "broadcom", "mali", "panfrost", "adreno", "turnip", "radv", "amd", "intel", "anv", "nvidia")
+
+
+def vulkan_utile(materiel):
+    """Un vrai GPU Vulkan : pas llvmpipe (logiciel), pas « asahi » (pilote des GPU Apple, lu à tort sur un
+    Raspberry Pi 3, qui n'a pas de Vulkan utilisable)."""
+    gpu = (materiel or {}).get("gpu") or {}
+    nom = (gpu.get("vulkan_nom") or "").lower()
+    return bool(gpu.get("vulkan")) and "llvmpipe" not in nom and any(k in nom for k in VULKAN_UTILE)
+
+
 def _version(texte):
     v = tuple(int(x) for x in re.findall(r"\d+", texte or "")[:2])
     return v if len(v) == 2 else None
@@ -90,7 +101,7 @@ def options(materiel):
                           f"{_texte(minimum)} ou plus") if not (cuda and cuda >= minimum) else trop_vieux
                 ajouter(f"ubuntu-cuda-{_texte(minimum)}-{a}", "cuda", "llama.cpp CUDA (GPU NVIDIA)", False, raison)
         # GPU Vulkan (Raspberry Pi 4/5, Mali, AMD, Intel)
-        if gpu.get("vulkan"):
+        if vulkan_utile(materiel):
             nom = gpu.get("vulkan_nom") or "GPU"
             detail = None if gpu.get("vulkan_verifie") else "pilote détecté sans vulkaninfo : sera confirmé à l'essai"
             if raspberry:

@@ -17,6 +17,7 @@ from . import anomalies as AN
 from . import repartiteur as RT
 from . import roofline as RL
 from . import repartition as RP
+from . import choix_moteur as CM
 from . import moteurs as MO
 from . import gguf
 from . import support as SU
@@ -141,6 +142,14 @@ def sans_dotprod_au_calcul(etats, variantes):
 def phrase_aide_perdu(nom):
     return (f"{nom} s'est déconnecté pendant la réponse : renvoyez le message, "
             "le découpage sera refait avec les edges encore là")
+
+
+def texte_choix(d):
+    """Phrase affichée : moteur retenu, pourquoi, et ce qui est lancé à sa place s'il n'est pas encore intégré."""
+    t = f"moteur : {d['nom']} — {d['raison']}"
+    if d.get("repli"):
+        t += f" (pas encore intégré à EdgesLab : {CM.MOTEURS[d['repli']]['nom']} lancé à sa place)"
+    return t
 
 
 class Execution:
@@ -443,6 +452,12 @@ class Execution:
             est = {**est, "total": est["total"] - est["poids"], "poids": 0, "streaming": True}
             vitesse = r.get("vitesse_streaming")
         aides = [a for a in (r.get("aides") or []) if a != appareil_id]
+        # choix du moteur d'inférence selon la carte, le modèle et le mode (base de connaissances, vidéo F18) :
+        # annoncé à chaque lancement avec le mur franchi et les moteurs écartés
+        decision = CM.choisir([(self.c.etat(a) or {}).get("materiel") or {} for a in [appareil_id] + aides],
+                              modele, "decoupage" if aides else "streaming" if r.get("streaming") else "normal")
+        self.choix_moteurs = {**getattr(self, "choix_moteurs", {}), appareil_id: {**decision, "modele": modele_id}}
+        await ctx.evenement({"type": "etape", "etape": "moteur_ia", "choix": decision, "detail": texte_choix(decision)})
         await self.liberer(appareil_id)
         if aides:
             return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes,
@@ -1414,6 +1429,11 @@ class Execution:
                 reg = {**(self.stockage.discussion(discussion_id)["reglages"] or {}), "speculatif": False}
                 self.stockage.modifier_discussion(discussion_id, reglages=reg)
             r["mesures"]["chargement_s"] = dem.get("chargement_s")
+            # moteur choisi pour cette réponse (choix_moteur) et version de llama.cpp qui a tourné
+            if (cm := getattr(self, "choix_moteurs", {}).get(appareil)):
+                r["mesures"]["moteur_ia"] = {"nom": cm["nom"], "raison": cm["raison"], "mur": cm["mur"], "source": cm["source"],
+                                             "repli": CM.MOTEURS[cm["repli"]]["nom"] if cm.get("repli") else None,
+                                             "ecartes": cm["ecartes"], "version": self._version_moteur(appareil)}
             if groupe_id:
                 r["mesures"]["appareil"] = {"id": appareil, "nom": (self.c.etat(appareil) or {}).get("nom")}
             id_msg = self.stockage.ajouter_message(discussion_id, "assistant", r["texte"],
