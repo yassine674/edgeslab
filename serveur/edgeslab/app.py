@@ -41,7 +41,7 @@ from . import moteurs as MO
 from . import ssh as S
 from .appareils import Concentrateur, ErreurAppareil, commande_json
 from .installation import Installations
-from .catalogue import CATEGORIES, Catalogue, ErreurCatalogue
+from .catalogue import CATEGORIES, Catalogue, ErreurCatalogue, regrouper
 from .essais import TESTS, Essais
 from .evenements import Diffuseur
 from .execution import Execution
@@ -999,7 +999,11 @@ async def api_explorer(q: str = "", tache: str = "", taille: str = "", licence: 
             r = {**r, "resultats": r["resultats"] + estimer([x for x in s["resultats"] if pertinent(x) and garder(x)]),
                  "suivant": s["suivant"]}
     if adapte and cible:
+        for x in r["resultats"]:
+            if x.get("score") is not None:
+                x["score"] = round(x["score"] + AD.qualite(x, q), 2)
         r["resultats"].sort(key=lambda x: -(x.get("score") or -99))
+    r["resultats"] = regrouper(r["resultats"])
     puces = [{**p, "relache": p["cle"] in relache or (p["cle"].startswith("cap:") and "capacites" in relache)} for p in c["puces"]]
     return {**r, "compris": lu.get("capacites", []), "puces": puces, "reste": reste, "appareil": c["appareil"],
             "depot": c["depot"], "memoire_max": lu.get("memoire_max"), "tri": tri_choisi, "relache": relache,

@@ -162,3 +162,22 @@ def fenetre(cible, vitesse_min=0, mode=None):
 def debit_disque(cible):
     membres = cible.get("membres") or []
     return max((_disque(m["profil"]) for m in membres), default=_disque(cible["profil"]))
+
+
+# Éditeurs des modèles d'origine (le « base_model » du dépôt GGUF) : un modèle officiel répond mieux, en général,
+# qu'un remix communautaire du même modèle.
+LABOS = {"qwen", "google", "meta-llama", "mistralai", "ibm-granite", "liquidai", "microsoft", "deepseek-ai", "nvidia",
+         "allenai", "huggingfacetb", "openai", "zai-org", "thudm", "tencent", "baidu", "moonshotai", "minimaxai",
+         "ibm", "apple", "cohereforai", "coherelabs", "lgai-exaone", "internlm", "openbmb", "stepfun-ai", "xiaomimimo"}
+REMIX = re.compile(r"(?i)abliterat|uncensor|heretic|\bneo\b|-neo-|imatrix-max|roleplay|\brp\b|merge|frankenmerge|"
+                   r"brainstorm|turbo-brilliance|distill|\bmax\b|-max\b|persona")
+
+
+def qualite(x, demande=""):
+    """Correction du score « adapté » : officiel en plus, remix en moins (sauf si la recherche le demande)."""
+    editeur = ((x.get("base") or x.get("depot") or "").split("/")[0]).lower()
+    nom = x.get("depot") or ""
+    bonus = 1.5 if editeur in LABOS else 0
+    if REMIX.search(nom) and not REMIX.search(demande or ""):
+        bonus -= 1.5
+    return bonus

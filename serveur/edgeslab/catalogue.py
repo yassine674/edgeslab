@@ -257,6 +257,30 @@ def disposition_couches(t):
         return ["sliding_attention"] * n          # Mistral 7B : fenêtre sur toutes les couches
     return None
 
+def cle_modele(x):
+    """Même modèle publié par plusieurs auteurs (Qwen, unsloth, bartowski…) : même clé."""
+    if x.get("base"):
+        return x["base"].split("/", 1)[-1].lower()
+    nom = x["depot"].split("/", 1)[-1].lower()
+    nom = re.sub(r"[-_.](i1-)?gguf$|^gguf[-_.]", "", nom)
+    return re.sub(r"^[a-z0-9]+_(?=[a-z])", "", nom)       # « mistralai_Mistral-Small… » (bartowski)
+
+
+def regrouper(resultats):
+    """Une ligne par modèle, à la place de sa première apparition ; on montre le dépôt le plus téléchargé,
+    les autres deviennent ses `copies` (comme la page Hub de Jan)."""
+    groupes = {}
+    for x in resultats:
+        groupes.setdefault(cle_modele(x), []).append(x)
+    sortie = []
+    for membres in groupes.values():
+        tete = max(membres, key=lambda m: m.get("telechargements") or 0)
+        tete["copies"] = [{"depot": m["depot"], "auteur": m["auteur"], "telechargements": m.get("telechargements") or 0}
+                          for m in sorted(membres, key=lambda m: -(m.get("telechargements") or 0)) if m is not tete]
+        sortie.append(tete)
+    return sortie
+
+
 class Catalogue:
     DUREE_CACHE_S = 15 * 60
 
@@ -389,16 +413,39 @@ class Catalogue:
             taille_nom = re.search(r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)\s?([BM])(?![A-Za-z])", nom.replace("-", " ").replace("_", " "), re.I)
             nb_param = float(taille_nom[1]) * (1e9 if taille_nom[2].upper() == "B" else 1e6) if taille_nom else (m.get("gguf") or {}).get("total")
             nb_param = nb_param if nb_param and nb_param >= 1e8 else None    # métadonnée GGUF parfois fausse (bien trop petite)
+            # l'en-tête GGUF lu par Hugging Face peut être celui d'un brouillon du dépôt (115 M « paramètres » pour
+            # DeepSeek-V4.1-Flash, 763 Md en vrai) ; un tel en-tête n'a pas de context_length : on demande alors le
+            # nombre au modèle d'origine (base_model), plus bas.
+            douteux = bool(nb_param and not taille_nom and not (m.get("gguf") or {}).get("context_length"))
             resultats.append({
                 "depot": m["id"], "auteur": m["id"].split("/")[0], "nom": nom, "tache": m.get("pipeline_tag"),
                 "telechargements": m.get("downloads", 0), "likes": m.get("likes", 0), "protege": bool(m.get("gated")),
                 "modifie": m.get("lastModified"), "cree": m.get("createdAt"), "nb_param": nb_param,
                 "moe": "moe" in tags or bool(re.search(r"-A\d+(\.\d+)?B", nom)),
                 "licence": next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), None),
+                "base": next((t.split(":", 2)[-1] for t in tags if t.startswith("base_model:quantized:")), None),
+                "_douteux": douteux,
                 "etiquettes": [t.lower() for t in tags if ":" not in t],
                 **CAP.detecter(nom, tags, m.get("pipeline_tag"), m.get("gguf")),
             })
+        async def corriger(x):
+            if x.pop("_douteux") and x.get("base"):
+                n = await self.parametres_origine(x["base"])
+                if n:
+                    x["nb_param"] = n
+        await asyncio.gather(*(corriger(x) for x in resultats))
         return self._garder(cle, {"resultats": resultats, "suivant": suivant})
+
+    async def parametres_origine(self, base):
+        """Nombre de paramètres du modèle d'origine (safetensors), gardé en cache ; None si inconnu."""
+        cle = ("parametres", base)
+        if (c := self._lire_cache(cle)) is not None:
+            return c or None
+        try:
+            n = ((await self._get(f"/api/models/{base}", [("expand[]", "safetensors")])).get("safetensors") or {}).get("total")
+        except ErreurCatalogue:
+            n = None
+        return self._garder(cle, n or 0) or None
 
     async def avatar(self, auteur):
         """Adresse de l'image de profil d'un auteur (organisation ou utilisateur), ou None."""

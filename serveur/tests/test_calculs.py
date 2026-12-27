@@ -225,3 +225,15 @@ def test_discussions_jamais_commencees(tmp_path):
     assert {d["id"] for d in s.discussions(vides_depuis=time.time() + 1)} == {pleine}
     s.supprimer_discussions_vides(time.time() + 1)
     assert [d["id"] for d in s.discussions()] == [pleine]
+
+
+def test_copies_d_un_meme_modele_regroupees():
+    from edgeslab.catalogue import regrouper
+    r = regrouper([
+        {"depot": "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF", "auteur": "Qwen", "telechargements": 50, "base": "Qwen/Qwen2.5-Coder-0.5B-Instruct"},
+        {"depot": "AJ/coder-lfm3", "auteur": "AJ", "telechargements": 5},
+        {"depot": "unsloth/Qwen2.5-Coder-0.5B-Instruct-GGUF", "auteur": "unsloth", "telechargements": 90, "base": "Qwen/Qwen2.5-Coder-0.5B-Instruct"},
+        {"depot": "bartowski/Qwen2.5-Coder-0.5B-Instruct-GGUF", "auteur": "bartowski", "telechargements": 70},
+    ])
+    assert [x["depot"] for x in r] == ["unsloth/Qwen2.5-Coder-0.5B-Instruct-GGUF", "AJ/coder-lfm3"]
+    assert [c["auteur"] for c in r[0]["copies"]] == ["bartowski", "Qwen"]

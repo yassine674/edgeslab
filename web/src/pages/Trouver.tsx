@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { LogoDepot } from "../components/LogoDepot";
 import { api, toast, useEtat } from "../api";
 import { langueActuelle, useLangue } from "../i18n";
-import { lien, octets, vitesse } from "../outils";
+import { compact, lien, octets, vitesse } from "../outils";
 import { MarqueAppareil } from "../components/commun";
 import { IconeGroupe } from "../components/IconeEdge";
 import { MarqueConnexion, useConnexions, type Connexion } from "../components/Connexions";
@@ -23,7 +23,7 @@ const USAGES = [
 type Cible = { id: string; nom: string; groupe: boolean; budget: { utilisable: number } };
 type Mode = { mode: "memoire" | "equilibrage" | "decoupage" | "streaming"; vitesse: number | null; appareils: number; quant?: string; memoire?: number };
 type Resultat = {
-  depot: string; auteur: string; nom: string; telechargements: number; nb_param: number | null; moe: boolean; contexte?: number | null;
+  depot: string; auteur: string; nom: string; telechargements: number; copies?: { depot: string; auteur: string; telechargements: number }[]; nb_param: number | null; moe: boolean; contexte?: number | null;
   capacites?: string[]; techniques?: string[]; mode?: Mode | null; modes?: Mode[]; estime?: { memoire: number } | null;
 };
 
@@ -152,7 +152,10 @@ export function Trouver() {
           <span className="size-[34px] shrink-0"><LogoDepot depot={r.depot} taille={34} /></span>
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-[14px] font-medium">{r.nom}</span>
-            <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">{r.auteur}</span>
+            <span className="mt-0.5 block truncate text-[12px] text-muted-foreground" title={r.copies?.length ? fr(`Aussi publié par ${r.copies.map((c) => c.auteur).join(", ")}`, `Also published by ${r.copies.map((c) => c.auteur).join(", ")}`) : undefined}>
+              {[r.auteur, r.telechargements ? fr(`${compact(r.telechargements)} téléch.`, `${compact(r.telechargements)} dl`) : "",
+                r.copies?.length ? fr(`+${r.copies.length} copie${r.copies.length > 1 ? "s" : ""}`, `+${r.copies.length} cop${r.copies.length > 1 ? "ies" : "y"}`) : ""].filter(Boolean).join(" · ")}
+            </span>
           </span>
         </div>
         <div className="mt-3 text-[12.5px] text-foreground-secondary tabular-nums">
