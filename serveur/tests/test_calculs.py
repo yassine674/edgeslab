@@ -194,3 +194,21 @@ def test_disposition_des_couches_lue_sans_deviner():
     assert d({"num_hidden_layers": 4, "attn_layer_period": 2, "attn_layer_offset": 1}) == ["ssm", "full_attention"] * 2  # Jamba
     assert d({"num_hidden_layers": 4, "full_attention_interval": 4}) == ["linear_attention"] * 3 + ["full_attention"]
     assert d({"num_hidden_layers": 4, "sliding_window": 4096, "model_type": "inconnu"}) is None                        # on ne devine pas
+
+
+def test_recherche_ne_montre_que_ce_que_llama_cpp_lance():
+    from edgeslab.catalogue import lancable
+    assert lancable({"pipeline_tag": "text-generation", "gguf": {"architecture": "qwen35"}})
+    assert lancable({"pipeline_tag": None})                                                            # métadonnées absentes : on garde
+    assert not lancable({"pipeline_tag": "automatic-speech-recognition", "gguf": {"architecture": "nemotron"}})
+    assert not lancable({"pipeline_tag": None, "gguf": {"architecture": "parakeet"}})
+
+
+def test_brouillon_dfly_n_est_pas_le_modele():
+    """ISTA-DASLab/Hy4.1-flash-GSQ-RCO-GGUF (2026-12-27) : dfly-…Q8_0 (0,9 Go) était pris pour le modèle de 44 à 69 Go."""
+    from edgeslab.catalogue import versions_depuis_arbre
+    arbre = [{"type": "file", "path": p, "size": s} for p, s in [
+        ("Hy4.1-flash-Engram-BF16.gguf", 126), ("Hy4.1-flash-GSQ-RCO-IQ2_XXS.gguf", 44),
+        ("dfly-Hy4.1-flash-BF16.gguf", 2), ("dfly-Hy4.1-flash-Q8_0.gguf", 1), ("mmproj-Hy4.1-flash-Q8_0.gguf", 1)]]
+    assert {v["format"] for v in versions_depuis_arbre(arbre)} == {"IQ2_XXS", "BF16"}
+    assert all("dfly" not in f for v in versions_depuis_arbre(arbre) for f in v["fichiers"])

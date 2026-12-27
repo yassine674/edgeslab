@@ -45,6 +45,14 @@ def memoire_disponible_pc():
     return None
 
 
+
+def verifier_place(racine, octets):
+    """Refuse avant de commencer si le disque du PC n'a pas la place (5 % de marge), avec les chiffres."""
+    libre = shutil.disk_usage(racine).free
+    if libre < octets * 1.05:
+        raise ErreurStock(f"pas assez de place sur le disque du PC : il faut {octets * 1.05 / 1e9:.1f} Go, "
+                          f"{libre / 1e9:.1f} Go libres", "disque")
+
 class Stock:
     PAUSES = (1, 3, 8, 15, 30)       # secondes entre deux essais d'un téléchargement coupé
 
@@ -80,8 +88,7 @@ class Stock:
     async def telecharger_brouillon(self, ctx, modele, brouillon):
         """Ajoute à un modèle du stock son brouillon pour le décodage spéculatif (quelques centaines de Mo)."""
         cible = self.modeles_dir / dossier_modele(modele["id"]) / Path(brouillon["fichier"]).name
-        if shutil.disk_usage(self.racine).free < brouillon["taille_octets"] * 1.05:
-            raise ErreurStock("pas assez de place sur le disque du PC", "disque")
+        verifier_place(self.racine, brouillon["taille_octets"])
         if not cible.exists():
             await self._telecharger_fichier(f"{URL_HF}/{modele['depot']}/resolve/main/{brouillon['fichier']}", cible, ctx, 0,
                                             brouillon["taille_octets"])
@@ -146,9 +153,7 @@ class Stock:
         a_telecharger = fichiers + ([projecteur["fichier"]] if projecteur else []) + ([brouillon["fichier"]] if brouillon else [])
         total = version["taille_octets"] + (projecteur["taille_octets"] if projecteur else 0) + \
             (brouillon["taille_octets"] if brouillon else 0)
-        libre = shutil.disk_usage(self.racine).free
-        if libre < total * 1.05:
-            raise ErreurStock("pas assez de place sur le disque du PC", "disque")
+        verifier_place(self.racine, total)
         deja = 0
         for f in a_telecharger:
             cible = dossier / Path(f).name
@@ -165,8 +170,7 @@ class Stock:
         """Modèle de parole (Whisper) ou d'images (SD-Turbo) : un seul fichier, voir media.json."""
         id_ = m["id"]
         cible = self.modeles_dir / dossier_modele(id_) / m["fichier"]
-        if shutil.disk_usage(self.racine).free < m["taille_octets"] * 1.05:
-            raise ErreurStock("pas assez de place sur le disque du PC", "disque")
+        verifier_place(self.racine, m["taille_octets"])
         if not cible.exists():
             await self._telecharger_fichier(f"{URL_HF}/{m['depot']}/resolve/main/{m['fichier']}", cible, ctx, 0,
                                             m["taille_octets"])
@@ -197,8 +201,7 @@ class Stock:
             nom = entree.stem + f"-{format_}.gguf"
         sortie = self.modeles_dir / dossier_modele(id_) / nom
         sortie.parent.mkdir(parents=True, exist_ok=True)
-        if shutil.disk_usage(self.racine).free < source["taille_octets"]:
-            raise ErreurStock("pas assez de place sur le disque du PC", "disque")
+        verifier_place(self.racine, source["taille_octets"])
         async with self.verrou_lourd:
             await ctx.progression(0, {"etape": "quantification"})
             args = [str(self._outil("llama-quantize"))]

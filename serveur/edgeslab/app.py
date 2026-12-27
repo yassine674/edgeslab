@@ -48,7 +48,7 @@ from .execution import Execution
 from .connexions import Connexions
 from .servir import Servir
 from .media import CATALOGUE as MEDIA, Media
-from .stock import VERSION_LLAMA, ErreurStock, Stock, identifiant
+from .stock import VERSION_LLAMA, ErreurStock, Stock, identifiant, verifier_place
 from .stockage import Stockage
 from .taches import Taches
 
@@ -1512,6 +1512,14 @@ async def api_preparer(corps: dict):
             next((v for v in fiche["versions"] if v["format"] == "Q8_0"), None)
         if not source:
             raise HTTPException(404, "aucune version source pour fabriquer ce format")
+
+    # refus immédiat si le PC n'a pas la place : sinon chaque « Reprendre » crée une tâche qui échoue pareil
+    besoin = publiee["taille_octets"] if publiee else \
+        (0 if etat.stockage.modele(identifiant(depot, source["format"])) else source["taille_octets"]) + source["taille_octets"]
+    try:
+        verifier_place(etat.stock.racine, besoin)
+    except ErreurStock as e:
+        raise HTTPException(507, str(e))
 
     async def travail(ctx):
         if publiee:

@@ -87,10 +87,19 @@ export function Collection() {
   const telech = Object.values(taches).filter((x) => ["telechargement", "quantification"].includes(x.type));
   const enCours = telech.filter((x) => x.etat === "en_cours");
   const dernieres = new Map(telech.sort((a, b) => a.cree - b.cree).map((x) => [x.modele, x]));
-  const coupes = [...dernieres.values()].filter((x) => (x.etat === "erreur" || x.etat === "annule") && x.parametres?.depot && !stockTout.some((m) => m.id === x.modele));
-  async function reprendre(p: any) {
-    try { await api("/api/stock/preparer", { methode: "POST", corps: { depot: p.depot, format: p.format } }); } catch (e: any) { toast(e.message, "erreur"); }
+  // cartes retirées par l'utilisateur (gardé dans le navigateur : la tâche reste dans l'historique)
+  const [retires, setRetires] = useState<string[]>(() => JSON.parse(localStorage.getItem("edgeslab.coupes.retires") ?? "[]"));
+  const retirer = (id: string) => { const r = [...retires, id]; setRetires(r); localStorage.setItem("edgeslab.coupes.retires", JSON.stringify(r.slice(-200))); };
+  const coupes = [...dernieres.values()].filter((x) => (x.etat === "erreur" || x.etat === "annule") && x.parametres?.depot
+    && !stockTout.some((m) => m.id === x.modele) && !retires.includes(x.id));
+  const [reprise, setReprise] = useState<string | null>(null);
+  async function reprendre(x: any) {
+    setReprise(x.id);
+    try { await api("/api/stock/preparer", { methode: "POST", corps: { depot: x.parametres.depot, format: x.parametres.format } }); }
+    catch (e: any) { toast(e.message, "erreur"); }
+    finally { setReprise(null); }
   }
+  const sansPlace = (x: any) => x.resultat?.code === "disque" || /place sur le disque/.test(String(x.message ?? ""));
   const stock = stockTout.filter((m) => estLLM(m) || m.categorie === "parole" || m.categorie === "generation");
   const connexions = useConnexions();
   // modèles servis par une connexion (API) : un groupe par connexion, filtrés comme les autres
@@ -364,13 +373,16 @@ export function Collection() {
                     <LogoDepot depot={(x.modele ?? "").split(":")[0]} taille={34} />
                     <span className="min-w-0 leading-tight">
                       <span className="block truncate text-[14px] font-medium">{nomSeul(x.modele ?? "")}</span>
-                      <span className="mt-0.5 block truncate text-[12px] text-muted-foreground">{x.etat === "en_cours" ? fr("Téléchargement en cours", "Downloading") : fr("Téléchargement interrompu", "Download interrupted")}</span>
+                      <span className="mt-0.5 block truncate text-[12px] text-muted-foreground" title={typeof x.message === "string" ? x.message : undefined}>{x.etat === "en_cours" ? fr("Téléchargement en cours", "Downloading") : x.etat === "annule" ? fr("Arrêté", "Stopped") : (typeof x.message === "string" && x.message) || fr("Téléchargement interrompu", "Download interrupted")}</span>
                     </span>
                   </div>
                   <div className="mt-auto flex items-center gap-3 pt-5">
                     <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-foreground/10"><span className="block h-full rounded-full bg-foreground/60" style={{ width: `${Math.max(3, x.progression * 100)}%` }} /></span>
                     <span className="text-[12px] text-muted-foreground tabular-nums">{Math.round(x.progression * 100)} %</span>
-                    {x.etat !== "en_cours" && <button type="button" onClick={() => reprendre(x.parametres)} className="h-7 rounded-lg bg-foreground/10 px-2.5 text-[12.5px] hover:bg-foreground/15">{t("Reprendre")}</button>}
+                    {x.etat !== "en_cours" && (sansPlace(x)
+                      ? <a href={`/modeles/fiche?depot=${encodeURIComponent(x.parametres.depot)}`} onClick={(e) => lien(e, `/modeles/fiche?depot=${encodeURIComponent(x.parametres.depot)}`)} className="flex h-7 items-center rounded-lg bg-foreground/10 px-2.5 text-[12.5px] hover:bg-foreground/15">{fr("Version plus légère", "Smaller version")}</a>
+                      : <button type="button" disabled={reprise === x.id} onClick={() => reprendre(x)} className="h-7 rounded-lg bg-foreground/10 px-2.5 text-[12.5px] hover:bg-foreground/15 disabled:opacity-50">{t("Reprendre")}</button>)}
+                    {x.etat !== "en_cours" && <button type="button" onClick={() => retirer(x.id)} aria-label={fr("Retirer", "Dismiss")} title={fr("Retirer", "Dismiss")} className="h-7 rounded-lg px-2 text-[12.5px] text-muted-foreground hover:bg-foreground/10">{fr("Retirer", "Dismiss")}</button>}
                   </div>
                 </div>
               ))}

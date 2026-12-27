@@ -140,6 +140,7 @@ function Telecharger({ depot, cible, cibles, changer, fini }: { depot: string; c
   const [tache, setTache] = useState<string | null>(null);
   useEffect(() => {
     setModes(null); setMode(""); setRes(null); setFormat("");
+    if (!depot) return;      // page ouverte sans modèle choisi : rien à demander au serveur
     api<{ modes: Mode[]; conseille: Mode | null }>(`/api/regler/modes?${new URLSearchParams({ depot, pour: cible.id })}`).then(setModes, () => setModes({ modes: [], conseille: null }));
     api<Resultat[]>("/api/optimiser", { corps: { depot, appareil: cible.id, objectif: "equilibre", contexte: 4096 } }).then((r) => setRes(r[0] ?? null), () => setRes(null));
   }, [depot, cible.id]);

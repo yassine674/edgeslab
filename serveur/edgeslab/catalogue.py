@@ -34,7 +34,7 @@ TACHE_VERS_CATEGORIE = {"text-generation": "texte", "image-text-to-text": "image
 MOTIF_QUANT = re.compile(r"(?:^|[-_.])((?:UD-)?(?:[IT]?Q\d(?:_[A-Z0-9]+)*|MXFP4(?:_MOE)?|NVFP4|BF16|F16|FP16|F32))$", re.IGNORECASE)
 # architectures des petits modèles brouillons livrés à côté du vrai modèle (décodage spéculatif)
 ARCH_AUXILIAIRES = {"dflash", "dspark", "eagle", "eagle3", "mtp"}
-MOTIF_AUXILIAIRE = re.compile(r"(?:^|[-_.])(dflash|dspark|draft|eagle\d*|mtp)(?:[-_.]|$)", re.IGNORECASE)
+MOTIF_AUXILIAIRE = re.compile(r"(?:^|[-_.])(dflash|dfly|dspark|draft|eagle\d*|mtp)(?:[-_.]|$)", re.IGNORECASE)
 # brouillons que llama.cpp b13145 sait employer (type déduit de l'en-tête du brouillon) : dflash (et dspark, un dflash
 # avec une tête de plus) propose un bloc de mots d'un coup, eagle3 prolonge la dernière couche du modèle.
 # Pas mtp : des Go, autant que des couches entières.
@@ -44,6 +44,20 @@ MOTIF_DEPOT = re.compile(r"^[A-Za-z0-9][\w.\-]{0,95}/[\w.\-]{1,96}$")
 TRIS_EXPLORER = ("trendingScore", "downloads", "likes", "createdAt", "lastModified")
 # tranches de taille de l'Explorer : (minimum, maximum) en milliards de paramètres, comme le filtre de Hugging Face
 TAILLES_EXPLORER = {"xs": (None, "1B"), "s": ("1B", "3B"), "m": ("3B", "8B"), "l": ("8B", "32B"), "xl": ("32B", None)}
+
+# ce que llama-server sait lancer : architecture GGUF connue de llama.cpp, et pas une tâche audio ou image
+ARCHITECTURES_LLAMA = frozenset(l.strip() for l in (Path(__file__).parent / "donnees" / "architectures_llama.txt")
+                                .read_text().splitlines() if l.strip() and not l.startswith("#"))
+TACHES_HORS_LLAMA = {"automatic-speech-recognition", "text-to-speech", "text-to-audio", "audio-to-audio",
+                     "audio-classification", "voice-activity-detection", "text-to-image", "image-to-image",
+                     "text-to-video", "image-to-video", "unconditional-image-generation"}
+
+
+def lancable(m):
+    """Un résultat de /api/models que llama-server peut faire tourner (sinon la fiche n'offrirait rien à faire)."""
+    arch = (m.get("gguf") or {}).get("architecture")
+    return m.get("pipeline_tag") not in TACHES_HORS_LLAMA and (not arch or arch in ARCHITECTURES_LLAMA)
+
 
 LECTURE_INITIALE = 1024 * 1024
 LECTURE_MAX = 16 * 1024 * 1024
@@ -305,7 +319,7 @@ class Catalogue:
             return c
         params = [("filter", "gguf"), ("sort", tri), ("direction", "-1"), ("limit", str(limite)),
                   ("expand[]", "downloads"), ("expand[]", "likes"), ("expand[]", "pipeline_tag"),
-                  ("expand[]", "gated"), ("expand[]", "lastModified"), ("expand[]", "tags")]
+                  ("expand[]", "gated"), ("expand[]", "lastModified"), ("expand[]", "tags"), ("expand[]", "gguf")]
         if q:
             params.append(("search", q))
         if categorie in CATEGORIES:
@@ -315,6 +329,8 @@ class Catalogue:
         donnees = await self._get("/api/models", params)
         resultats = []
         for m in donnees:
+            if (m.get("gguf") or {}).get("architecture") not in (None, *ARCHITECTURES_LLAMA):
+                continue
             cat = TACHE_VERS_CATEGORIE.get(m.get("pipeline_tag"))
             if categorie is None and cat is None and not (libre and not m.get("pipeline_tag")):
                 continue  # synthèse vocale, diffusion... : pas pour llama.cpp
@@ -366,6 +382,8 @@ class Catalogue:
             suivant = (parse_qs(urlparse(m.group(1)).query).get("cursor") or [None])[0]
         resultats = []
         for m in r.json():
+            if not lancable(m):
+                continue      # ASR (parakeet, asr), diffusion… : GGUF pour d'autres programmes que llama.cpp
             tags = m.get("tags") or []
             nom = m["id"].split("/", 1)[-1]
             taille_nom = re.search(r"(?<![A-Za-z0-9.])(\d+(?:\.\d+)?)\s?([BM])(?![A-Za-z])", nom.replace("-", " ").replace("_", " "), re.I)
