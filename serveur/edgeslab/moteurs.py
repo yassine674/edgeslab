@@ -24,6 +24,7 @@ GLIBC_JETSON_CUDA10 = (2, 27)  # compilé sur Ubuntu 18.04 (JetPack 4.6)
 # avec son propre moteur (Jetson Nano : version différente et sans RPC). Hors groupe, rien ne change.
 GROUPE = f"groupe-arm64-{VERSION_LLAMA}"
 SANS_RPC = (JETSON_CUDA10,)
+GLIBC_GROUPE = (2, 31)         # image de compilation du moteur de groupe (Dockerfile)
 CUDA_MIN = {"x64": (12, 8), "arm64": (13, 5)}
 
 
@@ -73,7 +74,7 @@ def options(materiel):
         # Jetson à CUDA 10 (Nano, TX1, TX2) : la version compilée exprès pour elles
         if materiel.get("jetson") and a == "arm64" and cuda and cuda[0] == 10:
             ok = glibc is not None and glibc >= GLIBC_JETSON_CUDA10
-            ajouter(JETSON_CUDA10, "cuda", "llama.cpp CUDA pour Jetson (CUDA 10.2)", ok,
+            ajouter(JETSON_CUDA10, "cuda", "llama.cpp b5050 CUDA pour Jetson (avril 2025)", ok,
                     f"compilé pour CUDA {_texte(cuda)} et le GPU de la Jetson (llama.cpp b5050, par kreier)"
                     if ok else f"système trop ancien : glibc {_texte(glibc) if glibc else 'inconnue'}",
                     "version d'avril 2025 ; selon son auteur, le premier chargement d'un modèle prend plusieurs "
@@ -83,7 +84,7 @@ def options(materiel):
             minimum = CUDA_MIN[a]
             if cuda and cuda >= minimum and glibc_ok:
                 ajouter(f"ubuntu-cuda-{_texte((13, 5) if cuda >= (13, 5) else minimum)}-{a}", "cuda",
-                        "llama.cpp CUDA (GPU NVIDIA)", True, f"CUDA {_texte(cuda)} détecté")
+                        f"llama.cpp {VERSION_LLAMA} CUDA (GPU NVIDIA)", True, f"CUDA {_texte(cuda)} détecté")
             else:
                 raison = (f"CUDA {_texte(cuda) if cuda else 'introuvable'} : la version toute prête demande CUDA "
                           f"{_texte(minimum)} ou plus") if not (cuda and cuda >= minimum) else trop_vieux
@@ -94,12 +95,18 @@ def options(materiel):
             detail = None if gpu.get("vulkan_verifie") else "pilote détecté sans vulkaninfo : sera confirmé à l'essai"
             if raspberry:
                 detail = ((detail + " ; ") if detail else "") + "sur Raspberry Pi, le GPU n'est pas forcément plus rapide que le processeur : à comparer avec un test"
-            ajouter(f"ubuntu-vulkan-{a}", "vulkan", f"llama.cpp Vulkan ({nom})", glibc_ok,
+            ajouter(f"ubuntu-vulkan-{a}", "vulkan", f"llama.cpp {VERSION_LLAMA} Vulkan ({nom})", glibc_ok,
                     f"GPU Vulkan détecté : {nom}" if glibc_ok else trop_vieux, detail)
-        # processeur seul
-        ajouter(f"ubuntu-{a}", "cpu", "llama.cpp processeur", glibc_ok,
-                "version toute prête, marche sur tout appareil " + ("arm64" if a == "arm64" else "x86-64")
-                if glibc_ok else trop_vieux)
+        # processeur seul ; sur un arm64 trop ancien pour la version officielle (Jetson Nano, glibc 2.27 à 2.34), le
+        # llama.cpp récent compilé par EdgesLab pour glibc 2.31 : même version que le PC, tous les modèles récents.
+        if a == "arm64" and not glibc_ok and glibc is not None and glibc >= GLIBC_GROUPE:
+            ajouter(GROUPE, "cpu", f"llama.cpp {VERSION_LLAMA} processeur (récent)", True,
+                    f"même version que le PC, compilée par EdgesLab pour glibc {_texte(GLIBC_GROUPE)} : lit tous les "
+                    "modèles récents ; le plus rapide des deux moteurs est gardé après mesure", compat=None)
+        else:
+            ajouter(f"ubuntu-{a}", "cpu", f"llama.cpp {VERSION_LLAMA} processeur", glibc_ok,
+                    "version toute prête, marche sur tout appareil " + ("arm64" if a == "arm64" else "x86-64")
+                    if glibc_ok else trop_vieux)
     # llama.cpp déjà présent sur l'appareil (compilé sur place)
     if materiel.get("moteur_systeme"):
         ajouter("systeme", None, "llama.cpp déjà installé sur l'appareil", True,

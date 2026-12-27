@@ -16,7 +16,7 @@ SURCOUT_ACCEL = {"cuda": 1.4e9, "vulkan": 1.0e9, "metal": 0.8e9, "cpu": 0.6e9}
 # Architecture (nom GGUF ou transformers, sans les chiffres de version) -> techniques. L'ordre compte : il sert au score.
 _TECHNIQUES = [
     ("gqa", r"llama|mistral|ministral|qwen|gemma|phi3|phi4|granite|olmo|smol|exaone|internlm|glm|nanbeige|cohere|command|"
-            r"falcon|hunyuan|ernie|minicpm|seed|apertus|deepseek|kimi|gpt.?oss|lfm|jamba|nemotron|baichuan|yi"),
+            r"falcon|hunyuan|ernie|minicpm|seed|apertus|deepseek|kimi|gpt.?oss|lfm|jamba|nemotron|baichuan|\byi\b"),
     ("swa", r"gemma[234]|mistral|cohere2|command.?a|gpt.?oss|hunyuan|exaone4|qwen4"),
     ("mla", r"deepseek[23v]|deepseek4|kimi|minicpm3|glm4.?moe.?lite"),
     ("hybride", r"lfm|granite.?hybrid|granite.?4|jamba|falcon.?h|nemotron.?h|mamba|rwkv|qwen3.?next|qwen35|qwen4|zamba|plamo"),
@@ -26,7 +26,9 @@ BONUS = {"gqa": 1.0, "moe": 0.9, "hybride": 0.8, "mla": 0.7, "swa": 0.5}
 
 def techniques(x):
     """Techniques reconnues d'après l'architecture (sinon le nom du dépôt). GQA d'abord : c'est la plus utile."""
-    texte = f"{x.get('architecture') or ''} {x.get('depot') or ''}".lower()
+    # l'architecture GGUF quand Hugging Face la donne ; le nom du dépôt seulement sinon : un fine-tune nommé
+    # « coder-lfm3-…-qwen4-max » ne doit pas recevoir les techniques de Qwen (architecture réelle : lfm3)
+    texte = (x.get("architecture") or x.get("depot") or "").lower()
     t = [nom for nom, motif in _TECHNIQUES if re.search(motif, texte)]
     if x.get("moe"):
         t.insert(1 if "gqa" in t else 0, "moe")

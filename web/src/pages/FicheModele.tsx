@@ -33,6 +33,15 @@ const CAPA: Record<string, { I: typeof Brain; nom: [string, string] }> = {
 const MODES: Record<string, [string, string]> = { memoire: ["en mémoire", "in memory"], equilibrage: ["équilibré", "balanced"], decoupage: ["découpé", "split"], streaming: ["streaming disque", "disk streaming"] };
 const LICENCES: Record<string, string> = { "apache-2.0": "Apache 2.0", mit: "MIT", "llama3.1": "Llama 3.1", "llama3.2": "Llama 3.2", "llama3.3": "Llama 3.3", gemma: "Gemma", other: fr("Autre", "Other") };
 
+// noms et teintes des types de couche (gris seulement : plus foncé = plus de mémoire par token)
+const TYPES_COUCHE: Record<string, { nom: string; teinte: string; aide: string }> = {
+  full_attention: { nom: "Full attention", teinte: "bg-foreground/75", aide: "KV cache sur tout le contexte" },
+  sliding_attention: { nom: "Sliding window attention", teinte: "bg-foreground/40", aide: "KV cache limité à la fenêtre" },
+  linear_attention: { nom: "Linear attention", teinte: "bg-foreground/15", aide: "état de taille fixe, pas de KV cache" },
+  ssm: { nom: "SSM (Mamba)", teinte: "bg-foreground/15", aide: "état de taille fixe, pas de KV cache" },
+  conv: { nom: "Short convolution", teinte: "bg-foreground/10", aide: "convolution courte, pas de KV cache" },
+};
+
 function Bloc({ titre, aide, children, droite }: { titre: string; aide?: ReactNode; children: ReactNode; droite?: ReactNode }) {
   return (
     <section className="rounded-2xl border-[0.5px] border-border bg-background p-[18px]">
@@ -93,9 +102,16 @@ export function FicheModele({ depot }: { depot: string }) {
   const a = fiche?.architecture ?? {};
   const base = fiche?.base as string | undefined;
   const editeur = base?.split("/")[0];
-  const couches: string[] = fiche?.config?.couches ?? (a.num_layers ? Array(a.num_layers).fill(a.sliding_window ? "sliding_attention" : "full_attention") : []);
-  const nbAttention = couches.filter((c) => c === "full_attention").length || couches.length;
-  const kvToken = a.num_kv_heads && a.head_dim ? 2 * nbAttention * a.num_kv_heads * (a.head_dim + (a.head_dim_v ?? a.head_dim)) : null;
+  // types de couche lus dans config.json par le serveur ; sans config qui le dit, on ne devine pas (pas de schéma)
+  const couches: string[] = fiche?.config?.couches ?? (a.num_layers && !a.sliding_window ? Array(a.num_layers).fill("full_attention") : []);
+  const compte = (t: string) => couches.filter((c) => c === t).length;
+  const nbFull = compte("full_attention"), nbGlissant = compte("sliding_attention");
+  const nbAttention = nbFull + nbGlissant;
+  const fenetre: number | undefined = fiche?.config?.fenetre ?? a.sliding_window;
+  const kvCouche = a.num_kv_heads && a.head_dim ? 2 * a.num_kv_heads * (a.head_dim + (a.head_dim_v ?? a.head_dim)) : null;
+  // octets de KV cache pour n tokens : couches full × n, couches sliding × min(n, fenêtre), les autres n'en ont pas
+  const kvPour = (n: number) => kvCouche ? kvCouche * (nbFull * n + nbGlissant * Math.min(n, fenetre ?? n)) : null;
+  const kvToken = kvCouche ? kvCouche * nbAttention : null;
   const hybride = couches.some((c) => c !== "full_attention" && c !== "sliding_attention");
   const regler = `/modeles/optimiser?depot=${encodeURIComponent(depot)}&etape=telecharger`;
   const techniques: string[] = fiche?.techniques ?? [];
@@ -188,21 +204,23 @@ export function FicheModele({ depot }: { depot: string }) {
 
         <div className="flex min-w-0 flex-col gap-4">
           {couches.length > 0 && (
-            <Bloc titre="Architecture" aide={hybride
-              ? fr(`${couches.length} couches, lues dans config.json : ${nbAttention} en full attention (KV cache), ${couches.length - nbAttention} en linear attention (état de taille fixe).`, `${couches.length} layers from config.json: ${nbAttention} keep a cache, the other ${couches.length - nbAttention} have a fixed-size state.`)
-              : fr(`${couches.length} couches d'attention${a.sliding_window ? ", fenêtre glissante" : ""}.`, `${couches.length} attention layers${a.sliding_window ? ", sliding window" : ""}.`)}>
+            <Bloc titre="Architecture" aide={fr(`${couches.length} couches, lues dans config.json.`, `${couches.length} layers, read from config.json.`)}>
               <div className="grid gap-[3px]" style={{ gridTemplateColumns: `repeat(${Math.min(16, couches.length)}, 1fr)` }}>
-                {couches.map((c, i) => <i key={i} title={c} className={`h-[22px] rounded-[4px] ${c === "full_attention" ? "bg-foreground/70" : c === "sliding_attention" ? "bg-foreground/35" : "bg-foreground/15"}`} />)}
+                {couches.map((c, i) => <i key={i} title={`${i + 1} · ${TYPES_COUCHE[c]?.nom ?? c}`} className={`h-[22px] rounded-[4px] ${TYPES_COUCHE[c]?.teinte ?? "bg-foreground/10"}`} />)}
               </div>
               <div className="mt-2.5 flex flex-wrap gap-3.5 text-[11.5px] text-muted-foreground">
-                <span className="flex items-center gap-1.5"><i className="size-2.5 rounded-[3px] bg-foreground/70" />Full attention ({nbAttention})</span>
-                {hybride && <span className="flex items-center gap-1.5"><i className="size-2.5 rounded-[3px] bg-foreground/15" />{"Linear attention"} ({couches.length - nbAttention})</span>}
+                {[...new Set(couches)].map((c) => (
+                  <span key={c} className="flex items-center gap-1.5" title={TYPES_COUCHE[c]?.aide}>
+                    <i className={`size-2.5 rounded-[3px] ${TYPES_COUCHE[c]?.teinte ?? "bg-foreground/10"}`} />
+                    {TYPES_COUCHE[c]?.nom ?? c} ({compte(c)}){c === "sliding_attention" && fenetre ? ` · ${entier(fenetre)} tokens` : ""}
+                  </span>
+                ))}
               </div>
               {kvToken ? (
                 <div className="mt-3.5 grid grid-cols-3 gap-3 border-t-[0.5px] border-border pt-3">
                   <Fait k="KV cache / token" v={octets(kvToken)} />
-                  <Fait k="KV cache @ 32K" v={octets(kvToken * 32768)} />
-                  {hybride && <Fait k={fr("Sans hybrid", "Without hybrid")} v={octets(kvToken * couches.length / nbAttention * 32768)} />}
+                  <Fait k="KV cache @ 32K" v={octets(kvPour(32768)!)} />
+                  {(hybride || nbGlissant > 0) && <Fait k={fr("Si tout était full", "If all full")} v={octets(kvCouche! * couches.length * 32768)} />}
                 </div>
               ) : null}
             </Bloc>

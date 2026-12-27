@@ -166,3 +166,31 @@ def test_fichiers_de_brouillon_speculatif_ignores():
                 {"type": "file", "path": "M-Q4_K_M.gguf", "size": 100}]
     v = versions_depuis_arbre(fichiers)
     assert v[0]["fichiers"] == ["M-Q4_K_M.gguf"] and v[0]["taille_octets"] == 100
+
+
+def test_tout_gguf_du_depot_est_telechargeable():
+    """Cas réels de Hugging Face (2026-12-27) qui donnaient une fiche sans aucune version."""
+    from edgeslab.catalogue import versions_depuis_arbre
+    def arbre(*chemins):
+        return [{"type": "file", "path": c, "size": 10} for c in chemins]
+    assert [v["format"] for v in versions_depuis_arbre(arbre("loyal-6gb.gguf"))] == ["6gb"]
+    assert {v["format"] for v in versions_depuis_arbre(arbre("M-30B-Ora-2.5bpw.gguf", "M-30B-Ora-3.1bpw.gguf"))} == {"2.5bpw", "3.1bpw"}
+    v = versions_depuis_arbre(arbre("Mix-128G/D-Mix-128G-00001-of-00002.gguf", "Mix-128G/D-Mix-128G-00002-of-00002.gguf"))
+    assert v[0]["format"] == "Mix-128G" and len(v[0]["fichiers"]) == 2
+    assert versions_depuis_arbre(arbre("Q4_K_M/m-00001-of-00002.gguf"))[0]["format"] == "Q4_K_M"
+    assert versions_depuis_arbre(arbre("gpt-oss-20b-MXFP4.gguf"))[0]["format"] == "MXFP4"
+    assert versions_depuis_arbre(arbre("Tiel-Coder-35B-A3B-MTP-Q4_K_M.gguf"))[0]["format"] == "Q4_K_M"
+    # un vrai brouillon à côté du modèle reste un brouillon
+    v = versions_depuis_arbre(arbre("M-Q4_K_M.gguf", "M-dflash-Q8_0.gguf"))
+    assert [x["format"] for x in v] == ["Q4_K_M"] and v[0]["brouillon"]["fichier"] == "M-dflash-Q8_0.gguf"
+
+
+def test_disposition_des_couches_lue_sans_deviner():
+    from edgeslab.catalogue import disposition_couches as d
+    assert d({"num_hidden_layers": 6, "sliding_window": 512, "sliding_window_pattern": 6}) == ["sliding_attention"] * 5 + ["full_attention"]
+    assert d({"num_hidden_layers": 4, "sliding_window": 4096, "use_sliding_window": False}) == ["full_attention"] * 4   # Qwen2
+    assert d({"layer_types": ["conv", "conv", "full_attention"]}) == ["conv", "conv", "full_attention"]                # LFM2
+    assert d({"hybrid_override_pattern": "M-M*-M-"}) == ["ssm", "ssm", "full_attention", "ssm"]                       # Nemotron-H
+    assert d({"num_hidden_layers": 4, "attn_layer_period": 2, "attn_layer_offset": 1}) == ["ssm", "full_attention"] * 2  # Jamba
+    assert d({"num_hidden_layers": 4, "full_attention_interval": 4}) == ["linear_attention"] * 3 + ["full_attention"]
+    assert d({"num_hidden_layers": 4, "sliding_window": 4096, "model_type": "inconnu"}) is None                        # on ne devine pas

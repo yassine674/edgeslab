@@ -47,6 +47,8 @@ export function lienTache(x: Tache): string {
   if (x.type === "discussion" && x.parametres?.discussion) return `/discuter/${x.parametres.discussion}`;
   if (x.type === "test") return `/tests/${x.id}`;
   if (x.appareil) return `/appareils/${x.appareil}`;
+  // téléchargement arrêté ou raté : retour sur la fiche du modèle, où « Télécharger » reprend le fichier partiel
+  if (x.parametres?.depot) return `/modeles/fiche?depot=${encodeURIComponent(x.parametres.depot)}`;
   return "/modeles";
 }
 

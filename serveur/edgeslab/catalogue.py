@@ -31,7 +31,7 @@ TACHE_VERS_CATEGORIE = {"text-generation": "texte", "image-text-to-text": "image
                         "sentence-similarity": "embeddings", "text2text-generation": "texte"}
 
 # IQ : quantifications à matrice d'importance ; TQ : ternaires (BitNet b1.58, poids -1, 0, +1)
-MOTIF_QUANT = re.compile(r"(?:^|[-_.])((?:UD-)?(?:[IT]?Q\d(?:_[A-Z0-9]+)*|BF16|F16|FP16|F32))$", re.IGNORECASE)
+MOTIF_QUANT = re.compile(r"(?:^|[-_.])((?:UD-)?(?:[IT]?Q\d(?:_[A-Z0-9]+)*|MXFP4(?:_MOE)?|NVFP4|BF16|F16|FP16|F32))$", re.IGNORECASE)
 # architectures des petits modèles brouillons livrés à côté du vrai modèle (décodage spéculatif)
 ARCH_AUXILIAIRES = {"dflash", "dspark", "eagle", "eagle3", "mtp"}
 MOTIF_AUXILIAIRE = re.compile(r"(?:^|[-_.])(dflash|dspark|draft|eagle\d*|mtp)(?:[-_.]|$)", re.IGNORECASE)
@@ -59,23 +59,36 @@ def depot_valide(depot):
     return bool(MOTIF_DEPOT.match(depot or "")) and ".." not in depot
 
 
-def quant_depuis_fichier(chemin):
+def quant_depuis_fichier(chemin, auxiliaires=True):
     """'dossier/Llama-3.2-1B-Instruct-Q4_K_M.gguf' -> ('Q4_K_M', n° de morceau ou None)."""
     nom = chemin.rsplit("/", 1)[-1]
-    if not nom.lower().endswith(".gguf") or "mmproj" in nom.lower() or MOTIF_AUXILIAIRE.search(nom[:-5]):
+    if not nom.lower().endswith(".gguf") or "mmproj" in nom.lower() or (auxiliaires and MOTIF_AUXILIAIRE.search(nom[:-5])):
         return None
     base = nom[:-5]
     m_frag = MOTIF_FRAGMENT.search(base)
     base = MOTIF_FRAGMENT.sub("", base)
     m = MOTIF_QUANT.search(base)
+    dossier = chemin.rsplit("/", 1)[0] if "/" in chemin else ""
+    if not m and dossier:
+        m = MOTIF_QUANT.search(dossier.rsplit("/", 1)[-1])     # « Q4_K_M/modele-00001-of-00002.gguf »
     if not m:
-        return None
+        # nom hors convention (« loyal-6gb », « …-2.5bpw », « …-Mix-12G ») : le fichier reste téléchargeable, comme
+        # dans Jan qui propose chaque .gguf ; le format affiché est la fin du nom, la taille vient du dépôt.
+        fin = re.split(r"[-_]", base)
+        q = "-".join(fin[-2:]) if len(fin) > 1 and re.fullmatch(r"(?i)mix|v\d+", fin[-2]) else fin[-1] or base
+        return q[:24], (int(m_frag.group(1)) if m_frag else None)
     q = m.group(1).upper().replace("FP16", "F16")
     return q, (int(m_frag.group(1)) if m_frag else None)
 
 
-def versions_depuis_arbre(fichiers):
-    """Fichiers d'un dépôt -> versions (une par format), de la plus légère à la plus lourde."""
+def versions_depuis_arbre(fichiers, auxiliaires=True):
+    """Fichiers d'un dépôt -> versions (une par format), de la plus légère à la plus lourde.
+    Un dépôt dont tous les fichiers portent « MTP » ou « draft » est un modèle complet avec sa tête intégrée
+    (ex. « …-MTP-GGUF ») : sans autre version, on relit ses fichiers comme le modèle lui-même."""
+    return _versions(fichiers, auxiliaires) or (_versions(fichiers, False) if auxiliaires else [])
+
+
+def _versions(fichiers, auxiliaires):
     versions, projecteurs, brouillons = {}, [], []
     for f in fichiers:
         if f.get("type") != "file":
@@ -85,13 +98,13 @@ def versions_depuis_arbre(fichiers):
         if "mmproj" in chemin.lower() and chemin.lower().endswith(".gguf"):
             projecteurs.append({"fichier": chemin, "taille_octets": taille})
             continue
-        if m_aux := MOTIF_AUXILIAIRE.search(chemin.rsplit("/", 1)[-1]):
+        if auxiliaires and (m_aux := MOTIF_AUXILIAIRE.search(chemin.rsplit("/", 1)[-1])):
             # brouillon pour le décodage spéculatif : ce n'est pas le modèle, mais il peut l'accélérer
             genre = m_aux.group(1).lower()
             if chemin.lower().endswith(".gguf") and genre in BROUILLONS_UTILISABLES and not MOTIF_FRAGMENT.search(chemin[:-5]):
                 brouillons.append({"fichier": chemin, "taille_octets": taille, "genre": genre})
             continue
-        q = quant_depuis_fichier(chemin)
+        q = quant_depuis_fichier(chemin, auxiliaires)
         if q is None:
             continue
         fmt, morceau = q
@@ -189,6 +202,46 @@ def _resume_readme(texte, depot=None, limite=80000):
         texte = texte[:coupe if coupe > limite // 2 else limite].rstrip() + "\n\n…"
     return texte
 
+
+
+# types de couche, ramenés à cinq noms : full_attention (KV cache complet), sliding_attention (KV cache limité à la
+# fenêtre), linear_attention (Gated DeltaNet, état fixe), ssm (Mamba, état fixe), conv (convolution courte, LFM2)
+_TYPES_COUCHE = {"full_attention": "full_attention", "attention": "full_attention", "global": "full_attention",
+                 "sliding_attention": "sliding_attention", "sliding": "sliding_attention", "local": "sliding_attention",
+                 "chunked_attention": "sliding_attention",
+                 "linear_attention": "linear_attention", "linear": "linear_attention",
+                 "mamba": "ssm", "mamba2": "ssm", "ssm": "ssm", "conv": "conv", "shortconv": "conv"}
+
+
+def disposition_couches(t):
+    """Type de chaque couche d'après config.json, ou None si le fichier ne permet pas de le savoir (on ne devine pas).
+    Conventions lues : layer_types (Gemma 3, Qwen3-Next, LFM2), sliding_window_pattern (Gemma 2/3),
+    layers_block_type (Jamba, Zamba), hybrid_override_pattern (Nemotron-H), attn_layer_period/offset (Jamba),
+    full_attention_interval (Qwen3-Next), use_sliding_window (Qwen2)."""
+    n = t.get("num_hidden_layers") or t.get("n_layer") or t.get("num_layers")
+    if isinstance(t.get("layer_types"), list) and t["layer_types"]:
+        return [_TYPES_COUCHE.get(str(x).lower(), str(x).lower()) for x in t["layer_types"]]
+    if isinstance(t.get("layers_block_type"), list) and t["layers_block_type"]:
+        return [_TYPES_COUCHE.get(str(x).lower(), str(x).lower()) for x in t["layers_block_type"] if str(x).lower() != "mlp"]
+    if isinstance(t.get("hybrid_override_pattern"), str):
+        return [{"M": "ssm", "*": "full_attention"}[c] for c in t["hybrid_override_pattern"] if c in "M*"]
+    if not n:
+        return None
+    if t.get("full_attention_interval"):
+        k = t["full_attention_interval"]
+        return ["full_attention" if (i + 1) % k == 0 else "linear_attention" for i in range(n)]
+    if t.get("attn_layer_period"):
+        k, o = t["attn_layer_period"], t.get("attn_layer_offset", 0)
+        return ["full_attention" if i % k == o else "ssm" for i in range(n)]
+    fenetre = t.get("sliding_window")
+    if fenetre and t.get("sliding_window_pattern"):
+        k = t["sliding_window_pattern"]
+        return ["full_attention" if (i + 1) % k == 0 else "sliding_attention" for i in range(n)]
+    if not fenetre or t.get("use_sliding_window") is False:
+        return ["full_attention"] * n
+    if t.get("model_type") in ("mistral", "mixtral"):
+        return ["sliding_attention"] * n          # Mistral 7B : fenêtre sur toutes les couches
+    return None
 
 class Catalogue:
     DUREE_CACHE_S = 15 * 60
@@ -495,10 +548,7 @@ class Catalogue:
         except (ErreurCatalogue, ValueError):
             return self._garder(cle, {}) or None
         t = cfg.get("text_config") or cfg
-        couches = t.get("layer_types")
-        if not couches and t.get("full_attention_interval") and t.get("num_hidden_layers"):
-            k = t["full_attention_interval"]
-            couches = ["full_attention" if (i + 1) % k == 0 else "linear_attention" for i in range(t["num_hidden_layers"])]
+        couches = disposition_couches(t)
         return self._garder(cle, {"couches": couches, "type": t.get("model_type") or cfg.get("model_type"),
                                   "fenetre": t.get("sliding_window"), "mtp": bool(t.get("mtp_num_hidden_layers") or t.get("num_nextn_predict_layers"))})
 

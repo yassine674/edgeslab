@@ -87,7 +87,7 @@ export function Collection() {
   const telech = Object.values(taches).filter((x) => ["telechargement", "quantification"].includes(x.type));
   const enCours = telech.filter((x) => x.etat === "en_cours");
   const dernieres = new Map(telech.sort((a, b) => a.cree - b.cree).map((x) => [x.modele, x]));
-  const coupes = [...dernieres.values()].filter((x) => x.etat === "erreur" && x.parametres?.depot && !stockTout.some((m) => m.id === x.modele));
+  const coupes = [...dernieres.values()].filter((x) => (x.etat === "erreur" || x.etat === "annule") && x.parametres?.depot && !stockTout.some((m) => m.id === x.modele));
   async function reprendre(p: any) {
     try { await api("/api/stock/preparer", { methode: "POST", corps: { depot: p.depot, format: p.format } }); } catch (e: any) { toast(e.message, "erreur"); }
   }
