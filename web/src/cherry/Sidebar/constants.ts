@@ -20,12 +20,6 @@ export function isIntermediateSidebarWidth(width: number): boolean {
   return width > SIDEBAR_ICON_WIDTH && width < SIDEBAR_FULL_THRESHOLD
 }
 
-// Persist-time: collapses intermediate widths to the icon width.
-export function normalizeSidebarWidth(width: number): number {
-  if (isIntermediateSidebarWidth(width)) return SIDEBAR_ICON_WIDTH
-  return width
-}
-
 // Render-time: deliberately passes intermediate widths through (unlike the
 // icon branch below) so the live drag preview follows the cursor.
 export function getSidebarDisplayWidth(width: number): number {

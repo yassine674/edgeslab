@@ -1,5 +1,4 @@
 # Explorer : la recherche de Hugging Face (filtres, pages, recherche par phrase), sans réseau.
-import json
 
 import httpx
 
@@ -101,22 +100,6 @@ async def test_une_phrase_de_capacites_sans_mot_connu_garde_les_capacites(monkey
     r = await A.api_explorer(q="un assistant qui appelle des outils et lit des images")
     assert set(r["compris"]) == {"vision", "outils"} and r["resultats"]
     assert appels[0]["q"] == "" and set(appels[0]["capacites"]) == {"vision", "outils"}
-
-
-async def test_cadenas_ferme_sans_jeton_et_ouvert_si_le_jeton_donne_acces():
-    import httpx
-    from edgeslab.catalogue import Catalogue
-
-    def repondre(requete):
-        ok = requete.headers.get("authorization") == "Bearer bon"
-        return httpx.Response(200 if ok else 403)
-    sans = Catalogue(transport=httpx.MockTransport(repondre))
-    assert await sans.acces("meta-llama/Llama-3.2-1B") == "ferme"
-    avec = Catalogue(transport=httpx.MockTransport(repondre), jeton_hf="bon")
-    assert await avec.acces("meta-llama/Llama-3.2-1B") == "ouvert"
-    mauvais = Catalogue(transport=httpx.MockTransport(repondre), jeton_hf="mauvais")
-    assert await mauvais.acces("meta-llama/Llama-3.2-1B") == "ferme"
-    assert await avec.acces("pas un depot") == "inconnu"
 
 
 # --- une recherche tapée librement devient des filtres visibles (recherche.py) ---

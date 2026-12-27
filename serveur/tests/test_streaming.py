@@ -289,7 +289,7 @@ def test_auto_optimiseur_essaie_brouillon_et_version_legere():
     base = {"couches_gpu": 10, "threads": 4, "micro_lot": 512, "type_k": "f16", "flash": False}
     noms = [n for n, _v in dimensions(base, 4, "cuda", brouillon=True, legere="d:Q4_0")]
     assert noms[0] == "couches_gpu" and noms[1] == "speculatif" and noms[-1] == "modele"
-    assert "speculatif" not in [n for n, _v in dimensions(base, 4, "cpu")]
+    assert dict(dimensions(base, 4, "cpu"))["speculatif"] == ["ngram"]        # sans brouillon : n-grammes seulement
 
 
 def test_derive_par_modele_et_mise_a_jour_du_moteur():

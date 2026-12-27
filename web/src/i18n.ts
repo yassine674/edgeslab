@@ -288,69 +288,6 @@ const TESTS_EN: Record<string, [string, string]> = {
   optimisation: ["Best settings · Engine", "Which settings (threads, micro-batch, KV cache) answer fastest?"],
 };
 
-const RAISONS: Record<string, { fr: (p: any) => string; en: (p: any) => string }> = {
-  objectif_equilibre: {
-    fr: () => "La meilleure qualité qui garde au moins 60 % de la vitesse maximale et 15 % de marge mémoire.",
-    en: () => "The best quality that keeps at least 60% of the top speed and a 15% memory margin.",
-  },
-  objectif_rapide: {
-    fr: () => "Le plus de tokens par seconde, sans descendre sous environ 4,5 bits par poids.",
-    en: () => "The most tokens per second, without going below about 4.5 bits per weight.",
-  },
-  objectif_memoire: {
-    fr: () => "Le moins de mémoire possible, au même plancher de qualité.",
-    en: () => "The least memory possible, at the same quality floor.",
-  },
-  objectif_energie: {
-    fr: () => "Sur un même appareil, finir plus vite consomme moins par token : à confirmer par le test Énergie.",
-    en: () => "On the same device, finishing faster costs less per token: confirm with the Energy test.",
-  },
-  processeur_q4_0: {
-    fr: () => "Processeur sans DotProd (Cortex-A53, A57) : llama.cpp y accélère le Q4_0, pas le Q4_K_M.",
-    en: () => "CPU without DotProd (Cortex-A53, A57): llama.cpp speeds up Q4_0 there, not Q4_K_M.",
-  },
-  processeur_comparer_q4_0: {
-    fr: (p) => `Processeur sans DotProd : llama.cpp n'y accélère pas le ${p.format}. Pour la vitesse, essayez la version Q4_0.`,
-    en: (p) => `CPU without DotProd: llama.cpp does not speed up ${p.format} there. For speed, try the Q4_0 version.`,
-  },
-  version_a_fabriquer: {
-    fr: (p) => `La version ${p.format} n'existe pas sur Hugging Face : le PC la fabriquera depuis ${p.depuis}.`,
-    en: (p) => `No ${p.format} file on Hugging Face: the PC will build it from ${p.depuis}.`,
-  },
-  contexte_reduit: {
-    fr: (p) => `Contexte réduit de ${p.demande} à ${p.retenu} tokens pour tenir en mémoire.`,
-    en: (p) => `Context reduced from ${p.demande} to ${p.retenu} tokens to fit in memory.`,
-  },
-  kv_quantifie: {
-    fr: (p) => `Cache KV en ${p.type} : moitié moins de mémoire qu'en f16, perte négligeable (demande la flash attention).`,
-    en: (p) => `KV cache in ${p.type}: half the memory of f16, negligible loss (needs flash attention).`,
-  },
-  micro_lot_reduit: {
-    fr: (p) => `Micro-lot de ${p.valeur} : le tampon de calcul rétrécit, la lecture du prompt est un peu plus lente.`,
-    en: (p) => `Micro-batch of ${p.valeur}: the compute buffer shrinks, prompt reading is a bit slower.`,
-  },
-  gpu_complet: {
-    fr: (p) => `Toutes les couches (${p.couches}) sur la carte graphique (${p.acceleration.toUpperCase()}).`,
-    en: (p) => `All layers (${p.couches}) on the graphics card (${p.acceleration.toUpperCase()}).`,
-  },
-  cpu_seul: {
-    fr: (p) => `Pas de carte graphique utilisable : ${p.threads} threads, un par cœur physique (l'hyperthreading ralentit llama.cpp).`,
-    en: (p) => `No usable graphics card: ${p.threads} threads, one per physical core (hyperthreading slows llama.cpp down).`,
-  },
-  energie_threads: {
-    fr: (p) => `Le GPU fait le travail : ${p.threads} threads suffisent côté processeur.`,
-    en: (p) => `The GPU does the work: ${p.threads} CPU threads are enough.`,
-  },
-  sous_plancher_qualite: {
-    fr: () => "Seules des versions sous 4,5 bits tiennent : la qualité baisse nettement.",
-    en: () => "Only versions under 4.5 bits fit: quality drops noticeably.",
-  },
-  rien_ne_tient: {
-    fr: () => "Aucune version ne tient dans la mémoire disponible, même au plus petit contexte.",
-    en: () => "No version fits in the available memory, even at the smallest context.",
-  },
-};
-
 let langue: Langue = ((): Langue => {
   try {
     const l = localStorage.getItem("edgeslab.langue");
@@ -391,11 +328,4 @@ export function langueActuelle(): Langue {
 }
 export function nomTest(type: string): string {
   return (langue === "fr" ? TESTS_FR : TESTS_EN)[type]?.[0] ?? type;
-}
-export function questionTest(type: string): string {
-  return (langue === "fr" ? TESTS_FR : TESTS_EN)[type]?.[1] ?? "";
-}
-export function raison(code: string, params: any = {}): string {
-  const r = RAISONS[code];
-  return r ? r[langue](params) : code;
 }

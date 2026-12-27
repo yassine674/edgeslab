@@ -127,18 +127,3 @@ export function Constats({ liste, causes, appareil }: { liste: Constat[]; causes
     </>
   );
 }
-
-// sous une réponse de la discussion : une ligne, le détail se déplie
-export function ConstatsReponse({ liste, causes, appareil }: { liste?: Constat[] | null; causes?: Causes | null; appareil?: string }) {
-  const compte = compteConstats(liste);
-  if (!liste || !compte) return null;
-  return (
-    <details className="constats-reponse">
-      <summary>
-        <span className={`etiquette ${compte.classe}`}>{compte.texte}</span>
-        <span className="constats-resume">{liste[0].titre}</span>
-      </summary>
-      <Constats liste={liste} causes={causes} appareil={appareil} />
-    </details>
-  );
-}

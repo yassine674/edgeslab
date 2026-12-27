@@ -12,7 +12,6 @@ SURCOUT = 3e8                  # cache et tampons d'un contexte court (estimatio
 # Au-delà des poids, à 4K de contexte : cache, tampons de calcul et moteur. Repris de ce que la page Régler estime
 # (optimisation.proposer) pour un modèle de 4 B : 1,4 Go avec CUDA (Jetson), environ 0,6 Go sur processeur.
 SURCOUT_ACCEL = {"cuda": 1.4e9, "vulkan": 1.0e9, "metal": 0.8e9, "cpu": 0.6e9}
-VITESSE_UTILE = 2.0            # tokens/s : en dessous, une discussion n'est plus utilisable
 
 # Architecture (nom GGUF ou transformers, sans les chiffres de version) -> techniques. L'ordre compte : il sert au score.
 _TECHNIQUES = [

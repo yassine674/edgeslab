@@ -26,7 +26,6 @@ from .stock import VERSION_LLAMA, dossier_modele, identifiant
 
 journal = logging.getLogger("edgeslab.execution")
 
-GIO = 1024 ** 3
 
 
 def chemin_sur_appareil(modele, index=0):
@@ -281,7 +280,7 @@ class Execution:
         totale = lambda e: (e.get("mesure") or {}).get("ram_totale") or (e["materiel"] or {}).get("ram_totale") or 0  # noqa: E731
         libre = lambda e: E.ram_hors_moteur(e) + ((e.get("aide") or {}).get("memoire_octets") or 0)  # noqa: E731
         # le streaming ne sert que si le modèle ne tient pas en mémoire : on regarde d'abord avec le moteur habituel
-        variante, _raison = self.moteur_pour(appareil_id, modele)
+        variante, _raison = self.moteur_pour(appareil_id, modele, impose=reglages.get("moteur"))
         recent = variante == MO.GROUPE
         disque = mat.get("disque") or {}
         appareil = {"ram_totale": (mat.get("ram_totale") or mesure.get("ram_totale") or 0) + sum(totale(e) for e in aides),
@@ -360,10 +359,14 @@ class Execution:
         if "speculatif" not in reglages:      # réglages appliqués après une auto-optimisation
             ap = (self.stockage.reglages_appliques(appareil_id, modele_id) or {}).get("reglages") or {}
             if ap.get("speculatif"):
-                reglages = {**reglages, "speculatif": True}
-        if reglages.get("speculatif") and not modele.get("brouillon"):
+                reglages = {**reglages, "speculatif": ap["speculatif"]}
+        # sans fichier en plus : tête MTP du modèle, ou propositions tirées du texte déjà écrit (n-grammes)
+        sans_fichier = reglages.get("speculatif") if reglages.get("speculatif") in O.SPECULATIFS_SANS_FICHIER else None
+        if sans_fichier == "mtp" and not (modele.get("architecture") or {}).get("mtp"):
+            sans_fichier = None
+        if reglages.get("speculatif") is True and not modele.get("brouillon"):
             famille = self.stockage.modele(reglages.get("brouillon_modele") or "") or E.brouillon_famille(modele, self.stockage.modeles())
-        speculatif = bool(reglages.get("speculatif")) and bool(modele.get("brouillon") or famille)
+        speculatif = reglages.get("speculatif") is True and bool(modele.get("brouillon") or famille)
         if famille and not self.present(appareil_id, famille, projecteur=False):
             await ctx.evenement({"type": "etape", "etape": "envoi"})
             await self.envoyer(ctx, appareil_id, famille["id"], projecteur=False)
@@ -394,7 +397,8 @@ class Execution:
         etats = [self.c.etat(a) for a in [appareil_id] + aides]
         variantes = RP.moteurs_du_groupe(etats)[0] if aides and None not in etats else {}
         # seul : moteur de l'appareil, ou moteur récent sur le processeur s'il ne connaît pas le modèle ou pour le streaming
-        variante_seul, raison_moteur = self.moteur_pour(appareil_id, modele, bool(r.get("streaming")), speculatif)
+        variante_seul, raison_moteur = self.moteur_pour(appareil_id, modele, bool(r.get("streaming")),
+                                                        speculatif or bool(sans_fichier), r.get("moteur"))
         change = variantes.get(appareil_id) == MO.GROUPE or (not aides and variante_seul == MO.GROUPE)
         if change:
             choisi = {"variante": MO.GROUPE, "compat": None}
@@ -409,7 +413,8 @@ class Execution:
         if speculatif:
             args += O.drapeaux_speculatif("{MODELES}/" + (chemin_sur_appareil(famille) if famille else chemin_brouillon(modele)),
                                           E.mots_proposes(modele.get("architecture")))
-        lien = self.c.liens.get(appareil_id)
+        elif sans_fichier and compat != "b5050":
+            args += O.drapeaux_speculatif_sans_fichier(sans_fichier)
         etat = self.c.etat(appareil_id)
         est = E.estimer(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], r["type_v"],
                         r["micro_lot"], r["flash"], "cpu" if change else etat["acceleration"],
@@ -430,13 +435,15 @@ class Execution:
         return await self._lancer_seul(ctx, appareil_id, modele, modele_id, r, args, est, vitesse,
                                        choisi["variante"] if change else None, raison_moteur)
 
-    def moteur_pour(self, appareil_id, modele, streaming=False, speculatif=False):
+    def moteur_pour(self, appareil_id, modele, streaming=False, speculatif=False, impose=None):
         """(variante à lancer, raison) pour ce modèle seul sur cet appareil : None = son moteur choisi. Le moteur récent
-        (version du PC, processeur) le remplace quand le moteur choisi ne connaît pas le modèle, et pour le streaming
-        (poids lus sur le disque, qui demande le chargement en mmap du moteur récent). Erreur si aucun ne le connaît."""
+        (version du PC, processeur) le remplace quand le moteur choisi ne connaît pas le modèle, pour le streaming
+        (poids lus sur le disque, qui demande le chargement en mmap du moteur récent), quand l'utilisateur ou
+        l'auto-optimisation l'impose (impose="recent"), ou quand les mesures de CE modèle sur CET appareil le donnent
+        nettement plus rapide que le moteur choisi. Erreur si aucun ne le connaît."""
         etat = self.c.etat(appareil_id) or {}
         choisi = etat.get("moteur_choisi") or {}
-        version = "b5050" if choisi.get("compat") == "b5050" else (f"b{b}" if (b := RP.build_moteur(etat)) else None)
+        version = self.version_moteur_choisi(appareil_id)
         arch = {**(modele.get("architecture") or {}), "pre": self.pre_tokenizer(modele)}
         inconnu = SU.manque(version, arch) if choisi.get("variante") != "systeme" else None
         recent = SU.manque(VERSION_LLAMA, arch)
@@ -453,8 +460,24 @@ class Execution:
         if streaming and not a_jour and peut_recent:
             return MO.GROUPE, f"streaming : llama.cpp {VERSION_LLAMA} sur le processeur, poids lus sur le disque"
         if speculatif and not a_jour and peut_recent:
-            return MO.GROUPE, f"décodage spéculatif : llama.cpp {VERSION_LLAMA} sur le processeur, avec le brouillon du modèle"
+            return MO.GROUPE, f"décodage spéculatif : llama.cpp {VERSION_LLAMA} sur le processeur"
+        if not a_jour and peut_recent:
+            if impose == "recent":
+                return MO.GROUPE, f"moteur imposé : llama.cpp {VERSION_LLAMA} sur le processeur"
+            if impose != "appareil":
+                gain = MO.gain_mesure_recent(self.stockage.vitesses(appareil_id, 200, modele.get("id"))
+                                              if hasattr(self.stockage, "vitesses") else [])
+                if gain:
+                    return MO.GROUPE, (f"mesuré {gain:.1f} fois plus rapide sur cet appareil avec ce modèle : "
+                                       f"llama.cpp {VERSION_LLAMA} sur le processeur")
         return None, None
+
+    def version_moteur_choisi(self, appareil_id):
+        """Build de llama.cpp du moteur installé sur l'appareil (« b5050 », « b13145 »), None si inconnu."""
+        etat = self.c.etat(appareil_id) or {}
+        if (etat.get("moteur_choisi") or {}).get("compat") == "b5050":
+            return "b5050"
+        return f"b{b}" if (b := RP.build_moteur(etat)) else None
 
     def pre_tokenizer(self, modele):
         """Découpeur de mots d'un modèle du stock : dans sa fiche, sinon lu dans l'en-tête du fichier sur le PC."""
@@ -825,7 +848,8 @@ class Execution:
         modele_id = ((lien.moteur if lien else None) or {}).get("modele")
         if not modele_id or not mesures.get("ecriture_tokens_s"):
             return
-        if "-md" in ((lien.moteur if lien else None) or {}).get("args", []):
+        args_moteur = ((lien.moteur if lien else None) or {}).get("args", [])
+        if "-md" in args_moteur or "--spec-type" in args_moteur:
             # décodage spéculatif : comparé aux réponses sans brouillon ; pas gardé dans l'historique, qui sert à
             # caler la vitesse de lecture des poids (le brouillon la fausserait)
             sans = sorted([v["ecriture"] for v in self.stockage.vitesses(appareil_id, 60, modele_id)
@@ -922,7 +946,6 @@ class Execution:
         moteur = (lien.moteur if lien else None) or {}
         charge = moteur.get("etat") == "pret" and moteur.get("modele") == d["modele"]
         travail = bool(self.c.activites.get(principal))
-        nom = lambda i: (self.c.etat(i) or {}).get("nom") or i  # noqa: E731
         segments, vitesse = [], None
         rep = self.repartitions.get(principal)
         plan = None
@@ -1008,6 +1031,8 @@ class Execution:
                 ngl = reglages.get("couches_gpu")
         if isinstance(ngl, (list, tuple)):   # [chargées, total] lu dans le journal de llama.cpp
             ngl = ngl[0]
+        elif ngl == "auto":                  # placé par llama.cpp (-fit) : connu une fois chargé, supposé complet avant
+            ngl = L
         gpu = 0 if accel == "cpu" or ngl is None else max(0, min(int(ngl), L))
         if disque:
             segments.append({"id": principal, "nom": nom(principal), "couches": L, "actif": charge, "lieu": "disque"})

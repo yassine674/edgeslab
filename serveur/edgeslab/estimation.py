@@ -14,7 +14,6 @@
 # Tout ce qui sort de ce module est une ESTIMATION : l'interface l'affiche avec "≈",
 # et la compare ensuite à ce que llama.cpp rapporte et à la mémoire mesurée sur l'appareil.
 
-GIO = 1024 ** 3
 MIO = 1024 ** 2
 
 # bits par poids effectifs des formats GGUF (quantifications mixtes comprises), d'après les

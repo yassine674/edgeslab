@@ -282,6 +282,27 @@ def drapeaux_speculatif(chemin_brouillon, n_max=12):
     return ["-md", chemin_brouillon, "--spec-draft-n-max", str(n_max)]
 
 
+# décodage spéculatif sans fichier en plus (llama.cpp récent) :
+#   mtp   : la tête de prédiction rangée dans le modèle propose 2 tokens (au-delà, plus de propositions refusées :
+#           +60 % à 2 contre +32 % à 5 mesurés sur RTX 3090, voir base_connaissances_inference F06) ;
+#   ngram : propositions tirées du texte déjà écrit, sans mémoire en plus (code, texte répétitif).
+SPECULATIFS_SANS_FICHIER = ("mtp", "ngram")
+
+
+def drapeaux_speculatif_sans_fichier(sorte):
+    if sorte == "mtp":
+        return ["--spec-type", "draft-mtp", "--spec-draft-n-max", "2"]
+    return ["--spec-type", "ngram-simple"]
+
+
+# requêtes servies en même temps par un llama-server récent ; avec un cache KV unifié (-kvu) elles se partagent le
+# contexte -c, donc la mémoire ne change pas, et une lecture des poids sert plusieurs réponses (débit total x2 pour 4
+# requêtes, base_connaissances_inference F10)
+PARALLELE = 4
+# marge laissée libre sur chaque carte quand llama.cpp place lui-même les couches (-fit)
+MARGE_FIT_MIO = 512
+
+
 def en_streaming(args):
     """Une ligne de commande passée au streaming : drapeaux ajoutés, projecteur d'images retiré (il serait chargé en
     mémoire, qui sert ici de cache aux poids)."""
@@ -304,12 +325,17 @@ def arguments_llama(p, chemin_modele, port=8080, compat=None, journal_detaille=T
     de version inconnue, qui pourrait ne pas connaître l'option."""
     args = ["-m", chemin_modele, "--host", "127.0.0.1", "--port", str(port), "-c", str(p["contexte"]),
             "-ctk", p["type_k"], "-ctv", p["type_v"], "-ub", str(p["micro_lot"]), "-b", str(max(p["micro_lot"], 512)),
-            "-t", str(p["threads"]), "-ngl", str(p["couches_gpu"])]
+            "-t", str(p["threads"])]
+    # « auto » : llama.cpp place lui-même couches et experts selon la mémoire libre réelle (-fit, llama.cpp >= b6895),
+    # avec une marge ; sinon le nombre de couches calculé par l'estimation
+    args += ["-fitt", str(MARGE_FIT_MIO)] if p["couches_gpu"] == "auto" else ["-ngl", str(p["couches_gpu"])]
     if compat == "b5050":
         args += ["-fa"] if p["flash"] else []
     else:
         args += ["-fa", "on" if p["flash"] else "auto"]
-    args += ["--metrics", "--no-webui", "-np", "1"]
+    args += ["--metrics", "--no-webui"]
+    # llama.cpp d'avril 2025 ou de version inconnue : une requête à la fois, contexte réservé par requête
+    args += ["-np", str(p.get("parallele") or PARALLELE), "-kvu"] if compat != "b5050" and journal_detaille else ["-np", "1"]
     if p.get("streaming"):
         args += DRAPEAUX_STREAMING
     if journal_detaille and compat != "b5050":

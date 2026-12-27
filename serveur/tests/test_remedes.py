@@ -96,5 +96,6 @@ def test_gpu_partiel_propose_un_essai_mesure_puis_les_versions():
 def test_l_optimiseur_essaie_plus_de_couches_gpu():
     from edgeslab import autoptimiseur as AO
     base = {"threads": 4, "micro_lot": 512, "type_k": "f16", "flash": False, "couches_gpu": 10}
-    assert AO.dimensions(base, 4, "cuda")[0] == ("couches_gpu", [32, 99])
+    assert AO.dimensions(base, 4, "cuda")[0] == ("couches_gpu", [32, 99, "auto"])           # auto : -fit de llama.cpp
+    assert AO.dimensions(base, 4, "cuda", compat="b5050")[0] == ("couches_gpu", [32, 99])   # b5050 n'a pas -fit
     assert all(n != "couches_gpu" for n, _ in AO.dimensions(base, 4, "cpu"))

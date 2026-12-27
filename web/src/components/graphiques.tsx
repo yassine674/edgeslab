@@ -12,83 +12,6 @@ const calculTotal = (e: { calcul?: number; sortie?: number }) => (e.calcul ?? 0)
 /* Barre mémoire : ce que le modèle prendra (poids, cache KV, calcul, moteur), posée sur la RAM
    réelle de l'appareil (déjà utilisé par le système, hachuré), avec le trait de la limite
    utilisable. Même langage partout où un modèle rencontre un appareil. */
-export function BarreMemoire({
-  estimation,
-  totale,
-  disponible,
-  utilisable,
-  taille = "normale",
-  legende = true,
-}: {
-  estimation: Estimation | null;
-  totale: number;
-  disponible: number;
-  utilisable?: number;
-  taille?: "fine" | "normale" | "epaisse";
-  legende?: boolean;
-}) {
-  const systeme = Math.max(0, totale - disponible);
-  const pct = (x: number) => `${Math.max(0, Math.min(100, (100 * x) / Math.max(1, totale)))}%`;
-  const e = estimation;
-  const depasse = !!e && utilisable != null && e.total > utilisable;
-  return (
-    <div className="memoire">
-      <div
-        className={`memoire-barre ${taille === "normale" ? "" : taille} ${depasse ? "depasse" : ""}`}
-        role="img"
-        aria-label={`${t("Mémoire estimée")} ${octets(e?.total)} / ${octets(totale)}`}
-      >
-        <span className="s-systeme" style={{ width: pct(systeme) }} />
-        {e && (
-          <>
-            <span className="s-poids" style={{ width: pct(e.poids) }} />
-            <span className="s-kv" style={{ width: pct(e.cache_kv) }} />
-            <span className="s-calcul" style={{ width: pct(calculTotal(e)) }} />
-            <span className="s-moteur" style={{ width: pct(e.moteur) }} />
-          </>
-        )}
-        {utilisable != null && <i className="limite" style={{ left: pct(systeme + utilisable) }} />}
-      </div>
-      {legende && (
-        <div className="memoire-legende">
-          {e && (
-            <>
-              <span>
-                <i style={{ background: "var(--m-poids)" }} />
-                {t("Poids")} <span className="num">{octets(e.poids)}</span>
-              </span>
-              <span>
-                <i style={{ background: "var(--m-kv)" }} />
-                {t("Cache KV")} <span className="num">{octets(e.cache_kv)}</span>
-              </span>
-              <span>
-                <i style={{ background: "var(--m-calcul)" }} />
-                {t("Calcul")} <span className="num">{octets(calculTotal(e))}</span>
-              </span>
-              <span>
-                <i style={{ background: "var(--m-moteur)" }} />
-                {t("Moteur")} <span className="num">{octets(e.moteur)}</span>
-              </span>
-            </>
-          )}
-          <span>
-            <i style={{ background: "repeating-linear-gradient(-45deg, var(--m-systeme) 0 2px, transparent 2px 4px)" }} />
-            {t("Utilisé par le système")} <span className="num">{octets(systeme)}</span>
-          </span>
-          {utilisable != null && (
-            <span>
-              <i style={{ background: "var(--ink)", width: 2, borderRadius: 1 }} />
-              {t("Limite utilisable")}
-            </span>
-          )}
-          <span style={{ marginLeft: "auto" }} className="tres-faible">
-            RAM <span className="num">{octets(totale)}</span>
-          </span>
-        </div>
-      )}
-    </div>
-  );
-}
 
 /* Mémoire au chargement d'un modèle, trois sources sur la même échelle :
    l'estimation d'EdgesLab (≈), les tampons que llama.cpp dit avoir réservés, et la mémoire
@@ -181,40 +104,8 @@ export function ComparaisonMemoire({ estime, rapporte, mesure }: { estime?: Part
 
 /* Couple modèle-appareil en version fine (listes) : ce que le système utilise déjà (hachuré),
    la part du modèle (mesurée quand il est chargé, sinon estimée), et la limite utilisable. */
-export function BarreCouple({
-  totale,
-  systeme,
-  modele,
-  limite,
-  verdict,
-}: {
-  totale: number;
-  systeme: number;
-  modele: number;
-  limite?: number;
-  verdict?: string | null;
-}) {
-  const pct = (x: number) => `${Math.max(0, Math.min(100, (100 * x) / Math.max(1, totale)))}%`;
-  const couleur = verdict === "trop_gros" ? "var(--danger)" : verdict === "juste" ? "var(--warn)" : "var(--m-poids)";
-  return (
-    <div className="memoire-barre fine" role="img" aria-label={`${octets(modele)} / ${octets(totale)}`}>
-      <span className="s-systeme" style={{ width: pct(systeme) }} />
-      <span style={{ width: pct(modele), background: couleur }} />
-      {limite != null && <i className="limite" style={{ left: pct(limite), top: -2, bottom: -2, width: 1.5 }} />}
-    </div>
-  );
-}
 
 /* RAM utilisée en direct (sans estimation) : une barre fine. */
-export function BarreRam({ utilisee, totale }: { utilisee: number; totale: number }) {
-  const p = Math.max(0, Math.min(100, (100 * utilisee) / Math.max(1, totale)));
-  const couleur = p > 92 ? "var(--danger)" : p > 80 ? "var(--warn)" : "var(--ink-2)";
-  return (
-    <div className="memoire-barre fine" aria-label={`RAM ${Math.round(p)} %`}>
-      <span style={{ width: `${p}%`, background: couleur }} />
-    </div>
-  );
-}
 
 /* petite courbe d'une mesure en direct (valeurs dans le temps) */
 export function Trace({
@@ -366,40 +257,3 @@ export function Barres({
 }
 
 /* nuage de points estimation (x) contre mesure (y), avec la diagonale "parfait" */
-export function Nuage({ points, unite }: { points: { x: number; y: number; nom: string; couleur: string }[]; unite: string }) {
-  const L = 420;
-  const H = 300;
-  const m = 40;
-  if (!points.length) return null;
-  const max = Math.max(...points.flatMap((p) => [p.x, p.y])) * 1.1;
-  const P = (v: number) => m + (v / max) * (L - m - 10);
-  const Q = (v: number) => H - m + 10 - (v / max) * (H - m - 10);
-  const grad = [0, 0.5, 1].map((f) => f * max);
-  return (
-    <svg className="courbe" viewBox={`0 0 ${L} ${H}`} role="img" aria-label="estimation contre mesure">
-      {grad.map((v, i) => (
-        <g key={i}>
-          <line className="axe" x1={m} x2={L - 10} y1={Q(v)} y2={Q(v)} strokeDasharray={i ? "2 4" : undefined} />
-          <text x={m - 6} y={Q(v) + 4} textAnchor="end">
-            {nombre(v / 1024 ** 3, 1)}
-          </text>
-          <text x={P(v)} y={H - 12} textAnchor="middle">
-            {nombre(v / 1024 ** 3, 1)}
-          </text>
-        </g>
-      ))}
-      <line x1={P(0)} y1={Q(0)} x2={P(max)} y2={Q(max)} stroke="var(--ink-3)" strokeDasharray="4 4" />
-      {points.map((p, i) => (
-        <circle key={i} cx={P(p.x)} cy={Q(p.y)} r="4.5" fill={p.couleur} fillOpacity="0.85">
-          <title>{p.nom}</title>
-        </circle>
-      ))}
-      <text x={L - 10} y={H - 26} textAnchor="end">
-        {t("Estimé")} ({unite})
-      </text>
-      <text x={m} y={12}>
-        {t("Mesuré")} ({unite})
-      </text>
-    </svg>
-  );
-}

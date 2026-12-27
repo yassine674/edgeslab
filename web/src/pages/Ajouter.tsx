@@ -7,7 +7,7 @@ import { Raisonnement } from "../components/Raisonnement";
 import { Check, ChevronDown, ChevronRight, LoaderCircle, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, suivreJournal, suivreTache, useEtat } from "../api";
-import { Copier, Fait } from "../components/commun";
+import { Copier } from "../components/commun";
 import { useLangue } from "../i18n";
 import { naviguer, octets } from "../outils";
 import { Degrades, Glyphe, genreDe } from "../components/Radar";
@@ -216,7 +216,6 @@ export function Ajouter({ fermer }: { fermer: () => void }) {
       {onglet === "appareil" && <DepuisAppareil />}
     </section>
   );
-
 
   const echecInitial = !!erreur && etape === 2 && !sonde && !detection;
   const dernierJournal = journal.length ? journal[journal.length - 1].ligne : "";
@@ -448,40 +447,6 @@ function Voisins({ via, choisir }: { via: string; choisir: (a: string) => void }
         </span>
       )}
     </div>
-  );
-}
-
-export function DetectionMateriel({ m, fiche }: { m: any; fiche: any }) {
-  const gpu = m.gpu ?? {};
-  return (
-    <dl className="grille-faits">
-      <Fait titre={fr("Carte", "Board")}>{fiche?.nom_carte ?? m.modele ?? "–"}</Fait>
-      <Fait titre={fr("Processeur", "Processor")}>
-        {m.processeur || "–"} <span className="tres-faible">· {m.architecture}</span>
-      </Fait>
-      <Fait titre={fr("Cœurs", "Cores")}>
-        <span className="num">{m.coeurs_physiques ?? "–"}</span> <span className="tres-faible">/ {m.coeurs ?? "–"} log.</span>
-      </Fait>
-      <Fait titre="RAM">
-        <span className="num">{octets(m.ram_totale)}</span>
-        {m.swap_total > 0 && <span className="tres-faible"> + swap {octets(m.swap_total)}</span>}
-      </Fait>
-      <Fait titre={fr("Système", "System")}>
-        {m.systeme ?? "–"}
-        {m.glibc && <span className="tres-faible"> · glibc {m.glibc}</span>}
-        {m.jetson?.l4t && <span className="tres-faible"> · L4T {m.jetson.l4t}</span>}
-      </Fait>
-      <Fait titre="GPU">
-        {gpu.nom || fr("aucun détecté", "none detected")}
-        {gpu.cuda && <span className="tres-faible"> · CUDA {gpu.cuda}</span>}
-        {gpu.vulkan && <span className="tres-faible"> · Vulkan{gpu.vulkan_verifie ? "" : fr(" (pilote)", " (driver)")}</span>}
-      </Fait>
-      <Fait titre={fr("Instructions", "Instructions")}>{(m.instructions ?? []).join(" · ") || "–"}</Fait>
-      <Fait titre={fr("Disque libre", "Free disk")}>
-        <span className="num">{octets(m.disque?.libre)}</span>
-      </Fait>
-      {m.moteur_systeme && <Fait titre={fr("llama.cpp déjà présent", "llama.cpp already present")}><span className="mono petit">{m.moteur_systeme}</span></Fait>}
-    </dl>
   );
 }
 

@@ -28,10 +28,12 @@ def lancer(mesurer, tient=tout_tient, dims=None, **kw):
 
 def test_dimensions_selon_la_machine():
     noms = [n for n, _ in AO.dimensions(BASE, 4)]
-    assert noms == ["threads", "micro_lot", "type_kv", "flash"]
+    assert noms == ["speculatif", "threads", "micro_lot", "type_kv", "flash"]   # n-grammes : sans fichier, moteur récent
+    assert dict(AO.dimensions(BASE, 4))["speculatif"] == ["ngram"]
     assert dict(AO.dimensions(BASE, 4))["threads"] == [2, 3]                 # 4 est déjà la base
     vieux = [n for n, _ in AO.dimensions(BASE, 4, compat="b5050")]
     assert "type_kv" not in vieux and "flash" not in vieux                   # Jetson b5050 : ces réglages font planter
+    assert "speculatif" not in vieux and "moteur" not in vieux               # b5050 seul : ni n-grammes ni MTP
     assert "threads" not in [n for n, _ in AO.dimensions(BASE, 1)]
 
 
@@ -85,3 +87,10 @@ def test_base_impossible_a_mesurer():
         raise RuntimeError("pas de moteur")
     res = lancer(mesurer)
     assert res["meilleur"] is None and not res["ameliore"]
+
+
+def test_moteur_recent_et_mtp_essayes_quand_possibles():
+    d = AO.dimensions(BASE, 4, compat="b5050", mtp=True, recent=True)
+    assert d[0] == ("moteur", ["recent"])                                     # le moteur d'abord : il change tout le reste
+    assert dict(d)["speculatif"] == ["mtp", "ngram"]
+    assert dict(AO.dimensions(BASE, 4, brouillon=True, mtp=True))["speculatif"] == [True, "mtp", "ngram"]

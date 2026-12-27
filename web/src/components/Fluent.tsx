@@ -1,11 +1,9 @@
 // Briques « Paramètres de Windows 11 » : mini écran d'appareil, tuiles, rangées-réglages et
 // rangées dépliables (SettingsCard / SettingsExpander de WinUI 3).
-import { ChevronDown, ChevronRight, CircuitBoard, Cpu, Laptop, Monitor, Plus, Server, Smartphone } from "lucide-react";
+import { ChevronDown, ChevronRight, CircuitBoard, Cpu, Laptop, Monitor, Server, Smartphone } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import type { Appareil, Tache } from "../api";
-import { t } from "../i18n";
-import { etatEdge, libelleEtat, lien, nomModele, octets } from "../outils";
-import { Orbe, etatOrbe } from "./Orbe";
+import type { Appareil } from "../api";
+import { lien } from "../outils";
 
 export function iconeFamille(famille?: string) {
   return famille === "jetson" ? Cpu : famille === "raspberry" ? CircuitBoard : famille === "mac" ? Laptop : famille === "telephone" ? Smartphone : famille === "pc" ? Monitor : Server;
@@ -39,47 +37,6 @@ export function MiniEcran({ a, grand = false, contenu }: { a: Appareil; grand?: 
       </span>
       <span className="ecran-pied" />
     </span>
-  );
-}
-
-// Une tuile d'appareil, comme les appareils de « Bluetooth et appareils »
-export function TuileAppareil({ a, taches }: { a: Appareil; taches: Record<string, Tache> }) {
-  const e = etatEdge(a, taches);
-  const m = a.mesure;
-  const sous = a.activite
-    ? a.activite.libelle && a.activite.type !== "test" ? `${libelleEtat(e)} · ${nomModele(a.activite.libelle)}` : libelleEtat(e)
-    : a.moteur?.etat === "pret"
-      ? nomModele(a.moteur.modele)
-      : !a.en_ligne && a.probleme
-        ? a.probleme.message
-        : libelleEtat(e);
-  return (
-    <a className="tuile" href={`/appareils/${a.id}`} onClick={(ev) => lien(ev, `/appareils/${a.id}`)}>
-      <MiniEcran a={a} />
-      <span className="tuile-nom">{a.nom}</span>
-      <span className="tuile-sous">{a.fiche.nom_carte}</span>
-      <span className="tuile-etat">
-        <Orbe etat={etatOrbe(a, taches)} />
-        <span>{sous}</span>
-      </span>
-      {m && a.en_ligne && (
-        <span className="tuile-chiffres num">
-          {t("Mémoire")} {octets(m.ram_utilisee)} / {octets(m.ram_totale)}
-          {m.temp_c != null && <> · {Math.round(m.temp_c)} °C</>}
-        </span>
-      )}
-    </a>
-  );
-}
-
-export function TuileAjouter({ href }: { href: string }) {
-  return (
-    <a className="tuile tuile-ajouter" href={href} onClick={(ev) => lien(ev, href)}>
-      <span className="tuile-plus">
-        <Plus size={30} strokeWidth={1.4} />
-      </span>
-      <span className="tuile-nom">{t("Ajouter un appareil")}</span>
-    </a>
   );
 }
 

@@ -18,7 +18,7 @@ import socket
 from . import appairage as AP
 from . import classement as C
 from . import ssh as S
-from .appareils import ErreurAppareil, commande_json
+from .appareils import commande_json
 
 journal = logging.getLogger("edgeslab.radar")
 

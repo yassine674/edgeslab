@@ -642,3 +642,11 @@ Mesuré avant : après un redémarrage du PC, la Pi revenait en 3,2 s, la Nano e
 - [x] Refonte des Paramètres (au moule de Cherry Studio : logos, choix illustrés)
 - [x] Guide d'utilisation : 8 pages de présentation (fond noir, titres deux tons, captures réelles inclinées en 3D avec repères et logos), au premier lancement et depuis Paramètres
 - [ ] Maquette d'une autre organisation de la page Appareils (proposition, sans toucher la page)
+
+## Moteur choisi par la mesure et nettoyage du code (2026-12-27, version 1.9.14)
+
+- [x] Le moteur llama.cpp récent (groupe arm64) est pris dès qu'il est mesuré au moins 10 % plus rapide sur l'appareil (3 mesures de chaque côté au minimum), ou quand l'auto-optimisation le recommande (`moteur=recent`).
+- [x] `-fitt` (llama.cpp choisit lui-même le nombre de couches sur le GPU) proposé comme candidat « auto » de l'auto-optimisation, mesuré comme les autres.
+- [x] Décodage spéculatif sans fichier brouillon : tête MTP (`--spec-type draft-mtp`, détectée par la clé GGUF `nextn_predict_layers`) et `ngram-simple`, proposés comme candidats mesurés.
+- [x] `-np 4 -kvu` : plusieurs requêtes servies en parallèle sur un cache KV partagé, sans mémoire en plus (moteurs récents seulement).
+- [x] Nettoyage : copie inutilisée de l'interface Cherry Studio retirée (309 fichiers), 15 composants et pages orphelins, deux dépendances npm, 9 routes serveur que plus rien n'appelait, fonctions mortes côté Python. Environ 37 000 lignes en moins. L'agent Go était déjà sans code mort (`go vet`, `deadcode`).

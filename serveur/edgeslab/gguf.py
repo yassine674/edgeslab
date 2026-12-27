@@ -148,6 +148,8 @@ def architecture(meta):
         "vocab": vocab.get("taille") if isinstance(vocab, dict) else (len(vocab) if isinstance(vocab, list) else None),
         "experts": champ("expert_count"),
         "experts_actifs": champ("expert_used_count"),
+        # tête de prédiction multi-tokens (MTP) rangée dans le fichier : décodage spéculatif sans brouillon
+        "mtp": bool(champ("nextn_predict_layers")),
         "format": TYPES_FICHIER.get(meta.get("general.file_type")),
         # découpeur de mots : un llama.cpp trop ancien refuse le modèle s'il ne le connaît pas (voir support.py)
         "pre": meta.get("tokenizer.ggml.pre"),

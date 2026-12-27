@@ -62,8 +62,3 @@ def test_cle_du_pc_bridee():
     ancien = S.ligne_autorisee(cle, "/x/edgeslab-agent", "SSH-2.0-OpenSSH_6.6")
     assert ancien.startswith("no-pty,") and "restrict" not in ancien
 
-
-def test_route_reseau_avant_route_appareil():
-    from edgeslab.app import app
-    chemins = [r.path for r in app.routes if getattr(r, "methods", None) and "GET" in r.methods]
-    assert chemins.index("/api/appareils/reseau") < chemins.index("/api/appareils/{id_}")

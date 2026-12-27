@@ -78,8 +78,3 @@ def acceleration(materiel):
         return "vulkan"
     return "cpu"
 
-
-def memoire_unifiee(materiel):
-    # Jetson, Mac, Raspberry Pi : le GPU (s'il y en a un) partage la RAM du processeur
-    gpu = materiel.get("gpu") or {}
-    return not gpu.get("vram_octets")

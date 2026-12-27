@@ -8,7 +8,6 @@
 # Mesuré sur llama.cpp b12852 (CPU) : avec -ngl 99, tout part sur les aides ; le journal donne les
 # tampons de chaque aide (« RPC0[ip:port] model buffer size »).
 import re
-import socket
 
 from . import estimation as E
 from . import moteurs as MO
@@ -40,13 +39,6 @@ def build_moteur(etat):
     sortie = ((etat or {}).get("moteur_choisi") or {}).get("sortie") or ""
     m = re.search(r"build (\d+)", sortie) or re.search(r"version:\s*(\d+)\b", sortie)
     return m.group(1) if m else None
-
-
-def adresse_ip(hote):
-    try:
-        return socket.gethostbyname(hote)
-    except OSError:
-        return None
 
 
 def profil(e, groupe=False):
@@ -275,7 +267,8 @@ def arguments(args, adresses, p):
         raise ErreurRepartition("aucun aide ne peut prendre de couche : libérez de la mémoire ou lancez le modèle sur un seul edge")
     sortie, i = [], 0
     while i < len(args):
-        if args[i] in ("-ngl", "--n-gpu-layers", "--gpu-layers") and i + 1 < len(args):
+        # le placement automatique (-fit) ne s'applique pas à un découpage : le plan fixe les couches de chacun
+        if args[i] in ("-ngl", "--n-gpu-layers", "--gpu-layers", "-fitt") and i + 1 < len(args):
             i += 2
             continue
         sortie.append(args[i])

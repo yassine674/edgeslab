@@ -556,7 +556,7 @@ Aucune mesure n'a encore été faite sur la Raspberry Pi ni sur la Jetson.
 
 - **Raisonnement visible** : un workflow d'étapes en haut (encadrées en vert une fois passées), les remarques en bas. Même composant
   (`web/src/components/Raisonnement.tsx`) pour l'auto-optimisation (Tests), la vérification de l'empreinte SSH (Ajouter un
-  appareil), le bouton **Analyser** (page Appareil, `GET /api/appareils/{id}/analyse`) et la recherche de modèles.
+  appareil) et la recherche de modèles.
   Les lignes viennent des mesures réelles, jamais d'un texte écrit en dur.
 - **Page Appareil** : mesures en direct, puis le panneau Connexion (routes, mesures, adresse, utilisateur, empreinte), puis une rangée de boutons.
 - **Radar** : 2 clics sur le PC = scan du réseau (et des edges relais) ; 3 clics = scan **ultime** (ping, UDP pour remplir l'ARP,

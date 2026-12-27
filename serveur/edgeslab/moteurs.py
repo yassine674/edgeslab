@@ -156,3 +156,30 @@ def diagnostic(sortie):
         if m := re.search(motif, sortie or ""):
             return {"explication": explication.format(*m.groups()), "commande": commande}
     return None
+
+
+# choix par la mesure : le moteur récent du groupe (processeur) remplace le moteur de l'appareil pour un modèle quand,
+# sur cet appareil, il a écrit au moins GAIN_MOTEUR_MIN fois plus vite (médianes d'au moins MESURES_MOTEUR_MIN réponses
+# chacun, hors mesures dégradées ou découpées)
+GAIN_MOTEUR_MIN = 1.10
+MESURES_MOTEUR_MIN = 3
+
+
+def _mediane(xs):
+    xs = sorted(xs)
+    return xs[len(xs) // 2] if xs else None
+
+
+def gain_mesure_recent(vitesses):
+    """vitesses : lignes de la table vitesses (un appareil, un modèle). Rapport moteur récent / autre moteur si le
+    récent est nettement plus rapide, sinon None."""
+    groupe, autre = [], []
+    for v in vitesses:
+        if not v.get("ecriture") or v.get("degrade") or v.get("reparti") or not v.get("moteur"):
+            continue
+        (groupe if v["moteur"].startswith(GROUPE.rsplit("-", 1)[0]) else autre).append(v["ecriture"])
+    if len(groupe) < MESURES_MOTEUR_MIN or len(autre) < MESURES_MOTEUR_MIN:
+        return None
+    g = _mediane(groupe) / _mediane(autre)
+    return g if g >= GAIN_MOTEUR_MIN else None
+

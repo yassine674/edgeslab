@@ -171,26 +171,6 @@ async def api_appareils():
 
 
 # avant /api/appareils/{id_}, sinon « reseau » serait pris pour un identifiant d'appareil
-@app.get("/api/appareils/reseau")
-async def api_reseau():
-    """Machines qui s'annoncent sur le réseau local (mDNS)."""
-    connus = {(a.get("connexion") or {}).get("hote") for a in etat.stockage.appareils()}
-    trouves = await S.chercher_appareils()
-    for t in trouves:
-        t["deja_ajoute"] = any(ad in connus for ad in t["adresses"])
-    return trouves
-
-
-@app.get("/api/appairage/radar")
-async def api_radar():
-    """Appareils en attente d'appairage sur le réseau local (balayage et mDNS)."""
-    try:
-        vus = [a for t in await S.chercher_appareils(1.5) for a in t["adresses"]]
-    except OSError:
-        vus = []
-    return await AP.radar(vus)
-
-
 @app.get("/api/radar")
 async def api_radar_complet(profond: bool = False, ultime: bool = False):
     """Tous les appareils visibles : depuis le PC et à travers chaque appareil déjà joint (qui balaie ses réseaux).
@@ -413,15 +393,6 @@ async def api_connecter_appareil(id_: str):
     return {"en_ligne": ok, "routes": etat.concentrateur.etat_routes(id_)}
 
 
-@app.post("/api/appareils/{id_}/routes/sonder")
-async def api_routes_sonder(id_: str):
-    """Mesure toutes les routes tout de suite (latence)."""
-    if not etat.stockage.appareil(id_):
-        raise HTTPException(404, "appareil inconnu")
-    await etat.concentrateur.sonder_routes(id_)
-    return etat.concentrateur.etat_routes(id_)
-
-
 @app.post("/api/appareils/{id_}/routes/debit")
 async def api_routes_debit(id_: str, corps: dict):
     """Mesure le débit d'une route (quelques Mo envoyés par l'appareil)."""
@@ -450,17 +421,6 @@ async def api_roofline(id_: str, modele: str):
     r = RL.analyser(m, appareil, {"ecriture_tokens_s": derniere.get("ecriture"), "prefill_tokens_s": derniere.get("prefill")},
                     contexte=(derniere.get("n_prompt") or 0) + (derniere.get("n_gen") or 0))
     return {"roofline": r, "rendement": e.get("rendement"), "mesures": len(historique)}
-
-
-@app.get("/api/appareils/{id_}/analyse")
-async def api_analyse(id_: str):
-    """Diagnostic d'un appareil, étape par étape : ce qui est observé (constats), la cause racine et son correctif."""
-    e = etat.concentrateur.etat(id_)
-    if not e:
-        raise HTTPException(404, "appareil inconnu")
-    constats = e.get("sante") or []
-    return {"constats": constats, "causes": D.causes(constats), "en_ligne": bool(e.get("en_ligne")),
-            "probleme": e.get("probleme"), "moteur": (e.get("moteur") or {}).get("etat")}
 
 
 @app.get("/api/taches/{id_}/remedes")
@@ -550,8 +510,10 @@ async def api_expliquer(id_: str, corps: dict):
 
 
 # --- réglages optimisés : appliquer le résultat d'une auto-optimisation -------------------------------------------------
-REGLAGES_APPLICABLES = {"contexte": int, "threads": int, "micro_lot": int, "couches_gpu": int, "flash": bool,
-                        "type_k": str, "type_v": str}
+REGLAGES_APPLICABLES = {"contexte": int, "threads": int, "micro_lot": int, "flash": bool, "type_k": str, "type_v": str}
+# couches_gpu : un nombre, ou « auto » (llama.cpp place lui-même) ; speculatif : brouillon (True), tête MTP, n-grammes ;
+# moteur : celui de l'appareil ou le llama.cpp récent du PC
+VALEURS_APPLICABLES = {"couches_gpu": ("auto",), "speculatif": (True, False, "mtp", "ngram"), "moteur": ("recent", "appareil")}
 TYPES_KV = ("f16", "q8_0", "q4_0")
 
 
@@ -559,7 +521,14 @@ def _reglages_valides(brut):
     """Garde seulement les réglages applicables, avec le bon type ; refuse une valeur absurde."""
     r = {}
     for k, v in (brut or {}).items():
-        if k not in REGLAGES_APPLICABLES or v is None:
+        if v is None:
+            continue
+        if k in VALEURS_APPLICABLES:          # réglages à valeurs choisies (auto-optimisation)
+            if v not in VALEURS_APPLICABLES[k] and not (k == "couches_gpu" and isinstance(v, int) and not isinstance(v, bool) and v >= 0):
+                raise HTTPException(422, f"réglage « {k} » invalide")
+            r[k] = v
+            continue
+        if k not in REGLAGES_APPLICABLES:
             continue
         t = REGLAGES_APPLICABLES[k]
         if not isinstance(v, t) or (t is int and isinstance(v, bool)):
@@ -902,11 +871,6 @@ async def api_ecran(ws: WebSocket, id_: str):
 
 
 # --- catalogue ------------------------------------------------------------------------------
-@app.get("/api/catalogue/selection")
-async def api_selection(categorie: str | None = None):
-    return etat.catalogue.selection(categorie)
-
-
 def _noms_cibles():
     """Appareils et groupes tels qu'on les nomme dans une recherche (« pour le pi », « sur la jetson »)."""
     noms = [{"id": e["id"], "nom": e["nom"], "carte": (e.get("fiche") or {}).get("nom_carte")}
@@ -1047,14 +1011,6 @@ async def api_pc_etat():
     from . import pc as PC
     return PC.etat(S.empreinte(etat.cle_publique), etat.catalogue.a_jeton_hf, etat.stockage.jeton_compte("tailscale"),
                    etat.concentrateur.etats())
-
-
-@app.post("/api/explorer/acces")
-async def api_explorer_acces(corps: dict):
-    """Cadenas des modèles protégés : "ouvert" si le jeton Hugging Face du PC y donne accès, "ferme" sinon."""
-    depots = [d for d in (corps.get("depots") or []) if isinstance(d, str)][:30]
-    etats = await asyncio.gather(*(etat.catalogue.acces(d) for d in depots))
-    return {"acces": dict(zip(depots, etats)), "jeton": etat.catalogue.a_jeton_hf}
 
 
 @app.get("/api/catalogue/avatar")
@@ -1573,13 +1529,6 @@ async def api_preparer(corps: dict):
     return {"modele": id_, "tache": tache}
 
 
-@app.post("/api/stock/fabriquer")
-async def api_fabriquer(corps: dict):
-    id_ = etat.taches.lancer("quantification", lambda ctx: etat.stock.fabriquer(ctx, corps["source"], corps["format"]),
-                             modele=corps["source"], parametres=corps)
-    return {"tache": id_}
-
-
 @app.post("/api/stock/qualite")
 async def api_qualite(corps: dict):
     id_ = etat.taches.lancer("qualite", lambda ctx: etat.stock.mesurer_qualite(ctx, corps["modele"]),
@@ -1797,11 +1746,6 @@ async def api_connexions_supprimer(id_: str):
     return {"ok": True}
 
 
-@app.post("/api/connexions/{id_}/verifier")
-async def api_connexions_verifier(id_: str):
-    return await etat.connexions.verifier(id_)
-
-
 @app.get("/api/connexions/{id_}/direct")
 async def api_connexions_direct(id_: str):
     return await etat.connexions.direct(id_)
@@ -1815,11 +1759,6 @@ async def api_connexions_telecharger(id_: str, corps: dict):
 @app.post("/api/connexions/{id_}/benchmark")
 async def api_connexions_benchmark(id_: str, corps: dict):
     return {"tache": etat.connexions.benchmark(id_, corps.get("modele") or "", corps.get("repetitions") or 3)}
-
-
-@app.get("/api/connexions/{id_}/benchmarks")
-async def api_connexions_benchmarks(id_: str):
-    return [t for t in etat.stockage.taches(f"cnx:{id_}", "benchmark_cnx", 20) if t.get("etat") == "termine"]
 
 
 @app.get("/api/connexions/{id_}/stats")

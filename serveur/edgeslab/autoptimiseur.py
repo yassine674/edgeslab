@@ -20,16 +20,25 @@ def duree_typique(m):
     return PROMPT_TYPE / m["prefill_tokens_s"] + ECRITURE_TYPE / m["ecriture_tokens_s"]
 
 
-def dimensions(base, coeurs, acceleration="cpu", compat=None, brouillon=False, legere=None):
+def dimensions(base, coeurs, acceleration="cpu", compat=None, brouillon=False, legere=None, mtp=False, recent=False):
     """Réglages à explorer, du plus influent au moins influent, avec leurs valeurs possibles.
-    brouillon : un brouillon existe, le décodage spéculatif est essayé ; legere : id d'une version plus légère du modèle
-    dans le stock, essayée en dernier (plus rapide, un peu moins bonne)."""
+    brouillon : un brouillon existe ; mtp : le modèle porte sa tête de prédiction ; recent : le moteur récent du PC peut
+    remplacer celui de l'appareil (essayé comme un réglage : il gagne s'il mesure mieux, voir moteurs.gain_mesure_recent) ;
+    legere : id d'une version plus légère du modèle dans le stock, essayée en dernier (plus rapide, un peu moins bonne).
+    Le décodage spéculatif sans fichier (mtp, n-grammes) demande un llama.cpp récent : l'appareil le lance s'il l'a,
+    sinon le moteur récent prend le relais (Execution.moteur_pour)."""
     dims = []
+    if recent:
+        dims.append(("moteur", ["recent"]))
     # carte graphique : plus de couches dessus est le réglage qui compte le plus (un essai qui manque de mémoire échoue
     # et est écarté par explorer)
     ngl = base.get("couches_gpu")
-    if acceleration != "cpu" and isinstance(ngl, int) and ngl < 99:
-        dims.append(("couches_gpu", sorted({99, ngl + max(2, (99 - ngl) // 4) if ngl + 2 < 99 else 99} - {ngl})))
+    if acceleration != "cpu" and isinstance(ngl, int):
+        valeurs = sorted({99, ngl + max(2, (99 - ngl) // 4) if ngl + 2 < 99 else 99} - {ngl}) if ngl < 99 else []
+        # llama.cpp récent sait placer couches et experts tout seul (-fit) : essayé comme une valeur de plus
+        valeurs += [] if compat == "b5050" else ["auto"]
+        if valeurs:
+            dims.append(("couches_gpu", valeurs))
     if coeurs and coeurs > 1:
         # sur CPU, un thread de moins laisse un cœur au système ; la moitié évite de saturer des cœurs qui se partagent la mémoire
         valeurs = sorted({coeurs, max(1, coeurs - 1), max(1, coeurs // 2)})
@@ -38,8 +47,9 @@ def dimensions(base, coeurs, acceleration="cpu", compat=None, brouillon=False, l
     if compat != "b5050":        # llama.cpp d'avril 2025 : le cache KV quantifié exige l'attention flash, qui plante
         dims.append(("type_kv", [v for v in ("q8_0", "f16") if v != base["type_k"]]))
         dims.append(("flash", [v for v in (True, False) if v != base["flash"]]))
-    if brouillon:
-        dims.insert(1 if dims and dims[0][0] == "couches_gpu" else 0, ("speculatif", [True]))
+    speculatifs = ([True] if brouillon else []) + (["mtp"] if mtp else []) + (["ngram"] if compat != "b5050" or recent else [])
+    if speculatifs:
+        dims.insert(1 if dims and dims[0][0] in ("couches_gpu", "moteur") else 0, ("speculatif", speculatifs))
     if legere:
         dims.append(("modele", [legere]))
     return [(nom, vals) for nom, vals in dims if vals]

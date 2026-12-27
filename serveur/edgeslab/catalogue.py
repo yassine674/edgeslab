@@ -329,23 +329,6 @@ class Catalogue:
             })
         return self._garder(cle, {"resultats": resultats, "suivant": suivant})
 
-    async def acces(self, depot):
-        """Un modèle protégé est-il débloqué pour le jeton Hugging Face du PC ? "ouvert" | "ferme" | "inconnu".
-        Sans jeton, aucun modèle protégé ne peut être ouvert."""
-        if not depot_valide(depot):
-            return "inconnu"
-        if not self.a_jeton_hf:
-            return "ferme"
-        cle = ("acces", depot)
-        if (c := self._lire_cache(cle)) is not None:
-            return c
-        try:
-            r = await self._http.get(f"{URL_HF}/api/models/{depot}/auth-check")
-        except httpx.TransportError:
-            return "inconnu"
-        etat = "ouvert" if r.status_code == 200 else "ferme" if r.status_code in (401, 403) else "inconnu"
-        return self._garder(cle, etat) if etat != "inconnu" else etat
-
     async def avatar(self, auteur):
         """Adresse de l'image de profil d'un auteur (organisation ou utilisateur), ou None."""
         if not re.fullmatch(r"[A-Za-z0-9._-]{1,96}", auteur or ""):

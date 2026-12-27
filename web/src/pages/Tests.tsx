@@ -1,13 +1,11 @@
-import { ChevronDown, Info, CircleCheck, OctagonAlert, TriangleAlert, BatteryCharging, Boxes, ChevronRight, ClipboardList, Cpu, Flame, FlaskConical, Layers, MemoryStick, Play, ScrollText, Send, SlidersHorizontal, Square, Timer, Zap } from "lucide-react";
+import { ChevronDown, Info, CircleCheck, OctagonAlert, TriangleAlert, ChevronRight, Square } from "lucide-react";
 import { useEffect, useState } from "react";
-import { api, estLLM, suivreTache, toast, useEtat, type Tache } from "../api";
+import { api, suivreTache, toast, useEtat, type Tache } from "../api";
 import { Raisonnement, type LigneRz } from "../components/Raisonnement";
-import { Barre, MarqueAppareil, ModeleQuiTient } from "../components/commun";
-import { Groupe, Rangee } from "../components/Fluent";
+import { Barre, ModeleQuiTient } from "../components/commun";
 import { Barres, Courbe } from "../components/graphiques";
-import { langueActuelle, nomTest, questionTest, t, useLangue } from "../i18n";
-import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, sourcePuissance, surAppareil, useRoute } from "../outils";
-import { DebitEnvoi } from "../components/DebitEnvoi";
+import { langueActuelle, nomTest, t, useLangue } from "../i18n";
+import { depuis, duree, entier, identite, lien, naviguer, nombre, nomModele, octets, sourcePuissance, useRoute } from "../outils";
 import { EtatTache } from "./Accueil";
 import { Statut } from "../components/Statut";
 import { ExpliTest, METHODE } from "../components/ExpliTest";
@@ -15,10 +13,6 @@ import { LogoTest } from "../components/Logos";
 import { LogoDepot } from "../components/LogoDepot";
 import { IconeEdge } from "../components/IconeEdge";
 const QUESTION_TYPE: Record<string, string> = { rapide: "vitesse", general: "vitesse", energie: "vitesse", contexte_long: "conversation", limite_memoire: "conversation", chauffe: "endurance", demarrage: "endurance", optimisation: "reglages", quantification: "reglages", gpu: "reglages" };
-
-const BASE = ["rapide", "general"];
-const CIBLES = ["contexte_long", "limite_memoire", "chauffe", "gpu", "demarrage", "energie"];
-const OPTIMISER = ["optimisation", "quantification"];
 
 export function Tests() {
   const { parties, params } = useRoute();
@@ -29,197 +23,6 @@ export function Tests() {
   return detail ? <DetailTest id={detail} /> : null;
 }
 
-// la carte ou le groupe est choisi par la page Benchmark ; ici, le modèle et les tests
-export function Lanceur({ cible, groupe, onglet }: { cible: string; groupe?: { nom: string; membres: string[] }; onglet: "tester" | "optimiser" }) {
-  useLangue();
-  const { params } = useRoute();
-  const appareils = useEtat((e) => e.appareils);
-  const stock = useEtat((e) => e.stock).filter(estLLM);
-  const taches = useEtat((e) => e.taches);
-  const definitions = useEtat((e) => e.tests);
-  const appareil = cible;
-  const [choisi, setModele] = useState(params.get("modele") ?? "");
-  const [dureeChauffe, setDureeChauffe] = useState(300);
-  const a = appareils[appareil];
-  // seuls les modèles déjà sur l'appareil sont testables ; les autres s'envoient d'abord, à la demande
-  const presents = stock.filter((m) => surAppareil(a, m));
-  const absents = stock.filter((m) => !surAppareil(a, m));
-  const modele = choisi || presents[0]?.id || stock[0]?.id || "";
-  const fiche = stock.find((m) => m.id === modele);
-  // un groupe : EdgesLab envoie lui-même le modèle à l'edge qui mène le découpage
-  const pret = !!fiche && (groupe ? true : surAppareil(a, fiche));
-  const enLigne = groupe ? groupe.membres.filter((m) => appareils[m]?.en_ligne).length > 1 : !!a?.en_ligne;
-  const optimiser = onglet === "optimiser";
-  const types = optimiser ? OPTIMISER : groupe ? BASE : [...BASE, ...CIBLES];
-  const envoi = Object.values(taches).find((x) => x.type === "envoi" && x.etat === "en_cours" && x.appareil === appareil && x.modele === modele);
-  const tests = Object.values(taches)
-    .filter((x) => x.type === "test" && types.includes(x.sous_type ?? ""))
-    .filter((x) => {
-      const aides: string[] = (x.parametres as any)?.reglages?.aides ?? [];
-      return groupe ? aides.length > 0 && [x.appareil, ...aides].every((m) => groupe.membres.includes(m!)) : x.appareil === appareil && !aides.length;
-    })
-    .sort((x, y) => y.cree - x.cree);
-
-  async function lancer(type: string) {
-    try {
-      const r = await api("/api/tests", { corps: { type, appareil, modele, reglages: { objectif: "equilibre" }, options: type === "chauffe" ? { duree_s: dureeChauffe } : {} } });
-      naviguer(`/tests/${r.tache}`);
-    } catch (e: any) {
-      toast(e.message, "erreur");
-    }
-  }
-
-  async function envoyer() {
-    try {
-      await api("/api/stock/envoyer", { corps: { appareil, modele } });
-    } catch (e: any) {
-      toast(e.message, "erreur");
-    }
-  }
-
-  const ic = { size: 20, strokeWidth: 1.6 };
-  const ICONES: Record<string, React.ReactNode> = {
-    rapide: <Zap {...ic} />,
-    general: <ClipboardList {...ic} />,
-    contexte_long: <ScrollText {...ic} />,
-    limite_memoire: <MemoryStick {...ic} />,
-    chauffe: <Flame {...ic} />,
-    gpu: <Cpu {...ic} />,
-    demarrage: <Timer {...ic} />,
-    energie: <BatteryCharging {...ic} />,
-    quantification: <Layers {...ic} />,
-    optimisation: <SlidersHorizontal {...ic} />,
-  };
-  const fr = (f: string, e: string) => (langueActuelle() === "fr" ? f : e);
-
-  const ligneTest = (type: string) => {
-    const def = definitions[type] ?? {};
-    const impossible = def.accel && a?.acceleration === "cpu";
-    return (
-      <Rangee
-        key={type}
-        icone={ICONES[type] ?? <FlaskConical {...ic} />}
-        titre={nomTest(type)}
-        description={questionTest(type)}
-        droite={
-          <>
-            {type === "chauffe" && (
-              <select className="champ" style={{ width: 96 }} value={dureeChauffe} onChange={(e) => setDureeChauffe(+e.target.value)} aria-label={fr("Durée", "Duration")}>
-                {[120, 300, 600, 1200].map((s) => (
-                  <option key={s} value={s}>
-                    {s / 60} min
-                  </option>
-                ))}
-              </select>
-            )}
-            <span className="num tres-faible petit">{impossible ? t("Pas de GPU sur cet appareil") : type === "chauffe" ? "" : def.duree}</span>
-            <button className="btn" disabled={!appareil || !pret || !enLigne || impossible} onClick={() => lancer(type)}>
-              <Play size={13} /> {t("Lancer")}
-            </button>
-          </>
-        }
-      />
-    );
-  };
-
-  return (
-        <div className="grille-page" style={{ ["--cols" as any]: "minmax(0, 1fr) 380px" }}>
-          <div>
-            <Groupe titre={fr("Avec quel modèle", "With which model")}>
-              <Rangee
-                icone={<Boxes {...ic} />}
-                titre={t("Modèle")}
-                description={groupe || !a?.en_ligne ? t("Stock du PC") : fr(`${presents.length} déjà sur ${a.nom}`, `${presents.length} already on ${a.nom}`) + (absents.length ? fr(`, ${absents.length} à envoyer`, `, ${absents.length} to send`) : "")}
-                droite={
-                  <select className="champ" value={modele} onChange={(e) => setModele(e.target.value)} style={{ width: 320 }}>
-                    <option value="" disabled>
-                      {t("Choisissez un modèle")}
-                    </option>
-                    {groupe ? stock.map((m) => <option key={m.id} value={m.id}>{nomModele(m.id)} · {octets(m.taille_octets)}</option>) : [
-                      [fr(`Sur ${a?.nom ?? "l'appareil"}`, `On ${a?.nom ?? "the device"}`), presents] as const,
-                      [fr("Sur le PC seulement (à envoyer)", "On the PC only (to send)"), absents] as const,
-                    ].map(([titre, liste]) =>
-                      liste.length ? (
-                        <optgroup key={titre} label={titre}>
-                          {liste.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {nomModele(m.id)} · {octets(m.taille_octets)}
-                            </option>
-                          ))}
-                        </optgroup>
-                      ) : null,
-                    )}
-                  </select>
-                }
-              />
-              {groupe && !enLigne && (
-                <Rangee icone={<Cpu {...ic} />} titre={fr("Le groupe n'est pas au complet", "The group is incomplete")}
-                  description={fr("Il faut au moins deux de ses edges en ligne pour découper le modèle. Voir l'onglet Dépanner.", "At least two of its edges must be online to split the model. See the Troubleshoot tab.")} />
-              )}
-              {fiche && a?.en_ligne && !pret && (
-                <Rangee
-                  icone={<Send {...ic} />}
-                  titre={envoi ? fr(`Envoi vers ${a.nom}…`, `Sending to ${a.nom}…`) : fr(`Ce modèle n'est pas sur ${a.nom}`, `This model is not on ${a.nom}`)}
-                  description={envoi ? <DebitEnvoi progression={envoi.progression} taille={fiche.taille_octets} /> : fr("Envoyez-le pour pouvoir lancer un test.", "Send it to be able to run a test.")}
-                  droite={
-                    envoi ? (
-                      <button className="btn" onClick={() => api(`/api/taches/${envoi.id}/annuler`, { methode: "POST" })}>{fr("Annuler", "Cancel")}</button>
-                    ) : (
-                      <button className="btn principal" onClick={envoyer}>
-                        <Send size={13} /> {fr("Envoyer", "Send")} · {octets(fiche.taille_octets)}
-                      </button>
-                    )
-                  }
-                />
-              )}
-            </Groupe>
-            {stock.length === 0 && (
-              <div className="info-bloc" style={{ marginTop: 12 }}>
-                {t("Aucun modèle dans le stock du PC.")}{" "}
-                <a href="/modeles/rechercher" onClick={(e) => lien(e, "/modeles/rechercher")}>
-                  {t("Modèles")}
-                </a>
-              </div>
-            )}
-            {!optimiser && <p className="tres-faible petit" style={{ marginTop: 10 }}>
-              {fr(
-                "Mêmes conditions pour tous : température 0, graine fixe, longueur de réponse imposée, cache du prompt désactivé. Réglages : la proposition équilibrée d'EdgesLab pour l'appareil.",
-                "Same conditions for all: temperature 0, fixed seed, fixed answer length, prompt cache disabled. Settings: EdgesLab's balanced proposal for the device.",
-              )}
-            </p>}
-            {optimiser ? (
-              <Groupe titre={fr("Chercher de meilleurs réglages", "Look for better settings")}>{OPTIMISER.map(ligneTest)}</Groupe>
-            ) : (
-              <>
-                <Groupe titre={t("Tests de base")}>{BASE.map(ligneTest)}</Groupe>
-                {!groupe && <Groupe titre={`${t("Tests ciblés")} · ${fr("une question précise chacun", "one precise question each")}`}>{CIBLES.map(ligneTest)}</Groupe>}
-              </>
-            )}
-          </div>
-          <aside>
-            <Groupe titre={t("Historique")}>
-              {tests.length === 0 && <p className="tres-faible petit">{t("Aucune tâche pour l'instant.")}</p>}
-              {tests.slice(0, 30).map((x) => (
-                <a key={x.id} className="rangee cliquable" href={`/tests/${x.id}`} onClick={(e) => lien(e, `/tests/${x.id}`)} style={{ minHeight: 56, gridTemplateColumns: "24px minmax(0, 1fr) auto" }}>
-                  {x.appareil && appareils[x.appareil] ? <MarqueAppareil a={appareils[x.appareil]} petite /> : <span />}
-                  <span className="rangee-texte">
-                    <span className="rangee-titre">
-                      {nomTest(x.sous_type ?? "")}
-                      {x.resultat?.score != null && <span className="num tres-faible"> · {x.resultat.score}/100</span>}
-                    </span>
-                    <span className="rangee-desc" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
-                      {nomModele(x.modele)} · {depuis(x.cree)}
-                    </span>
-                  </span>
-                  <EtatTache x={x} />
-                </a>
-              ))}
-            </Groupe>
-          </aside>
-        </div>
-  );
-}
-
 // un réglage essayé, dit en français courant (« micro_lot = 512 » ne parle à personne)
 function nomReglage(cle: string, v: any, base: any, fr: boolean): string {
   if (cle === "threads") return fr ? `Calculer sur ${v} cœurs au lieu de ${base?.threads}` : `Compute on ${v} cores instead of ${base?.threads}`;
@@ -228,8 +31,12 @@ function nomReglage(cle: string, v: any, base: any, fr: boolean): string {
     return v === "q8_0" ? (fr ? "Compresser la mémoire de la conversation (deux fois moins de place)" : "Compress the conversation memory (half the space)") : fr ? "Ne pas compresser la mémoire de la conversation" : "Do not compress the conversation memory";
   const actif = v === true || v === "True";
   if (cle === "flash") return actif ? (fr ? "Activer le calcul d'attention accéléré" : "Turn on faster attention") : fr ? "Couper le calcul d'attention accéléré" : "Turn off faster attention";
+  if (cle === "couches_gpu" && v === "auto") return fr ? "Laisser llama.cpp placer les couches selon la mémoire libre (-fit)" : "Let llama.cpp place the layers by free memory (-fit)";
   if (cle === "couches_gpu") return fr ? `Mettre ${v} couches sur la carte graphique au lieu de ${base?.couches_gpu ?? 0}` : `Put ${v} layers on the GPU instead of ${base?.couches_gpu ?? 0}`;
+  if (cle === "speculatif" && v === "mtp") return fr ? "Décodage spéculatif avec la tête MTP du modèle (2 tokens d'avance)" : "Speculative decoding with the model's MTP head (2 tokens ahead)";
+  if (cle === "speculatif" && v === "ngram") return fr ? "Décodage spéculatif par n-grammes (sans mémoire en plus)" : "N-gram speculative decoding (no extra memory)";
   if (cle === "speculatif") return actif ? (fr ? "Ajouter un brouillon (décodage spéculatif)" : "Add a draft model (speculative decoding)") : fr ? "Sans brouillon" : "Without draft";
+  if (cle === "moteur" && v === "recent") return fr ? "Prendre le llama.cpp récent du PC, sur le processeur" : "Use the PC's recent llama.cpp, on the CPU";
   if (cle === "modele") return fr ? `Prendre la version plus légère ${String(v).split(":").pop()} (un peu moins de qualité)` : `Use the lighter ${String(v).split(":").pop()} version (slightly lower quality)`;
   return `${cle} = ${v}`;
 }
@@ -242,7 +49,7 @@ function nomEssai(changement: string, base: any, fr: boolean): string {
 function ResumeOptimisation({ r, appareil, modele }: { r: any; appareil?: string | null; modele?: string | null }) {
   const fr = langueActuelle() === "fr";
   const base = r.base, meilleur = r.meilleur;
-  const change = r.ameliore ? ["modele", "couches_gpu", "speculatif", "threads", "micro_lot", "type_k", "flash"].filter((k) => (base.reglages[k] ?? false) !== (meilleur.reglages[k] ?? false)) : [];
+  const change = r.ameliore ? ["moteur", "modele", "couches_gpu", "speculatif", "threads", "micro_lot", "type_k", "flash"].filter((k) => (base.reglages[k] ?? false) !== (meilleur.reglages[k] ?? false)) : [];
   const s1 = (e: any) => `${nombre(e.duree_s, 1)} s`;
   return (
     <div className="section">
@@ -655,7 +462,7 @@ function AppliquerReglages({ appareil, modele, reglages, gain }: { appareil: str
       setOccupe(false);
     }
   }
-  const memes = appliques && ["threads", "micro_lot", "type_k", "type_v", "flash", "couches_gpu", "contexte"].every((k) => appliques.reglages?.[k] === reglages[k]);
+  const memes = appliques && ["threads", "micro_lot", "type_k", "type_v", "flash", "couches_gpu", "contexte", "speculatif", "moteur"].every((k) => appliques.reglages?.[k] === reglages[k]);
   return (
     <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10 }}>
       {memes ? (

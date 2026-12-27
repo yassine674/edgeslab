@@ -48,7 +48,8 @@ def lignes_modele(modele, fiche=None):
 
 
 DRAPEAUX = {"-c": "contexte (tokens)", "-ngl": "couches sur la carte graphique", "-t": "threads", "-ub": "micro-lot",
-            "-ctk": "cache K", "-ctv": "cache V", "-fa": "attention flash", "--spec-draft-n-max": "mots proposés par le brouillon"}
+            "-ctk": "cache K", "-ctv": "cache V", "-fa": "attention flash", "--spec-draft-n-max": "mots proposés par le brouillon",
+            "--spec-type": "décodage spéculatif", "-np": "requêtes servies en parallèle"}
 
 
 def lignes_config(args):

@@ -38,6 +38,8 @@ def test_arguments_remplacent_ngl():
     a = R.arguments(args, ["10.0.0.2:5000", "10.0.0.3:5001"], p)
     assert a.count("-ngl") == 1 and a[a.index("-ngl") + 1] == "21"
     assert a[a.index("--rpc") + 1] == "10.0.0.2:5000,10.0.0.3:5001" and a[a.index("-ts") + 1] == "12,9"
+    auto = R.arguments(["-m", "m.gguf", "-fitt", "512", "-t", "4"], ["10.0.0.2:5000"], {"ngl": 20, "ts": [20]})
+    assert "-fitt" not in auto and auto[auto.index("-ngl") + 1] == "21"     # placement automatique remplacé par le plan
 
 
 def etat(nom, build="12852", en_ligne=True, via=None):

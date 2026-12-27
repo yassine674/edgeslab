@@ -33,7 +33,7 @@ import {
   MiniEcran,
   Rangee,
 } from "../components/Fluent";
-import { ComparaisonMemoire, Trace } from "../components/graphiques";
+import { ComparaisonMemoire } from "../components/graphiques";
 import { DepannageDialogue } from "../components/Depannage";
 import { ouvrirInterface, ReglageLanEdge } from "../components/InterfaceEdge";
 import { LogoDepot } from "../components/LogoDepot";
@@ -139,38 +139,6 @@ export function Appareils() {
         </div>
       </div>
     </>
-  );
-}
-
-export function MesureCarte({
-  titre,
-  valeur,
-  serie,
-  max,
-  couleur,
-}: {
-  titre: string;
-  valeur: string;
-  serie: (number | undefined)[];
-  max?: number;
-  couleur?: string;
-}) {
-  return (
-    <div className="mesure-carte">
-      <span className="tres-faible petit">{titre}</span>
-      <span style={{ gridRow: "1 / 3", gridColumn: 2 }}>
-        <Trace
-          valeurs={serie.slice(-120)}
-          max={max}
-          couleur={couleur}
-          largeur={110}
-          hauteur={30}
-        />
-      </span>
-      <span className="num" style={{ fontSize: 17, fontWeight: 600 }}>
-        {valeur}
-      </span>
-    </div>
   );
 }
 

@@ -322,7 +322,6 @@ class Installations:
         option = next((o for o in MO.options(s["materiel"]) if o["variante"] == variante), None)
         if variante and (not option or not option["possible"]):
             raise ErreurAppareil("ce moteur ne peut pas marcher sur cet appareil", "moteur")
-        conn = s["conn"]
         try:
             if s["mode"] == "mdp":
                 await ctx.evenement({"type": "etape", "etape": "cle", "detail": "clé du PC limitée à EdgesLab"})

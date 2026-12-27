@@ -393,11 +393,6 @@ class Stockage:
             c.execute("UPDATE discussions SET modifie=? WHERE id=?", (time.time(), discussion))
             return cur.lastrowid
 
-    def modifier_message(self, id_, contenu, mesures=None):
-        with self._c() as c:
-            c.execute("UPDATE messages SET contenu=?, mesures=? WHERE id=?",
-                      (contenu, json.dumps(mesures) if mesures else None, id_))
-
     # --- tâches -------------------------------------------------------------------------
     def taches(self, appareil=None, type_=None, limite=100):
         sql, args = "SELECT * FROM taches WHERE 1=1", []

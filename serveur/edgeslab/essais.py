@@ -14,9 +14,9 @@ from . import autoptimiseur as AO
 from . import diagnostic as D
 from . import estimation as E
 from .appareils import ErreurAppareil
+from .stock import VERSION_LLAMA
 
 TEXTE = (Path(__file__).parent / "donnees" / "reference_qualite.txt").read_text()
-GIO = 1024 ** 3
 
 TESTS = {
     "rapide": {"groupe": "base", "duree": "≈ 1 min"},
@@ -353,8 +353,13 @@ class Essais:
             res["memoire_octets"] = dem.get("memoire_octets")
             return res
 
+        mat = etat["materiel"] or {}
+        recent = mat.get("os") == "linux" and mat.get("architecture") == "arm64" and \
+            self.x.version_moteur_choisi(a) != VERSION_LLAMA
         res = await AO.explorer(base, AO.dimensions(base, coeurs, etat["acceleration"], compat, brouillon=brouillon,
-                                                    legere=legere and legere["id"]), mesurer, tient, maxi)
+                                                    legere=legere and legere["id"],
+                                                    mtp=bool((modele.get("architecture") or {}).get("mtp")), recent=recent),
+                                mesurer, tient, maxi)
         try:
             await self.x.arreter(a)
         except ErreurAppareil:
@@ -363,8 +368,9 @@ class Essais:
             raise ErreurAppareil("aucun réglage n'a pu être mesuré (voir les essais écartés)", "optimisation")
         meil = res["meilleur"]["reglages"]
         res["recommandation"] = {k: meil[k] for k in ("threads", "micro_lot", "type_k", "type_v", "flash", "couches_gpu", "contexte")}
-        if meil.get("speculatif"):
-            res["recommandation"]["speculatif"] = True
+        for k in ("speculatif", "moteur"):
+            if meil.get(k):
+                res["recommandation"][k] = meil[k]
         if meil.get("modele"):        # la version plus légère a gagné : les réglages valent pour elle
             res["modele_recommande"] = meil["modele"]
         return res
