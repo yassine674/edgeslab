@@ -1254,15 +1254,24 @@ class Concentrateur:
     async def assurer_moteur_groupe(self, id_, stock, ctx):
         """Pose le moteur de groupe à côté du moteur choisi (qui reste celui de l'appareil), une seule fois."""
         from . import moteurs as MO
+        await self.assurer_moteur(id_, MO.GROUPE, stock, ctx)
+
+    async def assurer_moteur(self, id_, variante, stock, ctx):
+        """Pose un autre moteur (variante de `moteurs.options`, ou le moteur de groupe) à côté du moteur choisi, qui
+        reste celui de l'appareil ; une seule fois. Sert aux essais mesurés entre moteurs (règle 04)."""
+        from . import moteurs as MO
         lien = self._lien(id_)
         try:
-            if (await commande_json(lien.conn, f"moteur-verifier {MO.GROUPE}", delai=90)).get("ok"):
+            if (await commande_json(lien.conn, f"moteur-verifier {variante}", delai=90)).get("ok"):
                 return
         except ErreurAppareil:
             pass
-        choix = await self.installer_moteur(lien.conn, {"variante": MO.GROUPE, "acceleration": "cpu"}, stock, ctx)
+        materiel = (self.etat(id_) or {}).get("materiel") or {}
+        option = next((o for o in MO.options(materiel) if o["variante"] == variante), None) or \
+            {"variante": variante, "acceleration": "cpu"}
+        choix = await self.installer_moteur(lien.conn, option, stock, ctx)
         if not choix["ok"]:
-            raise ErreurAppareil(f"le moteur de groupe ne démarre pas sur l'appareil : {(choix.get('sortie') or '')[-300:]}", "moteur")
+            raise ErreurAppareil(f"le moteur {variante} ne démarre pas sur l'appareil : {(choix.get('sortie') or '')[-300:]}", "moteur")
 
     # --- partage d'écran -------------------------------------------------------------------------
     async def ouvrir_ecran(self, id_, port):

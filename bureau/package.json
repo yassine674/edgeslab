@@ -1,7 +1,7 @@
 {
   "name": "edgeslab-bureau",
   "private": true,
-  "version": "1.9.19",
+  "version": "1.9.20",
   "scripts": {
     "tauri": "tauri"
   },

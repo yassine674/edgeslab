@@ -208,3 +208,40 @@ def decision_moteur(vitesses):
         return "essai", groupe
     gain = gain_mesure_recent(vitesses)
     return ("recent", gain) if gain else None
+
+
+def candidats(materiel, choisi, peut_recent=False):
+    """Moteurs à comparer par la mesure sur cet appareil (base de connaissances, moteurs 03 et 04) : ceux que
+    `options` juge possibles, autres que le moteur de l'appareil ; plus le llama.cpp récent processeur (GROUPE) sur un
+    Linux arm64 dont le moteur est plus ancien. Le moteur système (compilé sur place) n'est jamais remplacé à l'essai."""
+    if choisi == "systeme":
+        return []
+    vus = [o["variante"] for o in options(materiel) if o["possible"] and o["variante"] not in (choisi, "systeme")]
+    if peut_recent and GROUPE not in vus and choisi != GROUPE:
+        vus.append(GROUPE)
+    return vus
+
+
+def choix_mesure(vitesses, principal, autres):
+    """Règle 04 généralisée : le moteur se choisit par la mesure, entre le moteur de l'appareil et chaque candidat.
+    vitesses : lignes de la table vitesses (un appareil, un modèle), champ moteur « variante:build ».
+    -> ("garder", variante, gain) si un candidat mesuré est plus rapide d'au moins 10 % ;
+       ("essai", variante, n) s'il faut encore mesurer ce candidat (le moteur de l'appareil a ses mesures) ; None sinon."""
+    par = {}
+    for v in vitesses:
+        if not v.get("ecriture") or v.get("degrade") or v.get("reparti") or not v.get("moteur"):
+            continue
+        par.setdefault(v["moteur"].split(":", 1)[0], []).append(v["ecriture"])
+    base = par.get(principal, [])
+    if len(base) < MESURES_MOTEUR_MIN:
+        return None
+    mesures = {a: _mediane(par[a]) for a in autres if len(par.get(a, [])) >= MESURES_MOTEUR_MIN}
+    if mesures:
+        meilleur = max(mesures, key=mesures.get)
+        gain = mesures[meilleur] / _mediane(base)
+        if gain >= GAIN_MOTEUR_MIN:
+            return "garder", meilleur, gain
+    for a in autres:
+        if len(par.get(a, [])) < MESURES_MOTEUR_MIN:
+            return "essai", a, len(par.get(a, []))
+    return None

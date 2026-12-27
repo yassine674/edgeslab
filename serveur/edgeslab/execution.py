@@ -344,9 +344,10 @@ class Execution:
                 if cle not in self._essais_moteur:
                     raise
                 self._essais_moteur.discard(cle)
-                self._echec_recent.add(cle)
+                variante = getattr(self, "_variante_essai", {}).pop(cle, MO.GROUPE)
+                self._echec_recent.add((*cle, variante))
                 await ctx.evenement({"type": "etape", "etape": "moteur",
-                                     "detail": f"le moteur récent a échoué ({e}) : retour au moteur de l'appareil"})
+                                     "detail": f"le moteur {variante} a échoué ({e}) : retour au moteur de l'appareil"})
                 return await self._demarrer(ctx, appareil_id, modele_id, reglages)
 
     def _decoupage_vivant(self, principal):
@@ -475,20 +476,25 @@ class Execution:
             return MO.GROUPE, f"streaming : llama.cpp {VERSION_LLAMA} sur le processeur, poids lus sur le disque"
         if speculatif and not a_jour and peut_recent:
             return MO.GROUPE, f"décodage spéculatif : llama.cpp {VERSION_LLAMA} sur le processeur"
-        if not a_jour and peut_recent:
-            if impose == "recent":
-                return MO.GROUPE, f"moteur imposé : llama.cpp {VERSION_LLAMA} sur le processeur"
-            if impose != "appareil":
-                cle = (appareil_id, modele.get("id"))
-                decision = MO.decision_moteur(self.stockage.vitesses(appareil_id, 200, modele.get("id"))
-                                              if hasattr(self.stockage, "vitesses") else [])
-                if decision and decision[0] == "recent":
-                    return MO.GROUPE, (f"mesuré {decision[1]:.1f} fois plus rapide sur cet appareil avec ce modèle : "
-                                       f"llama.cpp {VERSION_LLAMA} sur le processeur")
-                if decision and decision[0] == "essai" and cle not in self._echec_recent:
-                    self._essais_moteur.add(cle)
-                    return MO.GROUPE, (f"essai mesuré du moteur llama.cpp {VERSION_LLAMA} ({decision[1] + 1}/"
-                                       f"{MO.MESURES_MOTEUR_MIN}) : comparé au moteur de l'appareil, le plus rapide sera gardé")
+        if not a_jour and peut_recent and impose == "recent":
+            return MO.GROUPE, f"moteur imposé : llama.cpp {VERSION_LLAMA} sur le processeur"
+        if impose != "appareil" and choisi.get("variante"):
+            # règle 04 de la base de connaissances : entre les moteurs possibles sur cet appareil (moteurs 03), le
+            # plus rapide MESURÉ avec ce modèle ; chaque candidat est d'abord essayé 3 fois, un à la fois
+            cle = (appareil_id, modele.get("id"))
+            autres = [a for a in MO.candidats(mat, choisi["variante"], peut_recent and not a_jour)
+                      if not recent and (*cle, a) not in getattr(self, "_echec_recent", set())]
+            vitesses = self.stockage.vitesses(appareil_id, 200, modele.get("id")) if hasattr(self.stockage, "vitesses") else []
+            d = MO.choix_mesure(vitesses, choisi["variante"], autres)
+            titre = lambda v: next((o["titre"] for o in MO.options(mat) if o["variante"] == v),
+                                   f"llama.cpp {VERSION_LLAMA} processeur")
+            if d and d[0] == "garder":
+                return d[1], f"mesuré {d[2]:.1f} fois plus rapide sur cet appareil avec ce modèle : {titre(d[1])}"
+            if d and d[0] == "essai" and hasattr(self, "_essais_moteur"):
+                self._essais_moteur.add(cle)
+                self._variante_essai = {**getattr(self, "_variante_essai", {}), cle: d[1]}
+                return d[1], (f"essai mesuré de {titre(d[1])} ({d[2] + 1}/{MO.MESURES_MOTEUR_MIN}) : comparé au "
+                              "moteur de l'appareil, le plus rapide sera gardé")
         return None, None
 
     def version_moteur_choisi(self, appareil_id):
@@ -533,9 +539,9 @@ class Execution:
         if not choix.get("ok"):
             raise ErreurAppareil("aucun moteur d'inférence installé : choisissez-en un sur la page de l'appareil",
                                  "moteur")
-        if variante == MO.GROUPE:
+        if variante and variante != choix.get("variante"):
             await ctx.evenement({"type": "etape", "etape": "moteur", "detail": raison_moteur})
-            await self.c.assurer_moteur_groupe(appareil_id, self.stock, ctx)
+            await self.c.assurer_moteur(appareil_id, variante, self.stock, ctx)
         await ctx.evenement({"type": "etape", "etape": "chargement"})
         self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
         try:

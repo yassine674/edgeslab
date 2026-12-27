@@ -81,7 +81,7 @@ def test_essai_du_moteur_recent_rate_revient_au_moteur_de_l_appareil():
     appels = []
 
     async def demarrer(ctx, a, m, r):
-        appels.append(("a", "m") in x._echec_recent)
+        appels.append(any(k[:2] == ("a", "m") for k in x._echec_recent))
         if len(appels) == 1:
             x._essais_moteur.add((a, m))     # moteur_pour a choisi l'essai du moteur récent
             raise ErreurAppareil("échec du lancement", "moteur")
@@ -94,5 +94,27 @@ def test_essai_du_moteur_recent_rate_revient_au_moteur_de_l_appareil():
     x._demarrer = demarrer
     ctx = Ctx()
     assert asyncio.run(x.demarrer(ctx, "a", "m", {})) == {"ok": True}
-    assert appels == [False, True] and ("a", "m") in x._echec_recent
+    from edgeslab import moteurs as MO
+    assert appels == [False, True] and ("a", "m", MO.GROUPE) in x._echec_recent
     assert "retour au moteur de l'appareil" in ctx.evenements[0]["detail"]
+
+
+def test_choix_mesure_entre_tous_les_moteurs_possibles():
+    from edgeslab import moteurs as MO
+    v = lambda m, e: {"moteur": f"{m}:b1", "ecriture": e}
+    cpu, vk, g = "ubuntu-arm64", "ubuntu-vulkan-arm64", MO.GROUPE
+    assert MO.choix_mesure([v(cpu, 5)] * 2, cpu, [vk]) is None                           # moteur de l'appareil pas encore mesuré
+    assert MO.choix_mesure([v(cpu, 5)] * 3, cpu, [vk, g]) == ("essai", vk, 0)
+    assert MO.choix_mesure([v(cpu, 5)] * 3 + [v(vk, 4)] * 3, cpu, [vk, g]) == ("essai", g, 0)  # Vulkan plus lent : on essaie le suivant
+    r = MO.choix_mesure([v(cpu, 5)] * 3 + [v(vk, 4)] * 3 + [v(g, 7)] * 3, cpu, [vk, g])
+    assert r[:2] == ("garder", g) and abs(r[2] - 1.4) < 1e-9
+    assert MO.choix_mesure([v(cpu, 5)] * 3 + [v(vk, 5.2)] * 3, cpu, [vk]) is None        # +4 % : pas assez pour changer
+
+
+def test_candidats_selon_le_materiel():
+    from edgeslab import moteurs as MO
+    pi = {"os": "linux", "architecture": "arm64", "glibc": "2.36", "raspberry": True, "gpu": {"vulkan": True, "vulkan_nom": "V3D"}}
+    assert MO.candidats(pi, "ubuntu-arm64", True) == ["ubuntu-vulkan-arm64", MO.GROUPE]
+    nano = {"os": "linux", "architecture": "arm64", "glibc": "2.31", "jetson": True, "gpu": {"cuda": "10.2"}}
+    assert MO.candidats(nano, MO.JETSON_CUDA10, True) == [MO.GROUPE]
+    assert MO.candidats(pi, "systeme", True) == []
