@@ -80,6 +80,7 @@ async def cycle(app):
     for d in etat.stockage.discussions(limite=100000):
         if (d.get("reglages") or {}).get("temporaire"):
             etat.stockage.supprimer_discussion(d["id"])
+    etat.stockage.supprimer_discussions_vides(time.time() - 3600)    # ouvertes puis jamais commencées
     etat.evenements = Diffuseur()
     etat.cle_pc, etat.cle_publique = S.cle_pc(DONNEES)
     etat.concentrateur = Concentrateur(etat.stockage, etat.evenements, etat.cle_pc, AGENTS, __version__)
@@ -1593,7 +1594,9 @@ async def api_supprimer_sur_appareil(id_: str, corps: dict):
 @app.get("/api/discussions")
 async def api_discussions(appareil: str | None = None):
     # discussion temporaire : jamais dans l'historique, supprimée quand on la quitte (ou au redémarrage)
-    return [d for d in etat.stockage.discussions(appareil) if not (d.get("reglages") or {}).get("temporaire")]
+    # pas les discussions jamais commencées, sauf celle qu'on vient d'ouvrir (comme Open WebUI)
+    return [d for d in etat.stockage.discussions(appareil, vides_depuis=time.time() - 120)
+            if not (d.get("reglages") or {}).get("temporaire")]
 
 
 @app.post("/api/discussions")

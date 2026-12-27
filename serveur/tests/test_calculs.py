@@ -212,3 +212,16 @@ def test_brouillon_dfly_n_est_pas_le_modele():
         ("dfly-Hy4.1-flash-BF16.gguf", 2), ("dfly-Hy4.1-flash-Q8_0.gguf", 1), ("mmproj-Hy4.1-flash-Q8_0.gguf", 1)]]
     assert {v["format"] for v in versions_depuis_arbre(arbre)} == {"IQ2_XXS", "BF16"}
     assert all("dfly" not in f for v in versions_depuis_arbre(arbre) for f in v["fichiers"])
+
+
+def test_discussions_jamais_commencees(tmp_path):
+    import time
+    from edgeslab.stockage import Stockage
+    s = Stockage(tmp_path / "x.db")
+    vide = s.creer_discussion("a", "m", {})
+    pleine = s.creer_discussion("a", "m", {})
+    s.ajouter_message(pleine, "user", "salut")
+    assert {d["id"] for d in s.discussions(vides_depuis=time.time() - 120)} == {vide, pleine}   # celle qu'on vient d'ouvrir
+    assert {d["id"] for d in s.discussions(vides_depuis=time.time() + 1)} == {pleine}
+    s.supprimer_discussions_vides(time.time() + 1)
+    assert [d["id"] for d in s.discussions()] == [pleine]

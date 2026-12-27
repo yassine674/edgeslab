@@ -356,10 +356,23 @@ class Stockage:
             c.execute("DELETE FROM installations WHERE appareil=? AND modele=?", (appareil, modele))
 
     # --- discussions --------------------------------------------------------------------
-    def discussions(self, appareil=None, limite=100):
+    def discussions(self, appareil=None, limite=100, vides_depuis=None):
+        """vides_depuis : ne garder une discussion sans message que si elle a été créée après cet instant
+        (celle qu'on vient d'ouvrir) ; None : toutes."""
+        filtre, args = [], []
         if appareil:
-            return self._tous("SELECT * FROM discussions WHERE appareil=? ORDER BY modifie DESC LIMIT ?", (appareil, limite))
-        return self._tous("SELECT * FROM discussions ORDER BY modifie DESC LIMIT ?", (limite,))
+            filtre.append("appareil=?"); args.append(appareil)
+        if vides_depuis is not None:
+            filtre.append("(cree > ? OR EXISTS (SELECT 1 FROM messages m WHERE m.discussion=discussions.id))")
+            args.append(vides_depuis)
+        ou = f"WHERE {' AND '.join(filtre)} " if filtre else ""
+        return self._tous(f"SELECT * FROM discussions {ou}ORDER BY modifie DESC LIMIT ?", (*args, limite))
+
+    def supprimer_discussions_vides(self, avant):
+        """Discussions jamais commencées (aucun message), créées avant cet instant."""
+        with self._c() as c:
+            c.execute("DELETE FROM discussions WHERE cree < ? AND NOT EXISTS "
+                      "(SELECT 1 FROM messages m WHERE m.discussion=discussions.id)", (avant,))
 
     def discussion(self, id_):
         d = self._un("SELECT * FROM discussions WHERE id=?", (id_,))
