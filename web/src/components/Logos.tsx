@@ -59,7 +59,7 @@ export function LogoTest({ question, taille = 30, className }: { question: strin
 // moteur d'inférence -> logo (public/moteurs, voir SOURCES.txt), ou monogramme pour ceux qui n'en publient pas
 const LOGOS_MOTEURS: [RegExp, string][] = [
   [/ollama/i, "ollama.svg"], [/lm ?studio/i, "lmstudio.svg"], [/vllm/i, "vllm.svg"], [/sglang/i, "sglang.png"],
-  [/^mlx|mlx-lm/i, "mlx.png"], [/llama\.?cpp|llama-server|^ggml/i, "llamacpp.svg"],
+  [/^mlx|mlx-lm/i, "mlx.png"], [/prima/i, "prima.png"], [/llama\.?cpp|llama-server|^ggml/i, "llamacpp.svg"],
 ];
 const MONOGRAMMES: [RegExp, string][] = [
   [/mistral\.?rs/i, "rs"], [/distributed-llama|dllama/i, "dl"], [/strata/i, "St"], [/basalt/i, "Ba"],

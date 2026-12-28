@@ -337,6 +337,13 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 	}
 	cmd := exec.Command(binaire, args...)
 	cmd.Env = append(os.Environ(), envMoteur(binaire))
+	// tête d'un anneau prima.cpp : n'écoute ses voisins que sur cette adresse du réseau local (jamais 0.0.0.0)
+	if h, _ := p["hote_ecoute"].(string); h != "" {
+		if !adresseLocale(h) {
+			return nil, fmt.Errorf("adresse %q : ce n'est pas une adresse de cet appareil", h)
+		}
+		cmd.Env = append(cmd.Env, "EDGESLAB_HOTE="+h)
+	}
 	cmd.Dir = filepath.Dir(binaire)
 	sortie, _ := cmd.StdoutPipe()
 	cmd.Stderr = cmd.Stdout

@@ -65,6 +65,40 @@ def test_decoupage_choisi_par_la_mesure():
     assert MO.choix_decoupage([], False) == ("rpc", None)                     # modèle sans version distributed-llama
 
 
+def test_decoupage_trois_moteurs_mesures():
+    from edgeslab import moteurs as MO
+    v = lambda m, e: {"moteur": m, "ecriture": e, "reparti": 1}
+    p, d, r = f"{MO.PRIMA}:{MO.PRIMA_VERSION}", f"{MO.DLLAMA}:{MO.DLLAMA_VERSION}", "groupe-arm64-b13743:b13743"
+    assert MO.choix_decoupage([], True, True)[0] == "prima"                   # prima.cpp essayé d'abord
+    assert MO.choix_decoupage([v(p, 15)] * 3, True, True)[0] == "dllama"      # puis distributed-llama
+    assert MO.choix_decoupage([v(p, 15)] * 3 + [v(d, 3)] * 3, True, True)[0] == "rpc"
+    g, raison = MO.choix_decoupage([v(p, 15.3)] * 3 + [v(d, 3.4)] * 3 + [v(r, 7.1)] * 3, True, True)
+    assert g == "prima" and "15.3" in raison and "7.1" in raison
+    assert MO.choix_decoupage([v(p, 2)] * 3 + [v(r, 7)] * 3, False, True)[0] == "rpc"
+    assert MO.choix_decoupage([v(r, 7)] * 3, False, True)[0] == "prima"     # dllama impossible, prima pas mesuré
+    assert MO.cle_decoupage(p) == "prima" and MO.moteur_de(MO.PRIMA) == "prima.cpp"
+
+
+def test_arguments_anneau_prima():
+    from edgeslab import moteurs as MO
+    ips = ["192.168.1.99", "192.168.1.1"]
+    tete = MO.arguments_prima("{MODELES}/m.gguf", 0, ips, [20, 10], 4, 2048)
+    assert tete[tete.index("--next") + 1] == "192.168.1.1" and tete[tete.index("-lw") + 1] == "20,10"
+    assert tete[tete.index("--host") + 1] == "127.0.0.1" and "--port" in tete
+    aide = MO.arguments_prima("{MODELES}/m.gguf", 1, ips, [20, 10], 4)
+    assert aide[aide.index("--next") + 1] == "192.168.1.99" and aide[aide.index("--master") + 1] == "192.168.1.99"
+    assert "-lw" not in aide and "--port" not in aide
+    assert aide[aide.index("--data-port") + 1] == str(MO.PORT_PRIMA_DONNEES)
+
+
+def test_prima_possible():
+    from edgeslab import choix_moteur as CM
+    arm = {"os": "linux", "architecture": "arm64"}
+    assert CM.prima_possible([arm, arm], "llama")[0] and CM.prima_possible([arm, arm], "qwen2")[0]
+    assert not CM.prima_possible([arm, arm], "qwen3")[0]
+    assert not CM.prima_possible([arm, {"os": "linux", "architecture": "amd64"}], "llama")[0]
+
+
 def test_modele_dllama_par_le_nom():
     from edgeslab import moteurs as MO
     assert MO.modele_dllama({"depot": "unsloth/Qwen3-0.6B-GGUF"})[1] == "dllama_model_qwen3_0.6b_q40.m"
@@ -101,4 +135,6 @@ def test_tableau_tous_les_moteurs_et_combinaison():
     modes = {c["mode"]: c for c in t["combinaison"]}
     assert set(modes) == {"normal", "streaming", "decoupage", "equilibrage", "plusieurs"}
     assert "Vulkan" in modes["normal"]["nom"]
-    assert modes["decoupage"]["moteur"] == "llama.cpp-rpc" and "5.4" in modes["decoupage"]["raison"]
+    # prima.cpp n'a pas encore ses mesures sur cette carte : il est essayé contre le RPC déjà mesuré
+    assert modes["decoupage"]["moteur"] == "prima.cpp" and "essai mesuré de prima.cpp" in modes["decoupage"]["raison"]
+    assert par[f"prima.cpp|{MO.PRIMA}"]["etat"] == "possible"

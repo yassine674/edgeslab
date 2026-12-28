@@ -416,11 +416,14 @@ class Execution:
         demandes = sorted(a for a in (reglages.get("aides") or []) if a != appareil_id)
         rep = self._decoupage_vivant(appareil_id)
         # … sauf si la mesure désigne maintenant l'autre moteur de découpage (essais distributed-llama / RPC)
-        charge_dllama = (rep or {}).get("moteur") == "distributed-llama"
+        charge = {"distributed-llama": "dllama", "prima.cpp": "prima"}.get((rep or {}).get("moteur"), "rpc")
         if rep and rep["modele"] == modele_id and rep["demandes"] == demandes and reglages.get("couches") == rep["reglages"].get("couches") \
                 and all(reglages.get(k) in (None, rep["reglages"].get(k)) for k in CLES_CHARGEMENT) \
-                and (self._choix_decoupage(appareil_id, modele, demandes, reglages.get("streaming"))[0] == "dllama") == charge_dllama:
+                and (dec := self._choix_decoupage(appareil_id, modele, demandes, reglages.get("streaming")))[0] == charge:
             moteur = self.c.liens[appareil_id].moteur
+            # la raison suit le décompte des essais (« 2/3 », puis la médiane), pas celle du premier chargement
+            if dec[1] and (cm := getattr(self, "choix_moteurs", {}).get(appareil_id)):
+                cm["raison"] = dec[1]
             return {"deja": True, "reglages": {**{k: v for k, v in reglages.items() if v is not None}, **rep["reglages"]},
                     "chargement_s": moteur.get("chargement_s"), "memoire_octets": moteur.get("memoire_octets"),
                     "tampons": moteur.get("tampons"), "estimation": rep["estimation"], "vitesse_estimee": None, "repartition": rep["plan"]}
@@ -479,10 +482,15 @@ class Execution:
                                                         "titre": option_lancee.get("titre")})
         decoupage = None
         if aides:
-            # découpage : distributed-llama (tensoriel) ou RPC de llama.cpp (couches), le plus rapide MESURÉ sur ce groupe
+            # découpage : prima.cpp (couches en anneau), distributed-llama (tensoriel) ou RPC de llama.cpp (couches),
+            # le plus rapide MESURÉ sur ce groupe
             cle = (appareil_id, modele_id)
             decoupage, raison_dec = self._choix_decoupage(appareil_id, modele, aides, r.get("streaming"), decision)
-            if decoupage == "dllama":
+            if decoupage == "prima":
+                self._essais_moteur.add(cle)          # s'il échoue : retour au RPC, sans le réessayer
+                self._variante_essai = {**getattr(self, "_variante_essai", {}), cle: MO.PRIMA}
+                decision = CM.remplacer(decision, "prima.cpp", raison_dec or "découpage des couches en anneau avec prima.cpp")
+            elif decoupage == "dllama":
                 self._essais_moteur.add(cle)          # s'il échoue : retour au RPC, sans le réessayer
                 self._variante_essai = {**getattr(self, "_variante_essai", {}), cle: MO.DLLAMA}
                 decision = CM.remplacer(decision, "distributed-llama", raison_dec or decision["raison"])
@@ -501,6 +509,8 @@ class Execution:
         await self.liberer(appareil_id)
         if decoupage == "dllama":
             return await self._demarrer_dllama(ctx, appareil_id, modele, modele_id, r, aides, est)
+        if decoupage == "prima":
+            return await self._demarrer_prima(ctx, appareil_id, modele, modele_id, r, aides, est)
         if aides:
             return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes,
                                                 bool(reglages.get("streaming")))
@@ -513,7 +523,8 @@ class Execution:
         etat = self.c.etat(appareil_id) or {}
         mat = etat.get("materiel") or {}
         if aides:
-            cle, titre = ("distributed-llama", "distributed-llama") if decoupage == "dllama" else ("llama.cpp-rpc", "llama.cpp RPC")
+            cle, titre = {"dllama": ("distributed-llama", "distributed-llama"), "prima": ("prima.cpp", "prima.cpp")}.get(
+                decoupage, ("llama.cpp-rpc", "llama.cpp RPC"))
             titre += f" sur {len(aides) + 1} appareils"
         else:
             variante = lancer or (etat.get("moteur_choisi") or {}).get("variante")
@@ -530,15 +541,21 @@ class Execution:
                                          "avant": avant, "apres": titre, "raison": decision.get("raison")})
 
     def _choix_decoupage(self, appareil_id, modele, aides, streaming, decision=None):
-        """("dllama" | "rpc", raison) pour ce modèle découpé entre appareil_id et ses aides (moteurs.choix_decoupage)."""
+        """("prima" | "dllama" | "rpc", raison) pour ce modèle découpé entre appareil_id et ses aides
+        (moteurs.choix_decoupage)."""
+        materiels = [(self.c.etat(a) or {}).get("materiel") or {} for a in [appareil_id] + aides]
         if decision is None:
-            decision = CM.choisir([(self.c.etat(a) or {}).get("materiel") or {} for a in [appareil_id] + aides],
-                                  modele, "decoupage")
+            decision = CM.choisir(materiels, modele, "decoupage")
         cle = (appareil_id, modele["id"])
         possible = decision["moteur"] == "distributed-llama" and bool(MO.modele_dllama(modele)) \
             and not streaming and (*cle, MO.DLLAMA) not in self._echec_recent
+        # prima.cpp : un seul fichier GGUF par appareil, pas de streaming (EdgesLab lui donne les couches de chacun)
+        arch = modele.get("architecture") or {}
+        prima = CM.prima_possible(materiels, (arch.get("architecture") or arch.get("arch") or "").lower())[0] \
+            and not streaming and len(modele.get("fichiers") or []) == 1 \
+            and (*cle, MO.PRIMA) not in self._echec_recent
         return MO.choix_decoupage(self.stockage.vitesses(appareil_id, 200, modele["id"])
-                                  if hasattr(self.stockage, "vitesses") else [], possible)
+                                  if hasattr(self.stockage, "vitesses") else [], possible, prima)
 
     def moteur_pour(self, appareil_id, modele, streaming=False, speculatif=False, impose=None):
         """(variante à lancer, raison) pour ce modèle seul sur cet appareil : None = son moteur choisi. Le moteur récent
@@ -925,6 +942,96 @@ class Execution:
         return {"reglages": r, "chargement_s": rep.get("chargement_s"), "memoire_octets": rep.get("memoire_octets"),
                 "tampons": None, "estimation": est, "vitesse_estimee": None, "repartition": plan}
 
+    async def _demarrer_prima(self, ctx, appareil_id, modele, modele_id, r, aides, est):
+        """Découpage des couches en anneau avec prima.cpp : chaque appareil a le fichier GGUF et calcule sa fenêtre de
+        couches (le plan d'EdgesLab, comme pour le RPC), puis passe les activations au suivant ; le principal (rang 0)
+        sert l'API. Ports : base + rang, sur l'adresse du réseau local de chaque appareil seulement."""
+        etats = [self.c.etat(a) for a in [appareil_id] + aides]
+        if None in etats:
+            raise ErreurAppareil("appareil inconnu", "introuvable")
+        en_cours = (self.repartitions.get(appareil_id) or {}).get("aides", [])
+        for a in aides:
+            if a not in en_cours:
+                await self.liberer(a)
+                lien_aide = self.c.liens.get(a)
+                if lien_aide and (lien_aide.moteur or {}).get("etat") == "pret":
+                    await self.c.appeler(a, "moteur.arreter", {}, delai=30)
+        # chaque rang joint le suivant : adresse IPv4 du réseau local de chacun, vue depuis le principal
+        joints = {}
+        for e in etats[1:]:
+            j = await self.c.joindre_depuis(appareil_id, e["id"], ipv4=True)
+            if not j:
+                raise ErreurAppareil(f"{etats[0]['nom']} ne joint {e['nom']} sur aucune adresse IPv4 du réseau local",
+                                     "repartition")
+            joints[e["id"]] = j
+        # le dernier rang renvoie les activations au principal : son adresse du réseau local, vue depuis un aide
+        retour = await self.c.joindre_depuis(etats[1]["id"], appareil_id, ipv4=True)
+        ip_principal = (retour or {}).get("ip")
+        if not ip_principal:
+            raise ErreurAppareil("adresse du réseau local du principal introuvable pour prima.cpp", "repartition")
+        await self.arreter_aides(appareil_id)
+        profils = [RP.profil(e, groupe=True) for e in etats]      # prima.cpp tourne sur le processeur de chacun
+        try:
+            p = RP.plan(arch_du(modele), modele["taille_octets"], r["contexte"], r["type_k"], profils, r["micro_lot"],
+                        r["flash"], None, manuel=r.get("couches"), rtt_ms=[joints[e["id"]]["ms"] for e in etats[1:]])
+        except RP.ErreurRepartition as e:
+            raise ErreurAppareil(str(e), "repartition")
+        if not p["possible"]:
+            raise ErreurAppareil("même réparti sur ces appareils, le modèle ne tient pas en mémoire", "trop_gros")
+        # rangs : le principal d'abord, puis les aides qui portent des couches (un rang sans couche bloquerait l'anneau)
+        rangs = [(etats[0], p["appareils"][0]["couches"])] + [(e, l["couches"]) for e, l in zip(etats[1:], p["appareils"][1:])
+                                                                if l["couches"]]
+        if len(rangs) < 2:
+            raise ErreurAppareil("aucun aide ne reçoit de couche : rien à découper", "repartition")
+        ips = [ip_principal] + [joints[e["id"]]["ip"] for e, _ in rangs[1:]]
+        fenetres = [c for _, c in rangs]
+        plan = {**p, "moteur": "prima.cpp", "ngl": 0}
+        utilises = []
+        self.repartitions[appareil_id] = {"aides": utilises, "demandes": sorted(aides), "modele": modele_id, "reglages": r,
+                                          "estimation": est, "plan": plan, "moteur": "prima.cpp"}
+        self.streaming.pop(appareil_id, None)
+        self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
+        chemin = "{MODELES}/" + chemin_sur_appareil(modele)
+        try:
+            for e, _ in rangs:
+                await ctx.evenement({"type": "etape", "etape": "moteur", "detail": f"prima.cpp sur {e['nom']}"})
+                await self.c.assurer_moteur(e["id"], MO.PRIMA, self.stock, ctx)
+                # chaque rang lit ses couches dans son propre fichier GGUF
+                if not self.present(e["id"], modele, projecteur=False):
+                    await ctx.evenement({"type": "etape", "etape": "envoi", "detail": f"modèle vers {e['nom']}"})
+                    await self.envoyer(ctx, e["id"], modele_id, projecteur=False)
+            await ctx.evenement({"type": "etape", "etape": "repartition",
+                                 "detail": "anneau prima.cpp : " + ", ".join(f"{e['nom']} {c} couches" for e, c in rangs)})
+            for rang in range(len(rangs) - 1, 0, -1):     # les derniers rangs d'abord : ils attendent la tête
+                e = rangs[rang][0]
+                mat = e.get("materiel") or {}
+                await self.c.appeler(e["id"], "rpc.demarrer", {
+                    "variante": MO.PRIMA, "hote": ips[rang], "programme": "prima",
+                    "port": MO.PORT_PRIMA_DONNEES + rang,
+                    "args": MO.arguments_prima(chemin, rang, ips, fenetres, mat.get("coeurs_physiques") or mat.get("coeurs"))},
+                    delai=60)
+                utilises.append(e["id"])
+            await ctx.evenement({"type": "etape", "etape": "chargement"})
+            mat0 = etats[0].get("materiel") or {}
+            args = MO.arguments_prima(chemin, 0, ips, fenetres, mat0.get("coeurs_physiques") or mat0.get("coeurs"), r["contexte"])
+            rep = await self.c.appeler(appareil_id, "moteur.demarrer", {
+                "modele": modele_id, "args": args, "variante": MO.PRIMA, "hote_ecoute": ip_principal}, delai=1000)
+        except Exception:
+            await self.arreter_aides(appareil_id)
+            raise
+        finally:
+            self.c.definir_activite(appareil_id)
+        plan["appareils"][0]["mesure"] = rep.get("memoire_octets")
+        for aide in utilises:
+            ligne = next((x for x in plan["appareils"] if x["id"] == aide), None)
+            try:
+                if ligne:
+                    ligne["mesure"] = (await self.c.appeler(aide, "rpc.etat", {}, delai=20)).get("memoire_octets")
+            except ErreurAppareil:
+                pass
+        return {"reglages": r, "chargement_s": rep.get("chargement_s"), "memoire_octets": rep.get("memoire_octets"),
+                "tampons": None, "estimation": est, "vitesse_estimee": None, "repartition": plan}
+
     # --- génération ---------------------------------------------------------------------------
     async def _surveiller_aides(self, principal, flux):
         """Le flux de la réponse, interrompu dès qu'un aide du découpage disparaît : sans lui llama-server attend sans fin."""
@@ -1090,6 +1197,8 @@ class Execution:
             return f"{variante}:{MO.MISTRALRS_VERSION}"
         if variante == MO.DLLAMA:
             return f"{variante}:{MO.DLLAMA_VERSION}"
+        if variante == MO.PRIMA:
+            return f"{variante}:{MO.PRIMA_VERSION}"
         build = VERSION_LLAMA if variante in (MO.GROUPE, MO.GROUPE_VULKAN) else (
             "b5050" if (etat.get("moteur_choisi") or {}).get("compat") == "b5050" else (f"b{b}" if (b := RP.build_moteur(etat)) else "?"))
         return f"{variante}:{build}"

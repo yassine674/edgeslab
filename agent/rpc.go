@@ -15,6 +15,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -64,8 +65,12 @@ func (a *Agent) demarrerRPC(p map[string]any) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
-	// programme « dllama » : worker de distributed-llama (découpage tensoriel), sinon serveur RPC de llama.cpp
+	// programme « dllama » : worker de distributed-llama (découpage tensoriel), « prima » : rang de l'anneau de prima.cpp,
+	// sinon serveur RPC de llama.cpp
 	programme, _ := p["programme"].(string)
+	if programme == "prima" {
+		return a.demarrerRangPrima(serveur, hote, p)
+	}
 	binaire := trouverRPC(serveur)
 	if programme == "dllama" {
 		binaire = filepath.Join(filepath.Dir(serveur), "dllama")
@@ -125,6 +130,61 @@ func (a *Agent) demarrerRPC(p map[string]any) (map[string]any, error) {
 	}
 	_ = cmd.Process.Kill()
 	return nil, errors.New("le serveur RPC ne répond pas")
+}
+
+// demarrerRangPrima : un rang (1 à n-1) de l'anneau de prima.cpp. Le PC donne les arguments (modèle, --world, --rank,
+// --master, --next, ports de base) ; prima.cpp n'écoute que sur l'adresse du réseau local demandée (EDGESLAB_HOTE,
+// retouche de la compilation d'EdgesLab), sur le port de base + son rang. Il attend la tête avant de charger ses couches :
+// il est prêt tant qu'il tourne.
+func (a *Agent) demarrerRangPrima(serveur, hote string, p map[string]any) (map[string]any, error) {
+	binaire := filepath.Join(filepath.Dir(serveur), "llama-cli")
+	if _, err := os.Stat(binaire); err != nil {
+		return nil, errors.New("prima.cpp (llama-cli) n'est pas installé sur cet appareil")
+	}
+	brut, _ := p["args"].([]any)
+	if len(brut) == 0 {
+		return nil, errors.New("arguments de prima.cpp manquants")
+	}
+	dossierModeles := filepath.Join(a.c.Dossier, "modeles")
+	args := make([]string, 0, len(brut))
+	for _, x := range brut {
+		args = append(args, strings.ReplaceAll(fmt.Sprint(x), "{MODELES}", dossierModeles))
+	}
+	port := 0
+	if v, ok := p["port"].(float64); ok {
+		port = int(v)
+	}
+	a.arreterRPC()
+	cmd := exec.Command(binaire, args...)
+	cmd.Env = append(os.Environ(), envMoteur(binaire), "EDGESLAB_HOTE="+hote)
+	cmd.Dir = filepath.Dir(binaire)
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	fini := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(fini)
+		a.rpc.mu.Lock()
+		mort := a.rpc.cmd == cmd
+		if mort {
+			a.rpc.cmd, a.rpc.Port = nil, 0
+		}
+		a.rpc.mu.Unlock()
+		if mort {
+			a.envoyer(a.etatRPC())
+		}
+	}()
+	select {
+	case <-fini:
+		return nil, errors.New("prima.cpp s'est arrêté au démarrage (modèle absent, port déjà pris ?)")
+	case <-time.After(1500 * time.Millisecond):
+	}
+	a.rpc.mu.Lock()
+	a.rpc.cmd, a.rpc.Hote, a.rpc.Port = cmd, hote, port
+	a.rpc.mu.Unlock()
+	a.envoyer(a.etatRPC())
+	return map[string]any{"hote": hote, "port": port}, nil
 }
 
 func (a *Agent) arreterRPC() {

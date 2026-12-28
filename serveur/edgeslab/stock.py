@@ -295,7 +295,7 @@ class Stock:
         cible = self.archive_moteur(nom)
         if cible.exists():
             return cible
-        if nom in (f"{MO.GROUPE}.tar.gz", f"{MO.GROUPE_VULKAN}.tar.gz", f"{MO.DLLAMA}.tar.gz"):
+        if nom in (f"{MO.GROUPE}.tar.gz", f"{MO.GROUPE_VULKAN}.tar.gz", f"{MO.DLLAMA}.tar.gz", f"{MO.PRIMA}.tar.gz"):
             source = Path(os.environ.get("EDGESLAB_GROUPE", "/opt/groupe")) / nom
             if not source.exists():
                 raise ErreurStock("moteur de groupe absent : reconstruisez EdgesLab", "introuvable")

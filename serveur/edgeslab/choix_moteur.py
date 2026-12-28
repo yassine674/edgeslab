@@ -32,6 +32,9 @@ MOTEURS = {
                    "integre": True},
     "distributed-llama": {"nom": "distributed-llama", "mur": "découpage tensoriel entre cartes CPU (grappe de Pi)",
                           "source": "projets/catalogue, sources/distributed-llama", "integre": True},
+    "prima.cpp": {"nom": "prima.cpp", "mur": "modèle trop gros pour une carte : couches en anneau entre cartes, chaque "
+                  "carte calcule sa fenêtre de couches et ne passe que les activations (2 fois le RPC, mesuré)",
+                  "source": "projets/prima_cpp.md, sources/prima.cpp", "integre": True},
     "strata": {"nom": "Strata", "mur": "MoE plus gros que toute la mémoire : experts lus sur le SSD",
                "source": "F18, F05", "integre": False},
     "basalt": {"nom": "Basalt", "mur": "NVIDIA Blackwell (CUDA 13) : experts en RAM, NVFP4, DFlash 2",
@@ -46,6 +49,15 @@ MOTEURS = {
 }
 
 ARCH_DLLAMA = {"llama", "mistral", "qwen3", "qwen3moe", "qwen35"}   # sources/distributed-llama/converter (2026-12-26)
+
+
+def prima_possible(materiels, nom_arch):
+    """(possible, raison) : prima.cpp (compilé par EdgesLab pour Linux arm64) découpe les architectures llama et qwen2."""
+    if nom_arch not in MO.ARCH_PRIMA:
+        return False, f"architecture « {nom_arch or '?'} » non découpée (il découpe {', '.join(sorted(MO.ARCH_PRIMA))})"
+    if not all((m or {}).get("os") == "linux" and (m or {}).get("architecture") == "arm64" for m in materiels):
+        return False, "compilé par EdgesLab pour les edges Linux arm64 seulement"
+    return True, None
 
 
 def famille(materiel):
@@ -238,25 +250,29 @@ def tableau(materiel, choisi, vitesses, nom_modele=lambda m: m):
         lignes.append({"cle": cle, "nom": MOTEURS.get(cle, {}).get("nom", cle), "titre": titre(o),
                        "variante": o["variante"], "etat": etat, "raison": o["raison"], "mesures": mesures(o["variante"])})
     for v in med:       # moteurs mesurés qui ne sont plus proposés (ancienne version)
-        if v not in vus and not v.startswith("dllama-"):
+        if v not in vus and not v.startswith(("dllama-", "prima-")):
             build = v.rsplit("-", 1)[-1]
             lignes.append({"cle": MO.moteur_de(v), "nom": MO.moteur_de(v), "titre": f"{MO.moteur_de(v)} {build} (version "
                            "précédente)", "variante": v, "etat": "ancien",
                            "raison": "essayé auparavant sur cet appareil, remplacé depuis par une version plus récente",
                            "mesures": mesures(v)})
     # distributed-llama : seulement entre cartes, mesuré contre le RPC de llama.cpp
-    rep = {"dllama": [], "rpc": []}
+    rep = {"prima": [], "dllama": [], "rpc": []}
     for v in vitesses:
         if v.get("reparti") and v.get("ecriture") and v.get("moteur"):
-            rep["dllama" if v["moteur"].startswith("dllama-") else "rpc"].append(v["ecriture"])
-    for cle, k in (("llama.cpp-rpc", "rpc"), ("distributed-llama", "dllama")):
-        dl = next((x for x in lignes if x["variante"] == MO.DLLAMA), None)
-        if cle == "distributed-llama" and dl:
+            rep[MO.cle_decoupage(v["moteur"])].append(v["ecriture"])
+    prima_ici = mat.get("os") == "linux" and mat.get("architecture") == "arm64"
+    for cle, k in (("llama.cpp-rpc", "rpc"), ("prima.cpp", "prima"), ("distributed-llama", "dllama")):
+        dl = next((x for x in lignes if x["variante"] == MO.DLLAMA), None) if k == "dllama" else None
+        if dl:
             lignes.remove(dl)
+        impossible = (dl and dl["etat"] == "impossible") or (k == "prima" and not prima_ici)
         lignes.append({"cle": cle, "nom": MOTEURS[cle]["nom"], "titre": MOTEURS[cle]["nom"] + " (entre cartes)",
-                       "variante": MO.DLLAMA if cle == "distributed-llama" else None,
-                       "etat": ("impossible" if dl and dl["etat"] == "impossible" else "possible"),
-                       "raison": MOTEURS[cle]["mur"] if not (dl and dl["etat"] == "impossible") else dl["raison"],
+                       "variante": MO.DLLAMA if k == "dllama" else MO.PRIMA if k == "prima" else None,
+                       "etat": "impossible" if impossible else "possible",
+                       "raison": (dl["raison"] if dl and dl["etat"] == "impossible" else
+                                  "compilé par EdgesLab pour les edges Linux arm64 seulement" if impossible else
+                                  MOTEURS[cle]["mur"] + (" ; architectures llama et qwen2" if k == "prima" else "")),
                        "mesures": [{"modele": None, "nom": "découpage entre cartes", "tokens_s": round(MO._mediane(rep[k]), 1),
                                     "n": len(rep[k]), "degrade": False, "retenu": False}] if rep[k] else []})
     for cle, (familles, ailleurs) in _PLACES.items():
@@ -294,11 +310,13 @@ def tableau(materiel, choisi, vitesses, nom_modele=lambda m: m):
             nom = MO.titre_variante(mat, MO.GROUPE if mode == "streaming" and recent else meilleur)
             if mode in ("normal", "equilibrage") and raison_mesure:
                 d = {**d, "raison": raison_mesure}
-        if mode == "decoupage" and (rep["dllama"] or rep["rpc"]):
-            gagnant, raison = MO.choix_decoupage([v for v in vitesses if v.get("reparti")], d["moteur"] == "distributed-llama")
-            d = remplacer(d, "distributed-llama" if gagnant == "dllama" else "llama.cpp-rpc", raison or d["raison"])
+        if mode == "decoupage" and (rep["prima"] or rep["dllama"] or rep["rpc"]):
+            gagnant, raison = MO.choix_decoupage([v for v in vitesses if v.get("reparti")], d["moteur"] == "distributed-llama",
+                                                 prima_ici)
+            d = remplacer(d, {"dllama": "distributed-llama", "prima": "prima.cpp"}.get(gagnant, "llama.cpp-rpc"),
+                          raison or d["raison"])
             nom = d["nom"]
-        if mode == "decoupage" and not (rep["dllama"] or rep["rpc"]) and d["moteur"] == "distributed-llama":
+        if mode == "decoupage" and not (rep["prima"] or rep["dllama"] or rep["rpc"]) and d["moteur"] == "distributed-llama":
             d = {**d, "raison": d["raison"] + " ; mesuré contre le RPC de llama.cpp au premier découpage, le plus "
                  "rapide est gardé"}
         combinaison.append({"mode": mode, "titre": titre, "moteur": d["moteur"], "nom": nom,

@@ -48,6 +48,12 @@ GLIBC_MISTRALRS = (2, 35)
 # repérés par le nom du modèle du stock.
 DLLAMA_VERSION = "v0.17.3"
 DLLAMA = f"dllama-arm64-{DLLAMA_VERSION}"
+# prima.cpp (OpenCPIL, MIT) : couches en anneau entre edges, compilé par le Dockerfile (étape « prima »), processeur ARMv8.0
+PRIMA_VERSION = "288df6a"
+PRIMA = f"prima-arm64-{PRIMA_VERSION}"
+ARCH_PRIMA = {"llama", "qwen2"}          # sources/prima.cpp/src/llama.cpp : seuls graphes découpés (2026-12-28)
+PORT_PRIMA_DONNEES = 39400               # + rang de l'appareil dans l'anneau (prima.cpp : map_rank_to_port)
+PORT_PRIMA_SIGNAUX = 39500
 DLLAMA_MODELES = {
     "qwen3-0.6b": ("b4rtaz/Qwen3-0.6B-Q40-Distributed-Llama", "dllama_model_qwen3_0.6b_q40.m", "dllama_tokenizer_qwen3_0.6b.t"),
     "qwen3-1.7b": ("b4rtaz/Qwen3-1.7B-Q40-Distributed-Llama", "dllama_model_qwen3_1.7b_q40.m", "dllama_tokenizer_qwen3_1.7b.t"),
@@ -82,24 +88,51 @@ def arguments_dllama(chemin_m, chemin_t, workers, threads, contexte):
             "--host", "127.0.0.1", "--port", "8080", "--workers", *workers]
 
 
-def choix_decoupage(vitesses, possible):
-    """Découpage entre cartes : distributed-llama (tensoriel) ou RPC de llama.cpp (couches), choisi par la mesure.
-    vitesses : lignes réparties (reparti=1) de ce principal et de ce modèle. -> ("dllama"|"rpc", raison)."""
-    par = {"dllama": [], "rpc": []}
+NOMS_DECOUPAGE = {"prima": "prima.cpp", "dllama": "distributed-llama", "rpc": "le RPC de llama.cpp"}
+
+
+def cle_decoupage(variante):
+    """Moteur de découpage d'une ligne de vitesse : « prima », « dllama » ou « rpc »."""
+    v = variante or ""
+    return "prima" if v.startswith("prima-") else "dllama" if v.startswith("dllama-") else "rpc"
+
+
+def arguments_prima(chemin, rang, ips, fenetres, threads, contexte=None):
+    """Arguments d'un rang de l'anneau prima.cpp. ips : adresses du réseau local dans l'ordre des rangs (0 = principal,
+    qui lance llama-server, n'écoute l'API que sur 127.0.0.1) ; fenetres : couches de chaque rang (-lw, donné par
+    EdgesLab : prima.cpp ne profile alors rien). Les autres rangs lancent llama-cli et reçoivent tout du rang 0."""
+    n = len(ips)
+    args = ["-m", chemin, "--world", str(n), "--rank", str(rang), "--master", ips[0], "--next", ips[(rang + 1) % n],
+            "--prefetch", "--data-port", str(PORT_PRIMA_DONNEES), "--signal-port", str(PORT_PRIMA_SIGNAUX),
+            "-t", str(int(threads or 4))]
+    if rang == 0:
+        args += ["-lw", ",".join(str(int(f)) for f in fenetres), "-ngl", "0", "-c", str(int(contexte or 4096)),
+                 "-np", "1", "--host", "127.0.0.1", "--port", "8080"]
+    return args
+
+
+def choix_decoupage(vitesses, possible, possible_prima=False):
+    """Découpage entre cartes : prima.cpp (couches en anneau), distributed-llama (tensoriel) ou RPC de llama.cpp
+    (couches), choisi par la mesure. vitesses : lignes réparties (reparti=1) de ce principal et de ce modèle.
+    Chaque moteur possible est d'abord essayé MESURES_MOTEUR_MIN fois, puis le plus rapide (médiane) est gardé.
+    -> ("prima"|"dllama"|"rpc", raison)."""
+    par = {"prima": [], "dllama": [], "rpc": []}
     for v in vitesses:
         if v.get("reparti") and v.get("ecriture") and not v.get("degrade") and v.get("moteur"):
-            par["dllama" if v["moteur"].startswith("dllama-") else "rpc"].append(v["ecriture"])
-    if not possible:
+            par[cle_decoupage(v["moteur"])].append(v["ecriture"])
+    candidats = [k for k, ok in (("prima", possible_prima), ("dllama", possible)) if ok] + ["rpc"]
+    if len(candidats) == 1:
         return "rpc", None
-    n_d, n_r = len(par["dllama"]), len(par["rpc"])
-    if n_d < MESURES_MOTEUR_MIN:
-        return "dllama", f"essai mesuré de distributed-llama ({n_d + 1}/{MESURES_MOTEUR_MIN}) contre le RPC de llama.cpp"
-    if n_r < MESURES_MOTEUR_MIN:
-        return "rpc", f"essai mesuré du RPC de llama.cpp ({n_r + 1}/{MESURES_MOTEUR_MIN}) contre distributed-llama"
-    d, r = _mediane(par["dllama"]), _mediane(par["rpc"])
-    if d >= r:
-        return "dllama", f"mesuré {d:.1f} tokens/s contre {r:.1f} pour le RPC de llama.cpp"
-    return "rpc", f"RPC de llama.cpp mesuré {r:.1f} tokens/s contre {d:.1f} pour distributed-llama"
+    autres = lambda k: ", ".join(NOMS_DECOUPAGE[x] for x in candidats if x != k)
+    for k in candidats:
+        if len(par[k]) < MESURES_MOTEUR_MIN:
+            nom = NOMS_DECOUPAGE[k].replace("le RPC", "du RPC") if k == "rpc" else f"de {NOMS_DECOUPAGE[k]}"
+            return k, f"essai mesuré {nom} ({len(par[k]) + 1}/{MESURES_MOTEUR_MIN}) contre {autres(k)}"
+    med = {k: _mediane(par[k]) for k in candidats}
+    gagnant = max(candidats, key=lambda k: (med[k], k != "rpc"))
+    reste = " ; ".join(f"{NOMS_DECOUPAGE[k]} {med[k]:.1f}" for k in candidats if k != gagnant)
+    debut = "RPC de llama.cpp" if gagnant == "rpc" else NOMS_DECOUPAGE[gagnant]
+    return gagnant, f"{debut} mesuré {med[gagnant]:.1f} tokens/s ({reste})"
 
 
 def variante_mistralrs(a):
@@ -109,7 +142,8 @@ def variante_mistralrs(a):
 def moteur_de(variante):
     """Moteur d'inférence d'une variante : « mistral.rs » ou « llama.cpp »."""
     v = variante or ""
-    return "mistral.rs" if v.startswith("mistralrs-") else "distributed-llama" if v.startswith("dllama-") else "llama.cpp"
+    return "mistral.rs" if v.startswith("mistralrs-") else "distributed-llama" if v.startswith("dllama-") else \
+        "prima.cpp" if v.startswith("prima-") else "llama.cpp"
 
 
 def autres_moteurs(materiel):
@@ -175,8 +209,8 @@ def archives(variante):
     """Archives à envoyer pour une version toute prête (CUDA : moteur + bibliothèques CUDA)."""
     if moteur_de(variante) == "mistral.rs":
         return [MISTRALRS_ARCHIVES["arm64" if "-arm64-" in variante else "x64"]]
-    if variante == DLLAMA:
-        return [f"{DLLAMA}.tar.gz"]
+    if variante in (DLLAMA, PRIMA):
+        return [f"{variante}.tar.gz"]
     if variante in (JETSON_CUDA10, GROUPE, GROUPE_VULKAN):
         return [f"{variante}.tar.gz"]   # préparées sur le PC (voir stock.preparer_archive)
     noms = [f"llama-{VERSION_LLAMA}-bin-{variante}.tar.gz"]

@@ -1,6 +1,6 @@
 [package]
 name = "edgeslab-bureau"
-version = "1.10.5"
+version = "1.10.6"
 description = "Application de bureau EdgesLab : démarre le serveur à l'ouverture, l'arrête à la fermeture"
 edition = "2021"
 
