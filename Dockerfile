@@ -45,6 +45,33 @@ RUN mkdir /dl && curl -fsSL "https://github.com/b4rtaz/distributed-llama/archive
     && n="dllama-arm64-${DLLAMA}"; mkdir -p "/sortie/$n" && cp dllama dllama-api LICENSE "/sortie/$n/" \
     && aarch64-linux-gnu-strip "/sortie/$n/dllama" "/sortie/$n/dllama-api" && tar -czf "/sortie/$n.tar.gz" -C /sortie "$n" && rm -rf "/sortie/$n"
 
+# 3 ter. le même llama.cpp avec le backend Vulkan, pour le GPU des arm64 anciens (Jetson Nano : son CUDA 10.2 ne
+# compile pas le llama.cpp récent, écrit en C++17 avec bf16 ; son pilote Vulkan 1.2 suffit). Chargeur Vulkan arm64
+# d'Ubuntu 20.04 (glibc 2.31), glslc du SDK LunarG pour les shaders. Mesuré le 28/12/2026 sur la Nano, SmolLM2-135M :
+# 36 tokens/s contre 29 sur le processeur et 24 avec le CUDA b5050. Une demi-heure de compilation la première fois.
+FROM ubuntu:20.04 AS vulkan
+ARG LLAMA=b13743
+ARG VK=1.4.335.0
+RUN sed -i 's/^deb /deb [arch=amd64] /' /etc/apt/sources.list && dpkg --add-architecture arm64 \
+    && printf 'deb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports focal main universe\ndeb [arch=arm64] http://ports.ubuntu.com/ubuntu-ports focal-updates main universe\n' > /etc/apt/sources.list.d/arm64.list \
+    && apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ca-certificates curl make xz-utils python3 \
+      g++-10 g++-10-aarch64-linux-gnu gcc-10-aarch64-linux-gnu binutils-aarch64-linux-gnu libvulkan-dev:arm64 \
+    && curl -fsSL https://github.com/Kitware/CMake/releases/download/v3.28.4/cmake-3.28.4-linux-x86_64.tar.gz | tar -xz -C /opt \
+    && ln -s /opt/cmake-3.28.4-linux-x86_64/bin/cmake /usr/local/bin/cmake \
+    && curl -fsSL "https://sdk.lunarg.com/sdk/download/${VK}/linux/vulkansdk-linux-x86_64-${VK}.tar.xz" | tar -xJ -C /opt \
+    && ln -s /opt/${VK}/x86_64 /opt/vksdk \
+    && printf 'set(CMAKE_C_COMPILER gcc-10)\nset(CMAKE_CXX_COMPILER g++-10)\n' > /hote.cmake
+RUN mkdir /src && curl -fsSL "https://github.com/ggml-org/llama.cpp/archive/refs/tags/${LLAMA}.tar.gz" | tar -xz -C /src --strip-components=1
+RUN cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=aarch64 \
+      -DCMAKE_C_COMPILER=aarch64-linux-gnu-gcc-10 -DCMAKE_CXX_COMPILER=aarch64-linux-gnu-g++-10 \
+      -DGGML_VULKAN=ON -DVulkan_INCLUDE_DIR=/opt/vksdk/include -DVulkan_LIBRARY=/usr/lib/aarch64-linux-gnu/libvulkan.so \
+      -DVulkan_GLSLC_EXECUTABLE=/opt/vksdk/bin/glslc -DGGML_VULKAN_SHADERS_GEN_TOOLCHAIN=/hote.cmake \
+      -DBUILD_SHARED_LIBS=OFF -DGGML_RPC=ON -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF \
+      -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF -DLLAMA_BUILD_UI=OFF -DCMAKE_EXE_LINKER_FLAGS="-static-libstdc++ -static-libgcc" \
+    && cmake --build /build -j"$(nproc)" --target llama-server ggml-rpc-server
+RUN n="groupe-vulkan-arm64-${LLAMA}"; mkdir -p "/sortie/$n" && cp /build/bin/llama-server /build/bin/ggml-rpc-server "/sortie/$n/" \
+    && aarch64-linux-gnu-strip "/sortie/$n/"* && tar -czf "/sortie/$n.tar.gz" -C /sortie "$n" && rm -rf "/sortie/$n"
+
 # 4. serveur
 FROM python:3.14-slim
 ARG LLAMA=b13743
@@ -80,6 +107,7 @@ COPY --from=web /web/dist /opt/web
 COPY --from=agent /agent/dist /opt/agents
 COPY agent/install.sh /opt/agents/install.sh
 COPY --from=dllama /sortie /opt/groupe
+COPY --from=vulkan /sortie /opt/groupe
 ENV EDGESLAB_DONNEES=/donnees EDGESLAB_WEB=/opt/web EDGESLAB_AGENTS=/opt/agents EDGESLAB_OUTILS_MEDIA=/opt/outils-media \
     EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_SUPPORT_TELECHARGER=1 EDGESLAB_PORT=8484 \
     HOME=/tmp PYTHONDONTWRITEBYTECODE=1

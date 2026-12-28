@@ -57,6 +57,7 @@ import { TableauAppareils } from "../components/TableauAppareils";
 import { ArrowLeft } from "lucide-react";
 import { Orbe, etatOrbe } from "../components/Orbe";
 import { RooflineAppareil } from "../components/Roofline";
+import { MoteursAppareil } from "../components/MoteursAppareil";
 import { EtatTache, libelleTache, lienTache } from "./Accueil";
 import {
   Ajouter,
@@ -506,6 +507,7 @@ function FicheAppareil({ a }: { a: Appareil }) {
           {a.moteur?.etat === "pret" && <button type="button" className="inline-flex h-9 items-center gap-1.5 rounded-full bg-foreground/[0.06] px-4 text-[13px] text-foreground transition-colors hover:bg-foreground/[0.1] disabled:opacity-40" onClick={() => api(`/api/appareils/${a.id}/moteur/arreter`, { corps: {} }).catch((err: any) => toast(err.message, "erreur"))}>{t("Arrêter le moteur")}</button>}
         </div>
       </div>
+      <MoteursAppareil appareil={a.id} version={a.moteur_choisi?.variante} />
       {(details?.observations ?? []).length > 0 && <>
         <Titre droite={`${details.observations.length} ${fr("comparaisons", "comparisons")}`}>{t("Estimation contre mesure")}</Titre>
         <div className="rounded-2xl border-[0.5px] border-border p-4 dark:border-white/[0.08] dark:bg-white/[0.025] estimation-carte">

@@ -62,3 +62,15 @@ def test_cle_du_pc_bridee():
     ancien = S.ligne_autorisee(cle, "/x/edgeslab-agent", "SSH-2.0-OpenSSH_6.6")
     assert ancien.startswith("no-pty,") and "restrict" not in ancien
 
+
+
+def test_nano_vulkan_recent():
+    """Jetson Nano (glibc 2.31, CUDA 10.2, Vulkan 1.2) : le llama.cpp récent Vulkan compilé par EdgesLab est possible
+    et devient un candidat mesuré, à côté du CUDA b5050 et du processeur récent."""
+    nano = {"os": "linux", "architecture": "arm64", "glibc": "2.31", "jetson": True,
+            "gpu": {"cuda": "10.2", "vulkan": True, "vulkan_nom": "NVIDIA Tegra X1 (nvgpu)"}}
+    o = {x["variante"]: x for x in MO.options(nano)}
+    assert o[MO.GROUPE_VULKAN]["possible"] and o[MO.GROUPE_VULKAN]["acceleration"] == "vulkan"
+    assert "ubuntu-vulkan-arm64" not in o
+    assert MO.archives(MO.GROUPE_VULKAN) == [f"{MO.GROUPE_VULKAN}.tar.gz"]
+    assert MO.GROUPE_VULKAN in MO.candidats(nano, MO.JETSON_CUDA10, True)

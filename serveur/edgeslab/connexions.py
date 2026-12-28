@@ -18,6 +18,20 @@ from fastapi import HTTPException
 from .appareils import ErreurAppareil
 
 PORTS = (8080, 11434, 1234, 8000, 5000)          # llama.cpp, Ollama, LM Studio, vLLM, divers
+PORTS_MOTEURS = (*PORTS, 1337, 8001, 8081, 8082, 18484)  # + Jan, deuxièmes instances habituelles, llama.cpp d'EdgesLab
+LOCAUX = {"127.0.0.1", "localhost", "::1"}
+GAIN_MIN, MESURES_MIN = 1.10, 3      # même règle que pour les edges (moteurs.choix_mesure)
+# moteurs de la base (knowledge_base/moteurs_inference, F18) qu'une machine peut faire tourner, port par défaut, ce qu'il faut
+MOTEURS_MACHINE = (
+    ("llama.cpp", 8080, "llama-server : le plus rapide mesuré sur processeur (106 à 114 tokens/s sur un PC x86 avec "
+     "SmolLM2-135M) ; Vulkan pour un GPU Intel ou AMD"),
+    ("Ollama", 11434, "llama.cpp emballé, gestion des modèles intégrée"),
+    ("LM Studio", 1234, "application de bureau, llama.cpp ou MLX derrière"),
+    ("vLLM", 8000, "plusieurs utilisateurs à la fois ; demande un GPU NVIDIA de capacité CUDA 7.5 ou plus"),
+    ("mistral.rs", 1234, "moteur écrit en Rust ; mesuré à 40 tokens/s sur un PC x86 contre 106 à 114 pour llama.cpp"),
+    ("Strata", None, "MoE plus gros que la mémoire, experts lus sur le SSD ; PC NVIDIA, Windows et Mac"),
+    ("MLX", None, "Mac Apple Silicon seulement"),
+)
 PERIODES = {"24h": 86400, "7j": 7 * 86400, "30j": 30 * 86400}
 TRANCHES_TTFT = (0.5, 1.0, 2.0)                  # < 0,5 s · 0,5 à 1 s · 1 à 2 s · > 2 s
 
@@ -40,6 +54,13 @@ def _base(adresse):
     return u.scheme or "http", u.hostname, u.port
 
 
+def _cle_modele(id_):
+    """Même modèle servi par deux moteurs (« hf.co/bartowski/SmolLM2-135M-Instruct-GGUF:Q4_0 » et
+    « SmolLM2-135M-Instruct-Q4_0.gguf ») -> une seule clé."""
+    m = _modele(id_)
+    return f"{m['nom'].lower()}{(':' + m['quant'].upper()) if m['quant'] else ''}"
+
+
 def editeur(nom):
     n = nom.lower()
     if "/" in nom and not nom.startswith(("hf.co/", "huggingface.co/")):
@@ -56,13 +77,16 @@ def _modele(id_, quant=None, taille=None, contexte=None, params=None, famille=No
 
 
 class Connexions:
-    def __init__(self, stockage, taches):
+    def __init__(self, stockage, taches, moteur_pc=None):
         self.stockage = stockage
+        self.moteur_pc = moteur_pc
         self.taches = taches
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(6, read=600), follow_redirects=True)
         self.en_cours = {}       # connexion -> requêtes envoyées par EdgesLab en ce moment
 
     async def fermer(self):
+        if self.moteur_pc:
+            await self.moteur_pc.fermer()
         await self.http.aclose()
 
     # --- détection ---------------------------------------------------------------------
@@ -177,9 +201,38 @@ class Connexions:
             trouves.append(r)
         return trouves
 
+    # --- llama.cpp lancé par EdgesLab sur le PC (moteur_pc.py) ---------------------------
+    def assurer_connexion_pc(self):
+        """La connexion « ce-pc-llama.cpp » existe dès que llama-server est présent dans le conteneur."""
+        mp = self.moteur_pc
+        if not mp or not mp.disponible():
+            return None
+        from .moteur_pc import NOM, URL
+        c = next((x for x in self.stockage.connexions() if x["url"] == URL), None)
+        if c:
+            return self._rafraichir(c)
+        genre = next((x["genre"] for x in self.stockage.connexions() if _base(x["url"])[1] in LOCAUX), "pc")
+        id_ = uuid.uuid4().hex[:10]
+        self.stockage.ajouter_connexion(id=id_, nom=NOM, url=URL, type="openai", cle=None, genre=genre,
+                                        infos=mp.infos(_modele), vu=time.time())
+        return self.stockage.connexion(id_)
+
+    def _gere(self, c):
+        return bool(self.moteur_pc and (c.get("infos") or {}).get("gere"))
+
+    def _rafraichir(self, c):
+        """Connexion gérée par EdgesLab : ses modèles sont ceux du stock, toujours à jour (le serveur peut être arrêté)."""
+        if not self._gere(c):
+            return c
+        infos = self.moteur_pc.infos(_modele)
+        if infos != c.get("infos"):
+            self.stockage.modifier_connexion(c["id"], infos=infos, vu=time.time())
+            c = {**c, "infos": infos}
+        return c
+
     # --- gestion -----------------------------------------------------------------------
     def liste(self):
-        return [self._public(c) for c in self.stockage.connexions()]
+        return [self._public(self._rafraichir(c)) for c in self.stockage.connexions()]
 
     def _public(self, c):
         rq = self.stockage.requetes_connexion(c["id"], time.time() - 86400, 200)
@@ -205,6 +258,8 @@ class Connexions:
 
     async def verifier(self, id_):
         c = self._connexion(id_)
+        if self._gere(c):
+            return self._public(self._rafraichir(c))
         infos = await self._sonder_base(c["url"], c.get("cle"))
         if infos:
             self.stockage.modifier_connexion(id_, infos={**(c.get("infos") or {}), **infos, "hors_ligne": False}, vu=time.time())
@@ -226,6 +281,7 @@ class Connexions:
         for c in self.stockage.connexions():
             if not c["actif"]:
                 continue
+            c = self._rafraichir(c)
             masques = set(c.get("masques") or [])
             for m in (c.get("infos") or {}).get("modeles", []):
                 if m["id"] not in masques:
@@ -261,6 +317,60 @@ class Connexions:
         out["derniere"] = derniere
         return out
 
+    # --- tous les moteurs de la machine -------------------------------------------------
+    async def moteurs_machine(self, id_):
+        """Tous les moteurs connus sur la machine de cette connexion : ceux qui y tournent (ports habituels sondés),
+        leur vitesse mesurée par EdgesLab (médiane, et par modèle commun pour comparer à égalité) et le plus rapide ;
+        puis les moteurs de la base qui n'y tournent pas, avec ce qu'il leur faut."""
+        c = self._connexion(id_)
+        schema, hote, _ = _base(c["url"])
+        trouves = await asyncio.gather(*(self._sonder_base(f"{schema}://{hote}:{p}", c.get("cle")) for p in PORTS_MOTEURS))
+        par_url = {x["url"]: x for x in trouves if x}
+        connues = {x["url"]: self._rafraichir(x) for x in self.stockage.connexions()}
+        for x in connues.values():
+            if self._gere(x) and hote in LOCAUX and x["url"] not in par_url:
+                par_url[x["url"]] = x["infos"]
+        depuis = time.time() - 30 * 86400
+        lignes = []
+        for url, inf in par_url.items():
+            cnx = connues.get(url)
+            rq = [r for r in self.stockage.requetes_connexion(cnx["id"], depuis, 500) if r.get("ecriture") and not r.get("erreur")] if cnx else []
+            par_modele = {}
+            for r in rq:
+                par_modele.setdefault(_cle_modele(r["modele"]), []).append(r["ecriture"])
+            lignes.append({"moteur": inf["moteur"], "version": inf.get("version"), "url": url, "connexion": cnx["id"] if cnx else None,
+                           "gere": bool(inf.get("gere")),
+                           "actif": bool(cnx and cnx["actif"]), "acceleration": inf.get("acceleration"),
+                           "modeles": len(inf.get("modeles") or []), "tokens_s": statistics.median([r["ecriture"] for r in rq]) if rq else None,
+                           "n": len(rq), "par_modele": {m: (statistics.median(v), len(v)) for m, v in par_modele.items()}})
+        # comparaison à égalité : sur les modèles mesurés avec au moins deux moteurs de cette machine
+        communs = {}
+        for l in lignes:
+            for m, (v, n) in l["par_modele"].items():
+                communs.setdefault(m, []).append((v, n, l["url"]))
+        duels = []
+        for m, xs in communs.items():
+            if len(xs) >= 2:
+                xs.sort(reverse=True)
+                duels.append({"modele": m, "gagnant": xs[0][2], "mesures": [{"url": u, "tokens_s": round(v, 1), "n": n} for v, n, u in xs]})
+        victoires = {}
+        for d in duels:
+            victoires[d["gagnant"]] = victoires.get(d["gagnant"], 0) + 1
+        mesurees = [l for l in lignes if l["tokens_s"]]
+        meilleur = (max(victoires, key=victoires.get) if victoires else
+                    max(mesurees, key=lambda l: l["tokens_s"])["url"] if len(mesurees) >= 2 else None)
+        for l in lignes:
+            l["meilleur"] = l["url"] == meilleur
+            l["par_modele"] = [{"modele": m, "tokens_s": round(v, 1), "n": n} for m, (v, n) in
+                               sorted(l["par_modele"].items(), key=lambda t: -t[1][0])][:4]
+        lignes.sort(key=lambda l: (not l["meilleur"], -(l["tokens_s"] or 0)))
+        presents = {l["moteur"] for l in lignes}
+        absents = [{"moteur": nom, "port": port, "raison": raison} for nom, port, raison in MOTEURS_MACHINE if nom not in presents]
+        return {"hote": hote, "ce_pc": hote in ("127.0.0.1", "localhost", "host.docker.internal"), "moteurs": lignes,
+                "duels": duels, "absents": absents,
+                "conseil": ("comparé sur les mêmes modèles" if victoires else "aucun modèle encore mesuré sur deux moteurs "
+                            "de cette machine : lancez le même benchmark sur chacun pour les comparer à égalité")}
+
     # --- mesures -----------------------------------------------------------------------
     def stats(self, id_, periode="7j"):
         self._connexion(id_)
@@ -289,10 +399,65 @@ class Connexions:
                 "anatomie": anat, "total_moyen": sum(v for v in anat.values() if v) or None,
                 "recentes": self.stockage.requetes_connexion(id_, 0, 30)}
 
+    # --- choix du moteur sur une même machine ---------------------------------------------
+    def _meme_machine(self, a, b):
+        ha, hb = _base(a["url"])[1], _base(b["url"])[1]
+        return ha == hb or (ha in LOCAUX and hb in LOCAUX)
+
+    def _vitesses(self, id_, cle):
+        return [r["ecriture"] for r in self.stockage.requetes_connexion(id_, time.time() - 30 * 86400, 300)
+                if r.get("ecriture") and not r.get("erreur") and _cle_modele(r["modele"]) == cle]
+
+    def choix_moteur(self, id_, modele):
+        """(connexion, modèle, raison) : parmi les moteurs de la même machine qui servent le même modèle, le plus
+        rapide mesuré. Règle des edges (base de connaissances, règle 04 et F18/F19) : chaque moteur est d'abord
+        mesuré 3 fois avec ce modèle, puis un autre que celui choisi n'est pris que s'il écrit au moins 10 % plus vite.
+        raison None : un seul moteur sert ce modèle ici."""
+        c = self._rafraichir(self._connexion(id_))
+        cle = _cle_modele(modele)
+        cands = [(c, modele)]
+        for x in self.stockage.connexions():
+            if x["id"] == c["id"] or not x["actif"] or not self._meme_machine(c, x):
+                continue
+            x = self._rafraichir(x)
+            if (x.get("infos") or {}).get("hors_ligne"):
+                continue
+            m = next((m["id"] for m in (x.get("infos") or {}).get("modeles") or [] if _cle_modele(m["id"]) == cle), None)
+            if m:
+                cands.append((x, m))
+        if len(cands) == 1:
+            return c, modele, None
+        nom = lambda x: x["nom"]  # noqa: E731
+        mes = {x["id"]: self._vitesses(x["id"], cle) for x, _ in cands}
+        for x, m in cands:
+            if len(mes[x["id"]]) < MESURES_MIN:
+                autres = ", ".join(nom(y) for y, _ in cands if y is not x)
+                return x, m, (f"essai mesuré de {nom(x)} ({len(mes[x['id']]) + 1}/{MESURES_MIN}) : comparé à {autres} "
+                              "sur ce modèle, le plus rapide sera gardé")
+        med = {x["id"]: statistics.median(mes[x["id"]]) for x, _ in cands}
+        x, m = max(cands, key=lambda t: med[t[0]["id"]])
+        gain = med[x["id"]] / med[c["id"]]
+        if x is not c and gain >= GAIN_MIN:
+            return x, m, (f"{nom(x)} mesuré {gain:.1f} fois plus rapide que {nom(c)} sur cette machine avec ce modèle "
+                          f"({med[x['id']]:.1f} contre {med[c['id']]:.1f} tokens/s)")
+        autres = " ; ".join(f"{nom(y)} {med[y['id']]:.1f}" for y, _ in cands if y is not c)
+        return c, modele, f"{nom(c)} gardé : {med[c['id']]:.1f} tokens/s mesurés, autres moteurs de cette machine : {autres}"
+
     # --- génération --------------------------------------------------------------------
     async def generer(self, id_, modele, messages, morceau, origine="discussion", reglages=None):
-        """Envoie la conversation au format OpenAI (streaming), mesure la requête et l'enregistre."""
+        """Envoie la conversation au format OpenAI (streaming), mesure la requête et l'enregistre. En discussion, le
+        moteur le plus rapide de la machine pour ce modèle répond (choix_moteur)."""
+        raison = None
+        if origine == "discussion":
+            cible, modele, raison = self.choix_moteur(id_, modele)
+            id_ = cible["id"]
         c = self._connexion(id_)
+        if self._gere(c):
+            try:
+                await self.moteur_pc.assurer(modele)
+            except RuntimeError as e:
+                raise ErreurAppareil(f"llama.cpp sur le PC : {e}", "moteur") from e
+            self.moteur_pc.dernier = time.time()
         if not c["actif"]:
             raise ErreurAppareil("connexion désactivée", "hors_ligne")
         reglages = reglages or {}
@@ -351,6 +516,10 @@ class Connexions:
         mesures = {"ttft_s": ttft, "ecriture_tokens_s": ecriture, "n_gen": n_gen, "n_prompt": n_prompt,
                    "prefill_tokens_s": timings.get("prompt_per_second") or (n_prompt / prefill if n_prompt and prefill else None),
                    "duree_s": fin - t0, "appareil": {"id": f"cnx:{id_}", "nom": c["nom"]}}
+        if raison:
+            i = c.get("infos") or {}
+            mesures["moteur_ia"] = {"nom": i.get("moteur") or c["nom"], "version": i.get("version"), "raison": raison,
+                                    "source": "règle 04 (choix par la mesure), F18, F19", "mur": None, "ecartes": []}
         return {"texte": "".join(texte), "raisonnement": "".join(pense), "mesures": mesures}
 
     def telecharger(self, id_, depot, format_=None):

@@ -161,3 +161,148 @@ def remplacer(decision, moteur, raison):
         ecartes.append({"moteur": decision["moteur"], "nom": decision["nom"], "raison": raison})
     return {**decision, "moteur": moteur, "nom": d["nom"], "mur": d["mur"], "source": d["source"], "integre": d["integre"],
             "repli": None, "raison": raison, "ecartes": ecartes}
+
+
+# où chaque moteur pas encore intégré tourne (F18) : famille de carte -> possible ici ?
+_PLACES = {
+    "strata": ({"nvidia", "nvidia_blackwell", "mac"}, "PC NVIDIA, Windows et Mac seulement ; rien pour Jetson CUDA 10, "
+               "Raspberry Pi ni processeur seul"),
+    "basalt": ({"nvidia_blackwell"}, "cartes NVIDIA Blackwell (CUDA 13) seulement"),
+    "mlx": ({"mac"}, "Mac Apple Silicon seulement"),
+    "splash": ({"mac"}, "Mac M3 ou plus récent seulement"),
+    "omlx": ({"mac"}, "Mac Apple Silicon seulement"),
+    "vllm": ({"nvidia", "nvidia_blackwell"}, "GPU NVIDIA de capacité CUDA 7.5 ou plus seulement"),
+}
+
+
+def _medianes(vitesses):
+    """{variante: {modele: (mediane, n, degrade)}} des réponses d'une carte seule ; les mesures « chaudes » (carte
+    ralentie) ne servent que si aucune mesure propre n'existe pour ce moteur et ce modèle."""
+    propres, chaudes = {}, {}
+    for v in vitesses:
+        if not v.get("ecriture") or v.get("reparti") or not v.get("moteur"):
+            continue
+        cible = chaudes if v.get("degrade") else propres
+        cible.setdefault(v["moteur"].split(":", 1)[0], {}).setdefault(v["modele"], []).append(v["ecriture"])
+    r = {}
+    for var in set(propres) | set(chaudes):
+        for mod in set(propres.get(var, {})) | set(chaudes.get(var, {})):
+            xs, deg = (propres.get(var, {}).get(mod), False) if propres.get(var, {}).get(mod) else (chaudes[var][mod], True)
+            r.setdefault(var, {})[mod] = (MO._mediane(xs), len(xs), deg)
+    return r
+
+
+def tableau(materiel, choisi, vitesses, nom_modele=lambda m: m):
+    """Tous les moteurs de la base pour cet appareil, avec ce qui a été mesuré, et le moteur retenu dans chaque mode.
+    materiel : celui de l'appareil ; choisi : variante de son moteur ; vitesses : ses lignes de la table vitesses.
+    -> {moteurs: [{cle, nom, titre, variante, etat, raison, mesures: [{modele, nom, tokens_s, n, degrade, retenu}]}],
+        combinaison: [{mode, moteur, nom, raison}]}. etat : en_service | possible | non_integre | ancien
+    (version remplacée) | impossible."""
+    mat = materiel or {}
+    f = famille(mat)
+    med = _medianes(vitesses)
+    # pour chaque modèle mesuré : le moteur que la règle de la mesure garde (celui de l'appareil sinon)
+    retenu = {}
+    for mod in {m for par in med.values() for m in par}:
+        lignes = [v for v in vitesses if v.get("modele") == mod]
+        autres = [a for a in MO.candidats(mat, choisi) if a != choisi] if choisi else []
+        d = MO.choix_mesure(lignes, choisi, autres) if choisi else None
+        retenu[mod] = d[1] if d and d[0] == "garder" else choisi
+
+    def mesures(variante):
+        return sorted(({"modele": m, "nom": nom_modele(m), "tokens_s": round(x, 1), "n": n, "degrade": deg,
+                        "retenu": retenu.get(m) == variante}
+                       for m, (x, n, deg) in med.get(variante, {}).items()), key=lambda x: -x["tokens_s"])
+
+    # build réellement installé (« ubuntu-arm64:b12852 ») : le titre des options donne la version du PC
+    builds = {}
+    for v in vitesses:
+        if v.get("moteur") and ":" in v["moteur"]:
+            builds.setdefault(v["moteur"].split(":", 1)[0], v["moteur"].split(":", 1)[1])
+
+    def titre(o):
+        b = builds.get(o["variante"])
+        return o["titre"].replace(MO.VERSION_LLAMA, b) if b and b.startswith("b") and MO.VERSION_LLAMA in o["titre"] else o["titre"]
+
+    lignes = []
+    vus = set()
+    for o in MO.options(mat) + MO.autres_moteurs(mat) + ([{
+            "variante": MO.GROUPE, "titre": MO.titre_variante(mat, MO.GROUPE), "possible": True, "moteur": "llama.cpp",
+            "raison": "llama.cpp récent compilé par EdgesLab, comparé par la mesure au moteur de l'appareil"}]
+            if mat.get("os") == "linux" and mat.get("architecture") == "arm64" else []):
+        if o["variante"] in vus:
+            continue
+        vus.add(o["variante"])
+        cle = o.get("moteur") or MO.moteur_de(o["variante"])
+        etat = "en_service" if o["variante"] == choisi else "possible" if o["possible"] else "impossible"
+        lignes.append({"cle": cle, "nom": MOTEURS.get(cle, {}).get("nom", cle), "titre": titre(o),
+                       "variante": o["variante"], "etat": etat, "raison": o["raison"], "mesures": mesures(o["variante"])})
+    for v in med:       # moteurs mesurés qui ne sont plus proposés (ancienne version)
+        if v not in vus and not v.startswith("dllama-"):
+            build = v.rsplit("-", 1)[-1]
+            lignes.append({"cle": MO.moteur_de(v), "nom": MO.moteur_de(v), "titre": f"{MO.moteur_de(v)} {build} (version "
+                           "précédente)", "variante": v, "etat": "ancien",
+                           "raison": "essayé auparavant sur cet appareil, remplacé depuis par une version plus récente",
+                           "mesures": mesures(v)})
+    # distributed-llama : seulement entre cartes, mesuré contre le RPC de llama.cpp
+    rep = {"dllama": [], "rpc": []}
+    for v in vitesses:
+        if v.get("reparti") and v.get("ecriture") and v.get("moteur"):
+            rep["dllama" if v["moteur"].startswith("dllama-") else "rpc"].append(v["ecriture"])
+    for cle, k in (("llama.cpp-rpc", "rpc"), ("distributed-llama", "dllama")):
+        dl = next((x for x in lignes if x["variante"] == MO.DLLAMA), None)
+        if cle == "distributed-llama" and dl:
+            lignes.remove(dl)
+        lignes.append({"cle": cle, "nom": MOTEURS[cle]["nom"], "titre": MOTEURS[cle]["nom"] + " (entre cartes)",
+                       "variante": MO.DLLAMA if cle == "distributed-llama" else None,
+                       "etat": ("impossible" if dl and dl["etat"] == "impossible" else "possible"),
+                       "raison": MOTEURS[cle]["mur"] if not (dl and dl["etat"] == "impossible") else dl["raison"],
+                       "mesures": [{"modele": None, "nom": "découpage entre cartes", "tokens_s": round(MO._mediane(rep[k]), 1),
+                                    "n": len(rep[k]), "degrade": False, "retenu": False}] if rep[k] else []})
+    for cle, (familles, ailleurs) in _PLACES.items():
+        ici = f in familles
+        lignes.append({"cle": cle, "nom": MOTEURS[cle]["nom"], "titre": MOTEURS[cle]["nom"], "variante": None,
+                       "etat": "non_integre" if ici else "impossible",
+                       "raison": (MOTEURS[cle]["mur"] + " ; pas encore installé par EdgesLab, llama.cpp le remplace")
+                       if ici else ailleurs, "mesures": []})
+
+    # le moteur retenu dans chaque situation (même décision que l'exécution)
+    compte = {}
+    for v in retenu.values():
+        compte[v] = compte.get(v, 0) + 1
+    meilleur = max(compte, key=compte.get) if compte else choisi
+    raison_mesure = None
+    if compte:
+        raison_mesure = f"retenu par la mesure pour {compte[meilleur]} modèle(s) sur {len(retenu)} essayé(s) sur cette carte"
+        exceptions = [f"{MO.titre_variante(mat, v)} pour {', '.join(nom_modele(m) for m, x in retenu.items() if x == v)}"
+                      for v in compte if v != meilleur]
+        raison_mesure += (" ; plus rapide ailleurs : " + " ; ".join(exceptions)) if exceptions else \
+            " ; chaque modèle garde son moteur le plus rapide"
+    recent = mat.get("os") == "linux" and mat.get("architecture") == "arm64"
+    seul = {"architecture": {}, "tient": True}
+    combinaison = []
+    for mode, titre, d in (
+            ("normal", "le modèle tient sur la carte", choisir([mat], seul, lance={"variante": meilleur})),
+            ("streaming", "modèle plus gros que la mémoire", choisir([mat], {**seul, "tient": False}, "streaming")),
+            ("decoupage", "modèle réparti entre deux cartes",
+             choisir([mat, mat], {"architecture": {"architecture": "qwen3", "num_kv_heads": 8}}, "decoupage")),
+            ("equilibrage", "requêtes réparties, une copie par carte", choisir([mat], seul, "equilibrage",
+                                                                              lance={"variante": meilleur})),
+            ("plusieurs", "plusieurs utilisateurs à la fois", choisir([mat], seul, utilisateurs=4))):
+        nom = d["nom"]
+        if d["moteur"] == "llama.cpp" and meilleur:
+            nom = MO.titre_variante(mat, MO.GROUPE if mode == "streaming" and recent else meilleur)
+            if mode in ("normal", "equilibrage") and raison_mesure:
+                d = {**d, "raison": raison_mesure}
+        if mode == "decoupage" and (rep["dllama"] or rep["rpc"]):
+            gagnant, raison = MO.choix_decoupage([v for v in vitesses if v.get("reparti")], d["moteur"] == "distributed-llama")
+            d = remplacer(d, "distributed-llama" if gagnant == "dllama" else "llama.cpp-rpc", raison or d["raison"])
+            nom = d["nom"]
+        if mode == "decoupage" and not (rep["dllama"] or rep["rpc"]) and d["moteur"] == "distributed-llama":
+            d = {**d, "raison": d["raison"] + " ; mesuré contre le RPC de llama.cpp au premier découpage, le plus "
+                 "rapide est gardé"}
+        combinaison.append({"mode": mode, "titre": titre, "moteur": d["moteur"], "nom": nom,
+                            "integre": d["integre"], "repli": d.get("repli"), "raison": d["raison"]})
+    ordre = {"en_service": 0, "possible": 1, "non_integre": 2, "ancien": 3, "impossible": 4}
+    lignes.sort(key=lambda x: (ordre[x["etat"]], -max((m["tokens_s"] for m in x["mesures"]), default=0)))
+    return {"moteurs": lignes, "combinaison": combinaison}

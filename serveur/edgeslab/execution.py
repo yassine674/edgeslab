@@ -1067,7 +1067,7 @@ class Execution:
             return f"{variante}:{MO.MISTRALRS_VERSION}"
         if variante == MO.DLLAMA:
             return f"{variante}:{MO.DLLAMA_VERSION}"
-        build = VERSION_LLAMA if variante == MO.GROUPE else (
+        build = VERSION_LLAMA if variante in (MO.GROUPE, MO.GROUPE_VULKAN) else (
             "b5050" if (etat.get("moteur_choisi") or {}).get("compat") == "b5050" else (f"b{b}" if (b := RP.build_moteur(etat)) else "?"))
         return f"{variante}:{build}"
 

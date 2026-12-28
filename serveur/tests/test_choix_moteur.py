@@ -77,3 +77,28 @@ def test_modele_dllama_par_le_nom():
 def test_tetes_kv_divisibles_par_le_nombre_de_cartes():
     d = CM.choisir([PI3, PI3], {"architecture": {"architecture": "llama", "num_kv_heads": 3}}, "decoupage")
     assert d["moteur"] == "llama.cpp-rpc" and "3 têtes KV" in d["ecartes"][0]["raison"]
+
+
+def test_tableau_tous_les_moteurs_et_combinaison():
+    nano = {"os": "linux", "architecture": "arm64", "glibc": "2.31", "jetson": True,
+            "gpu": {"cuda": "10.2", "vulkan": True, "vulkan_nom": "NVIDIA Tegra X1 (nvgpu)"},
+            "processeur": {"instructions": ["NEON"]}}
+    m = "a/SmolLM2-GGUF:Q4_0"
+    v = ([{"modele": m, "ecriture": 24, "moteur": f"{MO.JETSON_CUDA10}:b5050"} for _ in range(3)]
+         + [{"modele": m, "ecriture": 30, "moteur": f"{MO.GROUPE}:b13743"} for _ in range(3)]
+         + [{"modele": m, "ecriture": 36, "moteur": f"{MO.GROUPE_VULKAN}:b13743"} for _ in range(3)]
+         + [{"modele": m, "ecriture": 5.4, "reparti": 1, "moteur": f"{MO.GROUPE}:b13743"} for _ in range(3)]
+         + [{"modele": m, "ecriture": 3.4, "reparti": 1, "moteur": f"{MO.DLLAMA}:v0.17.3"} for _ in range(3)])
+    t = CM.tableau(nano, MO.JETSON_CUDA10, v)
+    par = {l["cle"] + "|" + (l["variante"] or ""): l for l in t["moteurs"]}
+    assert par[f"llama.cpp|{MO.JETSON_CUDA10}"]["etat"] == "en_service"
+    assert par[f"llama.cpp|{MO.GROUPE}"]["mesures"][0]["tokens_s"] == 30
+    vk = par[f"llama.cpp|{MO.GROUPE_VULKAN}"]
+    assert vk["mesures"][0]["tokens_s"] == 36 and vk["mesures"][0]["retenu"]
+    assert par["strata|"]["etat"] == "impossible" and "Jetson" in par["strata|"]["raison"]
+    assert par[f"mistral.rs|{MO.variante_mistralrs('arm64')}"]["etat"] == "impossible"
+    assert {l["cle"] for l in t["moteurs"]} >= {"basalt", "mlx", "splash", "omlx", "vllm", "distributed-llama", "llama.cpp-rpc"}
+    modes = {c["mode"]: c for c in t["combinaison"]}
+    assert set(modes) == {"normal", "streaming", "decoupage", "equilibrage", "plusieurs"}
+    assert "Vulkan" in modes["normal"]["nom"]
+    assert modes["decoupage"]["moteur"] == "llama.cpp-rpc" and "5.4" in modes["decoupage"]["raison"]

@@ -38,6 +38,7 @@ from . import estimation as E
 from . import optimisation as O
 from . import adapte as AD
 from . import moteurs as MO
+from . import choix_moteur as CM
 from . import ssh as S
 from .appareils import Concentrateur, ErreurAppareil, commande_json
 from .installation import Installations
@@ -46,6 +47,7 @@ from .essais import TESTS, Essais
 from .evenements import Diffuseur
 from .execution import Execution
 from .connexions import Connexions
+from .moteur_pc import MoteurPC
 from .servir import Servir
 from .media import CATALOGUE as MEDIA, Media
 from .stock import VERSION_LLAMA, ErreurStock, Stock, identifiant, verifier_place
@@ -91,7 +93,8 @@ async def cycle(app):
     etat.execution = Execution(etat.stockage, etat.concentrateur, etat.stock, etat.taches)
     for a in etat.stockage.appareils():
         etat.concentrateur.derives[a["id"]] = AN.deriver(etat.stockage.vitesses(a["id"], 400))
-    etat.connexions = Connexions(etat.stockage, etat.taches)
+    etat.connexions = Connexions(etat.stockage, etat.taches, MoteurPC(etat.stockage, etat.stock, OUTILS) if OUTILS else None)
+    etat.connexions.assurer_connexion_pc()
     etat.servir = Servir(etat.stockage, app)
     await etat.servir.appliquer()
     tache_servir = asyncio.create_task(etat.servir.surveiller())
@@ -342,7 +345,12 @@ async def api_moteurs(id_: str):
     if not a:
         raise HTTPException(404, "appareil inconnu")
     options = MO.options(a["materiel"] or {})
-    return {"moteurs": options, "conseil": MO.conseil(a["materiel"] or {}, options), "choisi": a.get("moteur")}
+    choisi = a.get("moteur") or {}
+
+    tableau = CM.tableau(a["materiel"] or {}, choisi.get("variante"), etat.stockage.vitesses(id_, 400),
+                         lambda m: m.split("/")[-1].replace("-GGUF", ""))
+    return {"moteurs": options, "conseil": MO.conseil(a["materiel"] or {}, options), "choisi": a.get("moteur"),
+            "tableau": tableau}
 
 
 @app.post("/api/appareils/{id_}/moteur")
@@ -1776,6 +1784,11 @@ async def api_connexions_supprimer(id_: str):
 @app.get("/api/connexions/{id_}/direct")
 async def api_connexions_direct(id_: str):
     return await etat.connexions.direct(id_)
+
+
+@app.get("/api/connexions/{id_}/moteurs")
+async def api_connexions_moteurs(id_: str):
+    return await etat.connexions.moteurs_machine(id_)
 
 
 @app.post("/api/connexions/{id_}/telecharger")

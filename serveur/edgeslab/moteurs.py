@@ -23,6 +23,9 @@ GLIBC_JETSON_CUDA10 = (2, 27)  # compilé sur Ubuntu 18.04 (JetPack 4.6)
 # Dockerfile pour les arm64 anciens (glibc 2.31). Il sert seulement quand un appareil ne peut pas rejoindre un groupe
 # avec son propre moteur (Jetson Nano : version différente et sans RPC). Hors groupe, rien ne change.
 GROUPE = f"groupe-arm64-{VERSION_LLAMA}"
+# même llama.cpp avec le backend Vulkan, compilé par EdgesLab pour glibc 2.31 : le GPU des arm64 anciens (Jetson Nano,
+# pilote Vulkan 1.2), que le CUDA 10.2 ne permet pas avec un llama.cpp récent (C++17 et bf16, voir FEUILLE_DE_ROUTE)
+GROUPE_VULKAN = f"groupe-vulkan-arm64-{VERSION_LLAMA}"
 SANS_RPC = (JETSON_CUDA10,)
 GLIBC_GROUPE = (2, 31)         # image de compilation du moteur de groupe (Dockerfile)
 CUDA_MIN = {"x64": (12, 8), "arm64": (13, 5)}
@@ -174,7 +177,7 @@ def archives(variante):
         return [MISTRALRS_ARCHIVES["arm64" if "-arm64-" in variante else "x64"]]
     if variante == DLLAMA:
         return [f"{DLLAMA}.tar.gz"]
-    if variante in (JETSON_CUDA10, GROUPE):
+    if variante in (JETSON_CUDA10, GROUPE, GROUPE_VULKAN):
         return [f"{variante}.tar.gz"]   # préparées sur le PC (voir stock.preparer_archive)
     noms = [f"llama-{VERSION_LLAMA}-bin-{variante}.tar.gz"]
     if "-cuda-" in variante:
@@ -230,8 +233,13 @@ def options(materiel):
             detail = None if gpu.get("vulkan_verifie") else "pilote détecté sans vulkaninfo : sera confirmé à l'essai"
             if raspberry:
                 detail = ((detail + " ; ") if detail else "") + "sur Raspberry Pi, le GPU n'est pas forcément plus rapide que le processeur : à comparer avec un test"
-            ajouter(f"ubuntu-vulkan-{a}", "vulkan", f"llama.cpp {VERSION_LLAMA} Vulkan ({nom})", glibc_ok,
-                    f"GPU Vulkan détecté : {nom}" if glibc_ok else trop_vieux, detail)
+            if a == "arm64" and not glibc_ok and glibc is not None and glibc >= GLIBC_GROUPE:
+                ajouter(GROUPE_VULKAN, "vulkan", f"llama.cpp {VERSION_LLAMA} Vulkan ({nom}, récent)", True,
+                        f"GPU par Vulkan, même version que le PC, compilée par EdgesLab pour glibc {_texte(GLIBC_GROUPE)} ; "
+                        "comparé par la mesure aux autres moteurs de l'appareil", detail)
+            else:
+                ajouter(f"ubuntu-vulkan-{a}", "vulkan", f"llama.cpp {VERSION_LLAMA} Vulkan ({nom})", glibc_ok,
+                        f"GPU Vulkan détecté : {nom}" if glibc_ok else trop_vieux, detail)
         # processeur seul ; sur un arm64 trop ancien pour la version officielle (Jetson Nano, glibc 2.27 à 2.34), le
         # llama.cpp récent compilé par EdgesLab pour glibc 2.31 : même version que le PC, tous les modèles récents.
         if a == "arm64" and not glibc_ok and glibc is not None and glibc >= GLIBC_GROUPE:
