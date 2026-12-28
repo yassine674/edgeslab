@@ -107,12 +107,25 @@ function CoquillePleine({ children }: { children: ReactNode }) {
   const connexions = useConnexions();
   // à l'ouverture de l'appli, la barre est toujours dépliée (la largeur dépliée choisie est gardée)
   const [largeur, setLargeur] = useState(() => { const l = Number(localStorage.getItem(CLE_LARGEUR)); return l >= 120 ? l : 200; });
-  const replie = largeur < 120;
+  // page Discussion : le menu se replie en barre d'icônes, une seule colonne (celle des discussions) reste dépliée
+  // (synthèse 02, R1 ; C4 variante B). Le bouton ou un glissement le redéplie pour cette visite.
+  const surDiscussion = chemin.startsWith("/discuter");
+  const [deplieIci, setDeplieIci] = useState(false);
+  useEffect(() => { if (!surDiscussion) setDeplieIci(false); }, [surDiscussion]);
+  const affichee = surDiscussion && !deplieIci ? 64 : largeur;
+  const replie = affichee < 120;
   const [largeurDepliee, setLargeurDepliee] = useState(largeur);
-  const basculer = () => changerLargeur(replie ? largeurDepliee : 64);
+  const basculer = () => {
+    if (surDiscussion) { setDeplieIci(!deplieIci); if (largeur < 120) changerLargeur(largeurDepliee >= 120 ? largeurDepliee : 200); return; }
+    changerLargeur(replie ? largeurDepliee : 64);
+  };
 
   const changerLargeur = (l: number) => {
     if (l >= 120) setLargeurDepliee(l);
+    if (surDiscussion) {
+      setDeplieIci(l >= 120);
+      if (l < 120) return;          // replié ici seulement : les autres pages gardent leur largeur
+    }
     setLargeur(l);
     try { localStorage.setItem(CLE_LARGEUR, String(l)); } catch { /* stockage indisponible */ }
   };
@@ -184,11 +197,11 @@ function CoquillePleine({ children }: { children: ReactNode }) {
       <BarreHorsLigne />
       <FenetreConnexions />
       <Guide />
-      <BarreOnglets replie={replie} largeur={largeur} basculer={basculer} />
+      <BarreOnglets replie={replie} largeur={affichee} basculer={basculer} />
       <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
         <div className="flex shrink-0">
         <Sidebar
-          width={largeur}
+          width={affichee}
           setWidth={changerLargeur}
           entries={entrees}
           actions={(layout) => (

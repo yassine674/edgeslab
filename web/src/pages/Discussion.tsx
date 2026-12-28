@@ -1,4 +1,4 @@
-import { LogoMoteur } from "../components/Logos";
+import { LogoAppareil, LogoMoteur } from "../components/Logos";
 import { MarqueConnexion, nomConnexion, ouvrirConnexion, useConnexions, type Connexion } from "../components/Connexions";
 import { LogoDepot } from "../components/LogoDepot";
 import { ouvrirOnglet } from "../components/Onglets";
@@ -17,6 +17,7 @@ import { Trace } from "../components/graphiques";
 import { DebitEnvoi } from "../components/DebitEnvoi";
 import { IconeEdge, IconeGroupe } from "../components/IconeEdge";
 import { NoteGroupe, RepartitionCouches, TropGros } from "../components/AideModele";
+import { ChoixModeleAppareil } from "../components/ChoixModeleAppareil";
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
 const ETAPES: Record<string, string> = {
@@ -259,7 +260,7 @@ export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, co
   return (
     <div ref={ref} className="relative">
       <button type="button" aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)} className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] hover:bg-accent">
-        {cnx ? <MarqueConnexion genre={cnx.genre} /> : groupe ? <IconeGroupe taille={16} className="text-foreground-secondary" /> : <IconeEdge taille={16} className="text-foreground-secondary" />}
+        {cnx ? <MarqueConnexion genre={cnx.genre} /> : groupe ? <IconeGroupe taille={16} className="text-foreground-secondary" /> : a ? <LogoAppareil famille={a.fiche?.famille} taille={20} /> : <IconeEdge taille={16} className="text-foreground-secondary" />}
         <span>{cnx?.nom ?? groupe?.nom ?? a?.nom ?? fr("Choisir un appareil", "Pick a device")}</span>
         {!cnx && <span className={`size-1.5 rounded-full ${enLigne ? "bg-green-500" : "bg-foreground-tertiary/50"}`} />}
         <ChevronDown size={14} className="text-muted-foreground" />
@@ -271,7 +272,7 @@ export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, co
             const e = etat(x);
             const c = x.id === a?.id ? compat?.[modele] : null;
             const texte = c && !c.tient && x.en_ligne ? fr("le modèle ne tient pas dans sa mémoire", "the model does not fit in its memory") : e.texte;
-            return ligne(x.id, <IconeEdge taille={16} />, x.nom, texte, e.ok && !(c && !c.tient), !!x.en_ligne);
+            return ligne(x.id, <LogoAppareil famille={x.fiche?.famille} taille={26} />, x.nom, texte, e.ok && !(c && !c.tient), !!x.en_ligne);
           })}
           {groupes.length > 0 && <div className="mx-2 my-1 h-px bg-border" />}
           {groupes.length > 0 && <div className="px-2.5 pt-1 pb-1 text-[11.5px] text-muted-foreground">{fr("Groupes", "Groups")}</div>}
@@ -459,8 +460,8 @@ function NouvelleDiscussion() {
     <div className="flex h-full min-h-0 w-full text-foreground">
       <ListeDiscussions liste={liste} />
       <section className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-3">
-          {textes.length + reseau.length > 0 ? <MenuModeles modeles={appareil.startsWith("cnx:") ? [] : textes} valeur={modele} onChange={choisirModele} compat={compat} edge={appareils[cible]?.nom ?? ""} reseau={appareil.startsWith("cnx:") ? reseau.filter((m) => `cnx:${m.connexion}` === appareil) : reseau} /> : <span />}
+        {/* le modèle et l'appareil se choisissent ensemble dans la zone de saisie (C4, variante B) */}
+        <header className="flex h-12 shrink-0 items-center justify-end gap-3 px-3">
           <button type="button" className={`flex size-9 items-center justify-center rounded-lg hover:bg-accent ${temporaire ? "bg-accent text-foreground" : "text-foreground-secondary"}`} aria-pressed={temporaire}
             title={fr("Discussion temporaire : elle n'apparaît pas dans l'historique et disparaît quand vous la quittez", "Temporary chat: not saved in history, deleted when you leave it")}
             onClick={() => setTemporaire(!temporaire)}>
@@ -539,7 +540,8 @@ function NouvelleDiscussion() {
                         </div>
                       )}
                     </div>
-                    <MenuAppareils appareils={approuves} groupes={groupes} valeur={appareil} onChange={choisirAppareil} modele={modele} compat={compat} />
+                    <ChoixModeleAppareil modeles={textes} reseau={reseau} appareils={approuves} groupes={groupes}
+                      modele={modele} appareil={appareil} choisirModele={choisirModele} choisirAppareil={choisirAppareil} />
                   </div>
                   <div className="flex items-center gap-1">
                     <Dictee appareil={cible} enLigne={enLigne} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
@@ -885,9 +887,11 @@ function DiscussionOuverte({ id }: { id: string }) {
                   </div>
                 )}
               </div>
-                <span className="flex h-8 min-w-0 items-center gap-1.5 rounded-full px-2.5 text-[13px]" title={fiche?.depot}>
+                <span className="flex h-8 min-w-0 items-center gap-1.5 rounded-full pr-0.5 pl-1.5 text-[13px]" title={fiche?.depot}>
+                  {a?.estApi ? <LogoDepot depot={d.modele ?? ""} editeur={editeurCnx || undefined} taille={20} /> : <LogoDepot depot={fiche?.depot ?? d.modele ?? ""} taille={20} />}
                   <span className="truncate font-medium">{nomModele(d.modele)}</span>
                   {fiche?.format && !nomModele(d.modele).includes(fiche.format) && <span className="text-[11px] text-muted-foreground">{fiche.format}</span>}
+                  <span className="text-muted-foreground">·</span>
                 </span>
                 {a?.estApi ? <a href="#" onClick={(e) => { e.preventDefault(); ouvrirConnexion(String(d.appareil).slice(4)); }} title={fr("Voir la connexion", "See the connection")}
                   className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] !text-foreground !no-underline hover:bg-accent"><MarqueConnexion genre={cnxD?.genre} />{a.nom}</a> : <MenuAppareils appareils={Object.values(appareils).filter((x: any) => x.statut === "approuve")} groupes={groupesD}
