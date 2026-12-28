@@ -29,7 +29,36 @@ def deriver(vitesses, modele=None):
     sortie = []
     for m in dict.fromkeys(v["modele"] for v in vitesses):     # du plus récemment employé au plus ancien
         sortie += _deriver_modele([v for v in vitesses if v["modele"] == m])
-    return sortie
+    return sortie + chaleur(vitesses)
+
+
+CHAUD_C = 80            # début du bridage de la Raspberry Pi (diagnostic.SEUIL_TEMP_C)
+CHAUDES_MIN = 0.3       # au moins 30 % des réponses récentes à cette température
+
+
+def chaleur(vitesses, n=30):
+    """Constat durable « souvent bridé par la chaleur » d'après les dernières réponses (la santé en direct ne le montre
+    que pendant le bridage) : part des réponses à 80 °C ou plus, et vitesse à chaud contre au frais pour un même modèle."""
+    from .diagnostic import constat
+    r = [v for v in vitesses[:n] if v.get("ecriture") and v.get("temp_c") is not None]
+    chaudes = [v for v in r if v["temp_c"] >= CHAUD_C]
+    if len(r) < 6 or len(chaudes) < CHAUDES_MIN * len(r):
+        return []
+    tmax = max(v["temp_c"] for v in chaudes)
+    detail = f"{len(chaudes)} des {len(r)} dernières réponses à {CHAUD_C} °C ou plus (jusqu'à {round(tmax)} °C)"
+    modele = statistics.mode(v["modele"] for v in chaudes)
+    vc = [v["ecriture"] for v in chaudes if v["modele"] == modele]
+    vf = [v["ecriture"] for v in r if v["modele"] == modele and v["temp_c"] < CHAUD_C - 5]
+    perte = None
+    if len(vc) >= 2 and len(vf) >= 2:
+        mc, mf = statistics.median(vc), statistics.median(vf)
+        if mc < mf:
+            perte = round(100 * (1 - mc / mf))
+            detail += f" ; {_nom(modele)} : {virgule(mc)} tokens/s à chaud contre {virgule(mf)} au frais (−{perte} %)"
+    return [constat("chaleur_frequente", "attention", "Souvent bridé par la chaleur", detail + ".",
+                    "Ajoutez un dissipateur et un petit ventilateur, et posez la carte à l'air libre : à chaud, les "
+                    "vitesses mesurées sur cet appareil restent en dessous de ce qu'il peut faire.",
+                    temp_max_c=tmax, part_chaude=round(len(chaudes) / len(r), 2), perte_pct=perte)]
 
 
 def _nom(modele):

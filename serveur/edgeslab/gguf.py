@@ -150,6 +150,9 @@ def architecture(meta):
         "experts_actifs": champ("expert_used_count"),
         # tête de prédiction multi-tokens (MTP) rangée dans le fichier : décodage spéculatif sans brouillon
         "mtp": bool(champ("nextn_predict_layers")),
+        # block_count compte aussi ces couches MTP (llama.cpp les range après les couches du modèle) : la fiche les
+        # affiche à part, sinon « 65 couches » contre 64 dans le schéma
+        "couches_mtp": champ("nextn_predict_layers") or 0,
         "format": TYPES_FICHIER.get(meta.get("general.file_type")),
         # découpeur de mots : un llama.cpp trop ancien refuse le modèle s'il ne le connaît pas (voir support.py)
         "pre": meta.get("tokenizer.ggml.pre"),

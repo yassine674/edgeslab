@@ -12,7 +12,10 @@
 # Si la liaison coupe, le PC se reconnecte tout seul (et retrouve l'appareil par son nom
 # mDNS s'il a changé d'adresse : l'empreinte garantit que c'est bien le même).
 import asyncio
+import gzip
 import json
+import shutil
+import tempfile
 import time
 import uuid
 import weakref
@@ -124,6 +127,18 @@ async def commande_json(conn, demande, entree=None, delai=120):
         return json.loads(sortie.strip().splitlines()[-1])
     except (ValueError, IndexError) as e:
         raise ErreurAppareil(f"réponse illisible de l'agent ({demande.split()[0]})", "agent") from e
+
+
+def agent_compresse(binaire: Path) -> Path:
+    """Copie gzip de l'agent, refaite quand l'agent change (dans le dossier temporaire : celui des agents peut être en
+    lecture seule dans le conteneur)."""
+    gz = Path(tempfile.gettempdir()) / (binaire.name + ".gz")
+    if not gz.exists() or gz.stat().st_mtime < binaire.stat().st_mtime:
+        tmp = gz.with_suffix(".gz.part")
+        with open(binaire, "rb") as src, gzip.open(tmp, "wb", compresslevel=9) as dst:
+            shutil.copyfileobj(src, dst)
+        tmp.replace(gz)
+    return gz
 
 
 async def pousser_fichier(conn, demande, local: Path, decalage=0, progression=None):
@@ -1058,7 +1073,13 @@ class Concentrateur:
         if not binaire.exists():
             return False
         try:
-            await pousser_fichier(conn, f"mettre-a-jour {binaire.stat().st_size}", binaire)
+            # un agent qui l'annonce (« maj_gz ») lit sa nouvelle version compressée en gzip (6 Mo -> 2,5 Mo : 38 s ->
+            # 15 s sur le lien Tailscale de la Nano, mesuré le 28/12/2026)
+            if bonjour.get("maj_gz"):
+                gz = agent_compresse(binaire)
+                await pousser_fichier(conn, f"mettre-a-jour {gz.stat().st_size} gz", gz)
+            else:
+                await pousser_fichier(conn, f"mettre-a-jour {binaire.stat().st_size}", binaire)
         except ErreurAppareil as e:
             self._probleme(id_, "mise_a_jour", f"mise à jour de l'agent impossible : {e}")
             return False

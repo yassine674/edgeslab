@@ -33,6 +33,8 @@ def test_tete_mtp_lue_dans_l_entete():
     from edgeslab import gguf
     meta = {"general.architecture": "qwen35", "qwen35.block_count": 2, "qwen35.nextn_predict_layers": 1}
     assert gguf.architecture(meta)["mtp"] is True
+    assert gguf.architecture(meta)["couches_mtp"] == 1          # block_count compte la couche MTP
+    assert gguf.architecture({"general.architecture": "llama"})["couches_mtp"] == 0
     assert gguf.architecture({"general.architecture": "llama"})["mtp"] is False
 
 

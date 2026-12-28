@@ -38,3 +38,24 @@ def test_la_chaleur_est_donnee_comme_piste():
 def test_seul_le_modele_en_cours_est_compare():
     autre = [{"modele": "autre", "ecriture": 1.0, "n_gen": 64, "temp_c": 60, "degrade": 0, "reparti": 0}] * 20
     assert AN.deriver(serie(8.0, 8.0) + autre) == []
+
+
+def test_chaleur_frequente_signalee_avec_la_perte_de_vitesse():
+    from edgeslab import anomalies as AN
+    v = lambda t, e: {"modele": "m", "ecriture": e, "temp_c": t}  # noqa: E731
+    vitesses = [v(84, 5.0)] * 6 + [v(70, 8.0)] * 4
+    c = AN.chaleur(vitesses)
+    assert c and c[0]["code"] == "chaleur_frequente" and "6 des 10" in c[0]["detail"] and "(−38 %)" in c[0]["detail"]
+    assert AN.chaleur([v(84, 5.0)] * 2 + [v(70, 8.0)] * 8) == []     # 20 % : pas assez souvent
+    assert AN.chaleur([v(84, 5.0)] * 3) == []                         # trop peu de réponses
+
+
+def test_agent_envoye_compresse(tmp_path, monkeypatch):
+    import gzip
+    import tempfile
+    from edgeslab import appareils as A
+    monkeypatch.setattr(tempfile, "gettempdir", lambda: str(tmp_path))
+    b = tmp_path / "edgeslab-agent-linux-arm64"
+    b.write_bytes(b"\x7fELF" + b"a" * 100000)
+    gz = A.agent_compresse(b)
+    assert gz.stat().st_size < 2000 and gzip.decompress(gz.read_bytes()) == b.read_bytes()

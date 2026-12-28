@@ -19,7 +19,7 @@ package main
 //	moteur-verifier <variante>  essaie un moteur déjà installé (« systeme » : celui de l'appareil)
 //	outils-vider | outils-recevoir | outils-valider   outils de parole et d'images (whisper-cli,
 //	                            sd-cli) : préparer, recevoir l'archive, essayer puis mettre en place
-//	mettre-a-jour <taille>      remplace l'agent par la version envoyée, puis redémarre le service
+//	mettre-a-jour <taille> [gz] remplace l'agent par la version envoyée (compressée en gzip si « gz »), puis redémarre le service
 //	autoriser-passage <ip> <port>  passerelle : ouvre le SSH d'un appareil branché derrière celui-ci
 //	fond                        miniature du fond d'écran de l'appareil
 //	iroh                        ticket du tunnel iroh (joindre l'appareil sans adresse publique)
@@ -33,6 +33,7 @@ package main
 //	identite | materiel | version | etat
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -117,7 +118,8 @@ func Passage(c *Config) int {
 		if err != nil || taille <= 0 || taille > 200<<20 {
 			return echec(errors.New("usage : mettre-a-jour <taille>"))
 		}
-		if err := mettreAJour(c, taille); err != nil {
+		// « gz » : l'agent arrive compressé (2,5 Mo au lieu de 6 : 15 s au lieu de 38 sur un lien lent)
+		if err := mettreAJour(c, taille, arg(2) == "gz"); err != nil {
 			return echec(err)
 		}
 		repondre(map[string]any{"ok": true})
@@ -424,7 +426,7 @@ func commandeMoteur(c *Config, action, variante string) int {
 
 // mettreAJour : la nouvelle version arrive par SSH, elle est essayée avant de remplacer
 // l'ancienne, puis le service redémarre tout seul (systemd/launchd le relancent).
-func mettreAJour(c *Config, taille int64) error {
+func mettreAJour(c *Config, taille int64, compresse bool) error {
 	actuel, err := os.Executable()
 	if err != nil {
 		return err
@@ -435,7 +437,15 @@ func mettreAJour(c *Config, taille int64) error {
 	if err != nil {
 		return err
 	}
-	_, err = io.CopyN(f, os.Stdin, taille)
+	if compresse {
+		var gz *gzip.Reader
+		if gz, err = gzip.NewReader(io.LimitReader(os.Stdin, taille)); err == nil {
+			_, err = io.Copy(f, io.LimitReader(gz, 200<<20))
+			gz.Close()
+		}
+	} else {
+		_, err = io.CopyN(f, os.Stdin, taille)
+	}
 	f.Close()
 	if err != nil {
 		os.Remove(nouveau)

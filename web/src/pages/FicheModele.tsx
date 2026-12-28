@@ -103,7 +103,7 @@ export function FicheModele({ depot }: { depot: string }) {
   const base = fiche?.base as string | undefined;
   const editeur = base?.split("/")[0];
   // types de couche lus dans config.json par le serveur ; sans config qui le dit, on ne devine pas (pas de schéma)
-  const couches: string[] = fiche?.config?.couches ?? (a.num_layers && !a.sliding_window ? Array(a.num_layers).fill("full_attention") : []);
+  const couches: string[] = fiche?.config?.couches ?? (a.num_layers && !a.sliding_window ? Array(a.num_layers - (a.couches_mtp ?? 0)).fill("full_attention") : []);
   const compte = (t: string) => couches.filter((c) => c === t).length;
   const nbFull = compte("full_attention"), nbGlissant = compte("sliding_attention");
   const nbAttention = nbFull + nbGlissant;
@@ -229,7 +229,7 @@ export function FicheModele({ depot }: { depot: string }) {
           <Bloc titre={fr("Fiche technique", "Specs")}>
             <div className="grid grid-cols-2 gap-x-4 gap-y-3.5">
               <Fait k={fr("Paramètres", "Parameters")} v={a.nb_param ? `${(a.nb_param / 1e9).toFixed(1).replace(".", fr(",", "."))} B` : null} />
-              <Fait k={fr("Couches", "Layers")} v={a.num_layers} />
+              <Fait k={fr("Couches", "Layers")} v={a.num_layers && a.couches_mtp ? `${a.num_layers - a.couches_mtp} + ${a.couches_mtp} MTP` : a.num_layers} />
               <Fait k="Attention heads" v={a.num_heads ? `${a.num_heads} Q · ${a.num_kv_heads} KV` : null} />
               <Fait k="Head dim" v={a.head_dim} />
               <Fait k="Hidden size" v={a.embedding ? entier(a.embedding) : null} />

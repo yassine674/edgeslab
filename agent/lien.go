@@ -147,7 +147,7 @@ func (a *Agent) servirPC(conn net.Conn) {
 		nom = hote
 	}
 	a.envoyer(map[string]any{
-		"type": "bonjour", "id": a.c.ID, "nom": nom, "version": Version,
+		"type": "bonjour", "id": a.c.ID, "nom": nom, "version": Version, "maj_gz": true,
 		"materiel": DetecterMateriel(a.c), "modeles": a.modelesLocaux(), "moteur": a.moteur.etatMessage(), "aide": a.etatRPC(),
 		"reseau": reseau(), "iroh": TicketIroh(), "tailscale": DetecterTailscale().IP,
 	})
