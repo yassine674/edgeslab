@@ -23,6 +23,13 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
+    # GPU intégré du PC (Intel UHD, pilote Vulkan de Mesa) pour le llama.cpp Vulkan lancé par EdgesLab : seulement le
+    # nœud de rendu (pas l'écran), avec le groupe « render » de l'hôte (990 ici : getent group render). Rien d'autre
+    # n'est donné : toujours sans privilège, système en lecture seule. Retirer ces lignes sur un PC sans /dev/dri.
+    devices:
+      - /dev/dri/renderD128:/dev/dri/renderD128
+    group_add:
+      - "990"
     volumes:
       - ./donnees:/donnees   # base SQLite, modèles, moteurs, clé SSH du PC (donnees/ssh)
     environment:

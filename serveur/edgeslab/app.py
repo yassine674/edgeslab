@@ -93,7 +93,10 @@ async def cycle(app):
     etat.execution = Execution(etat.stockage, etat.concentrateur, etat.stock, etat.taches)
     for a in etat.stockage.appareils():
         etat.concentrateur.derives[a["id"]] = AN.deriver(etat.stockage.vitesses(a["id"], 400))
-    etat.connexions = Connexions(etat.stockage, etat.taches, MoteurPC(etat.stockage, etat.stock, OUTILS) if OUTILS else None)
+    etat.connexions = Connexions(etat.stockage, etat.taches, [
+        *([MoteurPC(etat.stockage, etat.stock, OUTILS)] if OUTILS else []),
+        *([MoteurPC(etat.stockage, etat.stock, os.environ["EDGESLAB_LLAMA_VULKAN"], "vulkan")]
+          if os.environ.get("EDGESLAB_LLAMA_VULKAN") else [])])
     etat.connexions.assurer_connexion_pc()
     etat.servir = Servir(etat.stockage, app)
     await etat.servir.appliquer()

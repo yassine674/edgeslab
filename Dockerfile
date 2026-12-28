@@ -75,7 +75,9 @@ RUN n="groupe-vulkan-arm64-${LLAMA}"; mkdir -p "/sortie/$n" && cp /build/bin/lla
 # 4. serveur
 FROM python:3.14-slim
 ARG LLAMA=b13743
+# libvulkan1 + mesa-vulkan-drivers : llama.cpp Vulkan sur le GPU intégré du PC (Intel, AMD), si /dev/dri est donné
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 fonts-dejavu-core \
+      libvulkan1 mesa-vulkan-drivers \
     && rm -rf /var/lib/apt/lists/*
 # outils de parole (whisper.cpp) et d'images (stable-diffusion.cpp) pour les edges : compilés une fois
 # par .github/workflows/outils.yml (aucun binaire ARM Linux n'est publié par ces projets)
@@ -90,6 +92,9 @@ RUN for v in ${LLAMA} b13145 b12852 b5050; do mkdir -p /opt/llama-support/$v && 
 RUN mkdir -p /opt/llama && curl -fsSL \
       "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA}/llama-${LLAMA}-bin-ubuntu-x64.tar.gz" \
     | tar -xz -C /opt/llama --strip-components=1
+RUN mkdir -p /opt/llama-vulkan && curl -fsSL \
+      "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA}/llama-${LLAMA}-bin-ubuntu-vulkan-x64.tar.gz" \
+    | tar -xz -C /opt/llama-vulkan --strip-components=1
 # route iroh : tunnel chiffré vers les appareils sans adresse publique (dumbpipe, n0-computer), empreinte vérifiée
 ARG DUMBPIPE=v0.40.3
 RUN set -e; m="$(uname -m)"; \
@@ -109,7 +114,7 @@ COPY agent/install.sh /opt/agents/install.sh
 COPY --from=dllama /sortie /opt/groupe
 COPY --from=vulkan /sortie /opt/groupe
 ENV EDGESLAB_DONNEES=/donnees EDGESLAB_WEB=/opt/web EDGESLAB_AGENTS=/opt/agents EDGESLAB_OUTILS_MEDIA=/opt/outils-media \
-    EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_SUPPORT_TELECHARGER=1 EDGESLAB_PORT=8484 \
+    EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VULKAN=/opt/llama-vulkan EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_SUPPORT_TELECHARGER=1 EDGESLAB_PORT=8484 \
     HOME=/tmp PYTHONDONTWRITEBYTECODE=1
 # EdgesLab ne tourne jamais en root : un utilisateur sans droits (uid 1000, celui de la
 # plupart des PC Linux à un seul utilisateur), propriétaire du seul dossier où il écrit.

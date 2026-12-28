@@ -2,6 +2,8 @@
 # par la mesure aux moteurs que l'utilisateur fait déjà tourner sur ce PC (Ollama, LM Studio...) et garder le plus
 # rapide. Il tourne dans le conteneur d'EdgesLab, sur le processeur, et n'écoute que sur 127.0.0.1 : rien n'est ouvert
 # vers le réseau. Il apparaît comme une connexion de plus (« ce-pc-llama.cpp »), avec les modèles GGUF du stock.
+# Deux variantes : processeur, et Vulkan (GPU intégré Intel ou AMD du PC, /dev/dri donné au conteneur dans
+# docker-compose.yml) ; elles sont comparées par la mesure comme tout autre moteur de la machine.
 import asyncio
 import os
 import time
@@ -11,9 +13,11 @@ import httpx
 
 from .stock import VERSION_LLAMA
 
-PORT = 18484
-URL = f"http://127.0.0.1:{PORT}"
-NOM = "ce-pc-llama.cpp"
+VARIANTES = {   # variante -> (port, nom de la connexion, accélération)
+    "cpu": (18484, "ce-pc-llama.cpp", "processeur"),
+    "vulkan": (18485, "ce-pc-llama.cpp-vulkan", "Vulkan (GPU du PC)"),
+}
+RENDU = Path("/dev/dri/renderD128")
 # le conteneur est limité à 6 Go (docker-compose.yml) : modèle, cache KV et serveur doivent y tenir
 TAILLE_MAX = int(4.5e9)
 INACTIF_S = 15 * 60          # arrêté après 15 minutes sans requête : la mémoire revient au PC
@@ -21,8 +25,10 @@ CONTEXTE = 4096
 
 
 class MoteurPC:
-    def __init__(self, stockage, stock, dossier_llama):
-        self.stockage, self.stock = stockage, stock
+    def __init__(self, stockage, stock, dossier_llama, variante="cpu"):
+        self.stockage, self.stock, self.variante = stockage, stock, variante
+        self.port, self.nom, self.acceleration = VARIANTES[variante]
+        self.url = f"http://127.0.0.1:{self.port}"
         self.programme = Path(dossier_llama or "/opt/llama") / "llama-server"
         self.proc = None
         self.modele = None
@@ -31,7 +37,8 @@ class MoteurPC:
         self._veille = None
 
     def disponible(self):
-        return self.programme.is_file() and os.access(self.programme, os.X_OK)
+        ok = self.programme.is_file() and os.access(self.programme, os.X_OK)
+        return ok and (self.variante != "vulkan" or os.access(RENDU, os.R_OK | os.W_OK))
 
     def modeles(self):
         """Modèles du stock que llama-server peut ouvrir ici : un seul fichier GGUF, présent, assez petit."""
@@ -46,8 +53,8 @@ class MoteurPC:
 
     def infos(self, modele_public):
         """Infos de connexion (même forme que Connexions._sonder_base)."""
-        return {"url": URL, "type": "openai", "moteur": "llama.cpp", "version": VERSION_LLAMA, "gere": True,
-                "acceleration": "processeur", "latence_ms": 0, "cle_requise": False, "hors_ligne": False,
+        return {"url": self.url, "type": "openai", "moteur": "llama.cpp", "version": VERSION_LLAMA, "gere": True,
+                "acceleration": self.acceleration, "latence_ms": 0, "cle_requise": False, "hors_ligne": False,
                 "modeles": [modele_public(m["id"], m.get("format"), m.get("taille_octets")) for m in self.modeles()]}
 
     def en_marche(self):
@@ -64,9 +71,10 @@ class MoteurPC:
                 raise RuntimeError(f"{modele_id} n'est pas dans le stock du PC (ou trop gros pour llama.cpp sur le PC)")
             await self._arreter()
             coeurs = os.cpu_count() or 4
-            args = [str(self.programme), "-m", str(self.stock.chemin(m, 0)), "--host", "127.0.0.1", "--port", str(PORT),
-                    "-c", str(CONTEXTE), "-np", "1", "-t", str(max(1, coeurs // 2)), "--no-webui"]
-            journal = open(Path(os.environ.get("EDGESLAB_DONNEES", "/donnees")) / "moteur_pc.log", "ab")
+            args = [str(self.programme), "-m", str(self.stock.chemin(m, 0)), "--host", "127.0.0.1", "--port", str(self.port),
+                    "-c", str(CONTEXTE), "-np", "1", "-t", str(max(1, coeurs // 2)), "--no-webui",
+                    "-ngl", "99" if self.variante == "vulkan" else "0"]
+            journal = open(Path(os.environ.get("EDGESLAB_DONNEES", "/donnees")) / f"moteur_pc_{self.variante}.log", "ab")
             self.proc = await asyncio.create_subprocess_exec(*args, stdout=journal, stderr=journal,
                                                              env={**os.environ, "LD_LIBRARY_PATH": str(self.programme.parent)})
             journal.close()
@@ -75,9 +83,9 @@ class MoteurPC:
                 for _ in range(240):
                     if self.proc.returncode is not None:
                         raise RuntimeError(f"llama-server s'est arrêté au chargement (code {self.proc.returncode}, "
-                                           "journal : donnees/moteur_pc.log)")
+                                           f"journal : donnees/moteur_pc_{self.variante}.log)")
                     try:
-                        if (await h.get(f"{URL}/health")).status_code == 200:
+                        if (await h.get(f"{self.url}/health")).status_code == 200:
                             break
                     except httpx.HTTPError:
                         pass

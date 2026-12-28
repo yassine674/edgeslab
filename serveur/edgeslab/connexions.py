@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from .appareils import ErreurAppareil
 
 PORTS = (8080, 11434, 1234, 8000, 5000)          # llama.cpp, Ollama, LM Studio, vLLM, divers
-PORTS_MOTEURS = (*PORTS, 1337, 8001, 8081, 8082, 18484)  # + Jan, deuxièmes instances habituelles, llama.cpp d'EdgesLab
+PORTS_MOTEURS = (*PORTS, 1337, 8001, 8081, 8082, 18484, 18485)  # + Jan, deuxièmes instances habituelles, llama.cpp d'EdgesLab
 LOCAUX = {"127.0.0.1", "localhost", "::1"}
 GAIN_MIN, MESURES_MIN = 1.10, 3      # même règle que pour les edges (moteurs.choix_mesure)
 # moteurs de la base (knowledge_base/moteurs_inference, F18) qu'une machine peut faire tourner, port par défaut, ce qu'il faut
@@ -77,16 +77,16 @@ def _modele(id_, quant=None, taille=None, contexte=None, params=None, famille=No
 
 
 class Connexions:
-    def __init__(self, stockage, taches, moteur_pc=None):
+    def __init__(self, stockage, taches, moteurs_pc=()):
         self.stockage = stockage
-        self.moteur_pc = moteur_pc
+        self.moteurs_pc = {m.url: m for m in moteurs_pc if m.disponible()}
         self.taches = taches
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(6, read=600), follow_redirects=True)
         self.en_cours = {}       # connexion -> requêtes envoyées par EdgesLab en ce moment
 
     async def fermer(self):
-        if self.moteur_pc:
-            await self.moteur_pc.fermer()
+        for m in self.moteurs_pc.values():
+            await m.fermer()
         await self.http.aclose()
 
     # --- détection ---------------------------------------------------------------------
@@ -203,28 +203,27 @@ class Connexions:
 
     # --- llama.cpp lancé par EdgesLab sur le PC (moteur_pc.py) ---------------------------
     def assurer_connexion_pc(self):
-        """La connexion « ce-pc-llama.cpp » existe dès que llama-server est présent dans le conteneur."""
-        mp = self.moteur_pc
-        if not mp or not mp.disponible():
-            return None
-        from .moteur_pc import NOM, URL
-        c = next((x for x in self.stockage.connexions() if x["url"] == URL), None)
-        if c:
-            return self._rafraichir(c)
-        genre = next((x["genre"] for x in self.stockage.connexions() if _base(x["url"])[1] in LOCAUX), "pc")
-        id_ = uuid.uuid4().hex[:10]
-        self.stockage.ajouter_connexion(id=id_, nom=NOM, url=URL, type="openai", cle=None, genre=genre,
-                                        infos=mp.infos(_modele), vu=time.time())
-        return self.stockage.connexion(id_)
+        """Une connexion par llama.cpp lancé par EdgesLab sur le PC (processeur, Vulkan si /dev/dri est donné)."""
+        for mp in self.moteurs_pc.values():
+            c = next((x for x in self.stockage.connexions() if x["url"] == mp.url), None)
+            if c:
+                self._rafraichir(c)
+                continue
+            genre = next((x["genre"] for x in self.stockage.connexions() if _base(x["url"])[1] in LOCAUX), "pc")
+            self.stockage.ajouter_connexion(id=uuid.uuid4().hex[:10], nom=mp.nom, url=mp.url, type="openai", cle=None,
+                                            genre=genre, infos=mp.infos(_modele), vu=time.time())
+
+    def _moteur_pc(self, c):
+        return self.moteurs_pc.get(c["url"]) if (c.get("infos") or {}).get("gere") else None
 
     def _gere(self, c):
-        return bool(self.moteur_pc and (c.get("infos") or {}).get("gere"))
+        return self._moteur_pc(c) is not None
 
     def _rafraichir(self, c):
         """Connexion gérée par EdgesLab : ses modèles sont ceux du stock, toujours à jour (le serveur peut être arrêté)."""
         if not self._gere(c):
             return c
-        infos = self.moteur_pc.infos(_modele)
+        infos = self._moteur_pc(c).infos(_modele)
         if infos != c.get("infos"):
             self.stockage.modifier_connexion(c["id"], infos=infos, vu=time.time())
             c = {**c, "infos": infos}
@@ -454,10 +453,10 @@ class Connexions:
         c = self._connexion(id_)
         if self._gere(c):
             try:
-                await self.moteur_pc.assurer(modele)
+                await self._moteur_pc(c).assurer(modele)
             except RuntimeError as e:
                 raise ErreurAppareil(f"llama.cpp sur le PC : {e}", "moteur") from e
-            self.moteur_pc.dernier = time.time()
+            self._moteur_pc(c).dernier = time.time()
         if not c["actif"]:
             raise ErreurAppareil("connexion désactivée", "hors_ligne")
         reglages = reglages or {}
