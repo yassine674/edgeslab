@@ -789,15 +789,18 @@ class Concentrateur:
         if a and a.get("connexion") and set(a["connexion"].get("voit") or []) != vus:
             self.stockage.enregistrer_appareil(id_, connexion={**a["connexion"], "voit": sorted(vus)})
 
-    async def joindre_depuis(self, principal_id, aide_id):
+    async def joindre_depuis(self, principal_id, aide_id, ipv4=False):
         """Adresse locale de l'aide que le principal atteint, avec le temps aller-retour mesuré par le principal
-        lui-même (c'est ce trajet que prendront les tenseurs). {ip, ms} ou None si aucune adresse n'est joignable."""
+        lui-même (c'est ce trajet que prendront les tenseurs). {ip, ms} ou None si aucune adresse n'est joignable.
+        ipv4 : seulement les adresses IPv4 (distributed-llama ne connaît pas l'IPv6)."""
         aide = self.stockage.appareil(aide_id)
         lien = self.liens.get(principal_id)
         if not aide or not lien:
             return None
         port = int((aide.get("connexion") or {}).get("port") or 22)
         for ip in R.adresses_locales(aide):
+            if ipv4 and ":" in ip:
+                continue
             try:
                 rep = await commande_json(lien.conn, f"sonder {ip} {port}", delai=8)
             except ErreurAppareil:
@@ -1267,7 +1270,7 @@ class Concentrateur:
         except ErreurAppareil:
             pass
         materiel = (self.etat(id_) or {}).get("materiel") or {}
-        option = next((o for o in MO.options(materiel) if o["variante"] == variante), None) or \
+        option = next((o for o in MO.options(materiel) + MO.autres_moteurs(materiel) if o["variante"] == variante), None) or \
             {"variante": variante, "acceleration": "cpu"}
         choix = await self.installer_moteur(lien.conn, option, stock, ctx)
         if not choix["ok"]:

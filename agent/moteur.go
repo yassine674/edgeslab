@@ -155,10 +155,15 @@ func (m *Moteur) etatMessage() map[string]any {
 		"couches_gpu": m.CouchesGPU, "arret": m.Arret, "distants": m.Distants, "pid": m.Pid}
 }
 
+// serveurs d'inférence reconnus dans le dossier d'un moteur : llama.cpp (llama-server) et mistral.rs (mistralrs,
+// écrit en Rust) ; tous répondent à /v1/chat/completions, le PC leur passe leurs propres arguments
+// et distributed-llama (dllama-api, racine d'un modèle découpé entre cartes ; son voisin « dllama » sert de worker)
+var serveursConnus = map[string]bool{"llama-server": true, "mistralrs": true, "dllama-api": true}
+
 func trouverServeur(dossier string) string {
 	var trouve string
 	_ = filepath.Walk(dossier, func(p string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() && info.Name() == "llama-server" && trouve == "" {
+		if err == nil && !info.IsDir() && serveursConnus[info.Name()] && trouve == "" {
 			trouve = p
 		}
 		return nil
@@ -238,9 +243,24 @@ func verifierMoteur(binaire string) (bool, string, string) {
 		}
 		return texte, err
 	}
+	if filepath.Base(binaire) == "dllama-api" {
+		// dllama-api ne démarre pas sans modèle : on essaie son voisin dllama, qui sort tout de suite
+		// dllama sans mode connu répond « Unsupported mode » et sort avec 1 (0 sur certaines versions) : c'est la
+		// preuve qu'il a démarré (bibliothèques, glibc, jeu d'instructions) ; tout autre échec est une vraie panne
+		binaire = filepath.Join(filepath.Dir(binaire), "dllama")
+		sortie, err := lancer("--version")
+		var sortieErr *exec.ExitError
+		if err != nil && !(errors.As(err, &sortieErr) && strings.Contains(sortie, "Unsupported mode")) {
+			return false, "distributed-llama ne démarre pas : " + sortie, ""
+		}
+		return true, "distributed-llama", ""
+	}
 	version, err := lancer("--version")
 	if err != nil {
 		return false, version, ""
+	}
+	if filepath.Base(binaire) != "llama-server" {
+		return true, version, "" // mistral.rs : version processeur, pas de liste d'accélérateurs
 	}
 	appareils, _ := lancer("--list-devices")
 	return true, version, appareils
@@ -353,6 +373,10 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 		termine <- cmd.Wait()
 	}()
 
+	sante, _ := p["sante"].(string) // chemin qui répond 200 quand le modèle est chargé (llama.cpp : /health)
+	if sante == "" || !strings.HasPrefix(sante, "/") {
+		sante = "/health"
+	}
 	client := &http.Client{Timeout: 2 * time.Second}
 	limite := time.After(15 * time.Minute)
 	for {
@@ -379,7 +403,7 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 			return nil, ctx.Err()
 		case <-time.After(300 * time.Millisecond):
 		}
-		rep, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d/health", port))
+		rep, err := client.Get(fmt.Sprintf("http://127.0.0.1:%d%s", port, sante))
 		if err == nil {
 			rep.Body.Close()
 			if rep.StatusCode == 200 {

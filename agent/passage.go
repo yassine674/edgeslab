@@ -228,14 +228,22 @@ func relier(c *Config) int {
 	return 0
 }
 
+func fichierModeleAccepte(cible string) bool {
+	nom := filepath.Base(cible)
+	return strings.HasSuffix(nom, ".gguf") || (strings.HasPrefix(nom, "ggml-") && strings.HasSuffix(nom, ".bin")) ||
+		(strings.HasPrefix(nom, "dllama_model_") && strings.HasSuffix(nom, ".m")) ||
+		(strings.HasPrefix(nom, "dllama_tokenizer_") && strings.HasSuffix(nom, ".t"))
+}
+
 func recevoirFichier(c *Config, relatif string, taille, decalage int64) error {
 	cible, err := cheminSur(filepath.Join(c.Dossier, "modeles"), relatif)
 	if err != nil {
 		return err
 	}
-	// modèles de llama.cpp et de stable-diffusion.cpp (.gguf), ou de whisper.cpp (ggml-*.bin)
-	if !strings.HasSuffix(cible, ".gguf") && !(strings.HasPrefix(filepath.Base(cible), "ggml-") && strings.HasSuffix(cible, ".bin")) {
-		return errors.New("seuls les fichiers de modèle .gguf ou ggml-*.bin sont acceptés")
+	// modèles de llama.cpp et de stable-diffusion.cpp (.gguf), de whisper.cpp (ggml-*.bin) ou de distributed-llama
+	// (dllama_model_*.m, dllama_tokenizer_*.t)
+	if !fichierModeleAccepte(cible) {
+		return errors.New("seuls les fichiers de modèle .gguf, ggml-*.bin ou dllama_*.m/.t sont acceptés")
 	}
 	if err := os.MkdirAll(filepath.Dir(cible), 0o755); err != nil {
 		return err
@@ -281,8 +289,8 @@ func telechargerFichier(c *Config, relatif string, taille int64, adresse, jeton 
 	if err != nil {
 		return erreurDefinitive{err}
 	}
-	if !strings.HasSuffix(cible, ".gguf") && !(strings.HasPrefix(filepath.Base(cible), "ggml-") && strings.HasSuffix(cible, ".bin")) {
-		return erreurDefinitive{errors.New("seuls les fichiers de modèle .gguf ou ggml-*.bin sont acceptés")}
+	if !fichierModeleAccepte(cible) {
+		return erreurDefinitive{errors.New("seuls les fichiers de modèle .gguf, ggml-*.bin ou dllama_*.m/.t sont acceptés")}
 	}
 	if err := os.MkdirAll(filepath.Dir(cible), 0o755); err != nil {
 		return erreurDefinitive{err}
@@ -383,7 +391,7 @@ func commandeMoteur(c *Config, action, variante string) int {
 	case "moteur-valider":
 		binaire := trouverServeur(tmp)
 		if binaire == "" {
-			return echec(errors.New("pas de llama-server dans le moteur reçu"))
+			return echec(errors.New("pas de serveur d'inférence (llama-server, mistralrs) dans le moteur reçu"))
 		}
 		ok, sortie, peripheriques := verifierMoteur(binaire)
 		if !ok {

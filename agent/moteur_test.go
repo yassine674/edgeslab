@@ -1,7 +1,9 @@
 package main
 
 import (
+	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 )
 
@@ -87,5 +89,47 @@ func TestAdresseLocale(t *testing.T) {
 	}
 	if !adresseLocale("127.0.0.1") {
 		t.Fatal("boucle locale refusée")
+	}
+}
+
+func TestTrouverServeurMistralrs(t *testing.T) {
+	d := t.TempDir()
+	if err := os.WriteFile(filepath.Join(d, "mistralrs"), []byte("#!/bin/sh\necho mistralrs 0.9.5\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if b := trouverServeur(d); filepath.Base(b) != "mistralrs" {
+		t.Fatalf("mistralrs non trouvé : %q", b)
+	}
+	if ok, v, peri := verifierMoteur(filepath.Join(d, "mistralrs")); !ok || v != "mistralrs 0.9.5" || peri != "" {
+		t.Fatalf("essai : %v %q %q", ok, v, peri)
+	}
+}
+
+func TestVerifierDllama(t *testing.T) {
+	d := t.TempDir()
+	// dllama réel : « Unsupported mode » et code 1 sans mode ; dllama-api ne démarre pas sans modèle
+	if err := os.WriteFile(filepath.Join(d, "dllama"), []byte("#!/bin/sh\necho '🚨 Critical error: Unsupported mode'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(d, "dllama-api"), []byte("#!/bin/sh\nexit 134\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if ok, v, _ := verifierMoteur(filepath.Join(d, "dllama-api")); !ok || v != "distributed-llama" {
+		t.Fatalf("dllama refusé : %v %q", ok, v)
+	}
+	if err := os.WriteFile(filepath.Join(d, "dllama"), []byte("#!/bin/sh\necho 'GLIBC_2.99 not found'\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _, _ := verifierMoteur(filepath.Join(d, "dllama-api")); ok {
+		t.Fatal("un dllama qui ne démarre pas est accepté")
+	}
+}
+
+func TestFichierModeleAccepte(t *testing.T) {
+	for nom, ok := range map[string]bool{"a/m.gguf": true, "ggml-small.bin": true, "x/dllama/dllama_model_qwen3_0.6b_q40.m": true,
+		"x/dllama/dllama_tokenizer_qwen3_0.6b.t": true, "x/script.sh": false, "x/autre.m": false, "x/dllama_model_x.sh": false} {
+		if fichierModeleAccepte(nom) != ok {
+			t.Errorf("%s : attendu %v", nom, ok)
+		}
 	}
 }

@@ -1,7 +1,7 @@
 """Choix automatique du moteur d'inférence (AI engine) selon la carte, le modèle et le mode d'exécution.
 
-Transcrit la règle de la vidéo de référence (base_connaissances_inference, fiche F18, transcription
-memes/optimisation_llm/« Most people assume that ») et le tableau « moteurs par matériel » (base_connaissances_moteurs/03) :
+Transcrit la règle de la vidéo de référence (knowledge_base/inference_optimisation, fiche F18, transcription
+knowledge_base/inference_optimisation/transcriptions/« Most people assume that ») et le tableau « moteurs par matériel » (knowledge_base/moteurs_inference/03) :
 un moteur par défaut simple (llama.cpp), puis, à chaque « mur », le moteur fait pour franchir ce mur :
 
     mur                                   PC NVIDIA / Linux       Mac Apple Silicon        edges EdgesLab (Jetson, Pi)
@@ -27,8 +27,11 @@ MOTEURS = {
                   "source": "F18", "integre": True},
     "llama.cpp-rpc": {"nom": "llama.cpp RPC", "mur": "modèle trop gros pour une carte : couches réparties entre cartes",
                       "source": "moteurs 03", "integre": True},
+    "mistral.rs": {"nom": "mistral.rs", "mur": "autre moteur sur processeur, écrit en Rust : gardé s'il écrit plus vite "
+                   "que llama.cpp sur cet appareil (mesuré)", "source": "F19, F26, F27 ; règle 04 (choix par la mesure)",
+                   "integre": True},
     "distributed-llama": {"nom": "distributed-llama", "mur": "découpage tensoriel entre cartes CPU (grappe de Pi)",
-                          "source": "projets/catalogue, sources/distributed-llama", "integre": False},
+                          "source": "projets/catalogue, sources/distributed-llama", "integre": True},
     "strata": {"nom": "Strata", "mur": "MoE plus gros que toute la mémoire : experts lus sur le SSD",
                "source": "F18, F05", "integre": False},
     "basalt": {"nom": "Basalt", "mur": "NVIDIA Blackwell (CUDA 13) : experts en RAM, NVFP4, DFlash 2",
@@ -69,10 +72,12 @@ def _puissance_de_2(n):
     return n >= 1 and n & (n - 1) == 0
 
 
-def choisir(materiels, modele, mode="normal", utilisateurs=1):
+def choisir(materiels, modele, mode="normal", utilisateurs=1, lance=None):
     """materiels : liste des `materiel` des cartes (une seule hors découpage). modele : {architecture: {...}, moe,
-    tient (bool)}. mode : normal | streaming | decoupage | equilibrage. -> {moteur, nom, mur, source, integre,
-    repli, raison, ecartes: [{moteur, nom, raison}]}."""
+    tient (bool)}. mode : normal | streaming | decoupage | equilibrage (chaque carte porte sa copie du modèle et garde
+    son moteur le plus rapide mesuré). lance : {variante, raison, titre} du moteur que la mesure fait lancer sur une
+    carte seule (execution.moteur_pour), None pour son moteur habituel.
+    -> {moteur, nom, mur, source, integre, repli, raison, ecartes: [{moteur, nom, raison}]}."""
     fams = [famille(m) for m in materiels] or ["cpu"]
     f = fams[0]
     arch = (modele.get("architecture") or {})
@@ -100,6 +105,8 @@ def choisir(materiels, modele, mode="normal", utilisateurs=1):
             problemes.append(f"{n} cartes : il faut 1, 2, 4, 8… cartes")
         if kv and n > kv:
             problemes.append(f"{n} cartes pour {kv} têtes KV : au plus une carte par tête KV")
+        elif kv and kv % n:
+            problemes.append(f"{kv} têtes KV ne se partagent pas entre {n} cartes (src/nn/nn-core.cpp : nHeads % nNodes == 0)")
         if not cpu_arm:
             problemes.append("une carte n'est pas un CPU ARM/x86 de la grappe")
         if problemes:
@@ -130,7 +137,9 @@ def choisir(materiels, modele, mode="normal", utilisateurs=1):
                 else "pas de GPU NVIDIA récent sur cette carte")
         return resultat("llama.cpp", f"{utilisateurs} utilisateurs : llama-server avec plusieurs emplacements (-np)")
 
-    # --- cas normal : le modèle tient
+    # --- cas normal (ou équilibrage, une copie par carte) : le modèle tient
+    if lance and lance.get("variante") and MO.moteur_de(lance["variante"]) == "mistral.rs":
+        return resultat("mistral.rs", lance.get("raison") or "moteur Rust, choisi par la mesure sur cet appareil")
     if f == "nvidia_blackwell":
         return resultat("basalt", "carte Blackwell : Basalt est fait pour elle", repli="llama.cpp")
     if f == "mac" and modele.get("mlx"):
@@ -138,4 +147,17 @@ def choisir(materiels, modele, mode="normal", utilisateurs=1):
     ecarter("basalt", "réservé aux cartes NVIDIA Blackwell (CUDA 13)")
     ecarter("mlx", "Mac Apple Silicon seulement")
     ecarter("vllm", "sert à plusieurs utilisateurs à la fois sur NVIDIA récent ; un seul ici")
-    return resultat("llama.cpp", "le modèle tient : moteur par défaut, version et backend choisis par la mesure")
+    if lance and lance.get("raison"):
+        return resultat("llama.cpp", lance["raison"])
+    return resultat("llama.cpp", "le modèle tient : moteur par défaut, version et backend choisis par la mesure"
+                    + (" ; en équilibrage, chaque carte garde le sien" if mode == "equilibrage" else ""))
+
+
+def remplacer(decision, moteur, raison):
+    """La décision avec un autre moteur retenu (ex. la mesure garde le RPC de llama.cpp plutôt que distributed-llama)."""
+    d = MOTEURS[moteur]
+    ecartes = list(decision.get("ecartes") or [])
+    if decision.get("moteur") and decision["moteur"] != moteur:
+        ecartes.append({"moteur": decision["moteur"], "nom": decision["nom"], "raison": raison})
+    return {**decision, "moteur": moteur, "nom": d["nom"], "mur": d["mur"], "source": d["source"], "integre": d["integre"],
+            "repli": None, "raison": raison, "ecartes": ecartes}

@@ -144,6 +144,15 @@ def phrase_aide_perdu(nom):
             "le découpage sera refait avec les edges encore là")
 
 
+def timings_usage(u):
+    """Mesures au format de llama-server (« timings ») d'après l'« usage » de fin de flux d'un autre moteur
+    (mistral.rs donne les durées et les vitesses de lecture et d'écriture)."""
+    ms = lambda k: (u.get(k) or 0) * 1000 or None
+    return {"prompt_n": u.get("prompt_tokens"), "predicted_n": u.get("completion_tokens"),
+            "prompt_per_second": u.get("avg_prompt_tok_per_sec"), "predicted_per_second": u.get("avg_compl_tok_per_sec"),
+            "prompt_ms": ms("total_prompt_time_sec"), "predicted_ms": ms("total_completion_time_sec")}
+
+
 def texte_choix(d):
     """Phrase affichée : moteur retenu, pourquoi, et ce qui est lancé à sa place s'il n'est pas encore intégré."""
     t = f"moteur : {d['nom']} — {d['raison']}"
@@ -406,8 +415,11 @@ class Execution:
         # elle, et chaque écart d'une couche rechargeait tout le modèle
         demandes = sorted(a for a in (reglages.get("aides") or []) if a != appareil_id)
         rep = self._decoupage_vivant(appareil_id)
+        # … sauf si la mesure désigne maintenant l'autre moteur de découpage (essais distributed-llama / RPC)
+        charge_dllama = (rep or {}).get("moteur") == "distributed-llama"
         if rep and rep["modele"] == modele_id and rep["demandes"] == demandes and reglages.get("couches") == rep["reglages"].get("couches") \
-                and all(reglages.get(k) in (None, rep["reglages"].get(k)) for k in CLES_CHARGEMENT):
+                and all(reglages.get(k) in (None, rep["reglages"].get(k)) for k in CLES_CHARGEMENT) \
+                and (self._choix_decoupage(appareil_id, modele, demandes, reglages.get("streaming"))[0] == "dllama") == charge_dllama:
             moteur = self.c.liens[appareil_id].moteur
             return {"deja": True, "reglages": {**{k: v for k, v in reglages.items() if v is not None}, **rep["reglages"]},
                     "chargement_s": moteur.get("chargement_s"), "memoire_octets": moteur.get("memoire_octets"),
@@ -423,25 +435,32 @@ class Execution:
         # seul : moteur de l'appareil, ou moteur récent sur le processeur s'il ne connaît pas le modèle ou pour le streaming
         variante_seul, raison_moteur = self.moteur_pour(appareil_id, modele, bool(r.get("streaming")),
                                                         speculatif or bool(sans_fichier), r.get("moteur"))
-        change = variantes.get(appareil_id) == MO.GROUPE or (not aides and variante_seul == MO.GROUPE)
+        # moteur lancé : celui de l'appareil (None), le moteur de groupe en découpage, ou seul le candidat retenu par
+        # moteur_pour (llama.cpp récent, autre version de llama.cpp, mistral.rs) ; ses mesures décident ensuite
+        lancer = (MO.GROUPE if variantes.get(appareil_id) == MO.GROUPE else None) if aides else variante_seul
+        change = bool(lancer)
+        mat = (self.c.etat(appareil_id) or {}).get("materiel") or {}
+        option_lancee = next((o for o in MO.options(mat) + MO.autres_moteurs(mat) if o["variante"] == lancer), None) or {}
         if change:
-            choisi = {"variante": MO.GROUPE, "compat": None}
+            choisi = {"variante": lancer, "compat": option_lancee.get("compat")}
         compat = choisi.get("compat")
-        args = O.arguments_llama(r, "{MODELES}/" + chemin_sur_appareil(modele), compat=compat,
-                                 journal_detaille=choisi.get("variante") != "systeme")
+        rust = MO.moteur_de(lancer) == "mistral.rs"
+        args = MO.arguments_mistralrs(r, "{MODELES}/" + chemin_sur_appareil(modele)) if rust else \
+            O.arguments_llama(r, "{MODELES}/" + chemin_sur_appareil(modele), compat=compat,
+                              journal_detaille=choisi.get("variante") != "systeme")
         # le projecteur d'images est chargé en mémoire : pas en streaming, où la mémoire sert de cache aux poids
-        if (p := chemin_projecteur(modele)) and not r.get("streaming"):
+        if (p := chemin_projecteur(modele)) and not r.get("streaming") and not rust:
             args += ["--mmproj", "{MODELES}/" + p]
         # décodage spéculatif : le brouillon, petit et gardé en mémoire, propose plusieurs mots ; le modèle les vérifie
         # tous en un passage, une seule lecture de ses poids (le gain le plus fort quand ils sont lus sur le disque)
-        if speculatif:
+        if speculatif and not rust:
             args += O.drapeaux_speculatif("{MODELES}/" + (chemin_sur_appareil(famille) if famille else chemin_brouillon(modele)),
                                           E.mots_proposes(modele.get("architecture")))
-        elif sans_fichier and compat != "b5050":
+        elif sans_fichier and compat != "b5050" and not rust:
             args += O.drapeaux_speculatif_sans_fichier(sans_fichier)
         etat = self.c.etat(appareil_id)
         est = E.estimer(modele["architecture"], modele["taille_octets"], r["contexte"], r["type_k"], r["type_v"],
-                        r["micro_lot"], r["flash"], "cpu" if change else etat["acceleration"],
+                        r["micro_lot"], r["flash"], option_lancee.get("acceleration") or "cpu" if change else etat["acceleration"],
                         0 if r.get("streaming") else (modele.get("projecteur") or {}).get("taille_octets", 0), compat,
                         etat.get("surcout_moteur"))
         vitesse = E.vitesse_estimee(modele["taille_octets"], etat["fiche"].get("bande_passante_go_s"),
@@ -455,15 +474,48 @@ class Execution:
         # choix du moteur d'inférence selon la carte, le modèle et le mode (base de connaissances, vidéo F18) :
         # annoncé à chaque lancement avec le mur franchi et les moteurs écartés
         decision = CM.choisir([(self.c.etat(a) or {}).get("materiel") or {} for a in [appareil_id] + aides],
-                              modele, "decoupage" if aides else "streaming" if r.get("streaming") else "normal")
+                              modele, "decoupage" if aides else "streaming" if r.get("streaming") else "normal",
+                              lance=None if aides else {"variante": lancer, "raison": raison_moteur,
+                                                        "titre": option_lancee.get("titre")})
+        decoupage = None
+        if aides:
+            # découpage : distributed-llama (tensoriel) ou RPC de llama.cpp (couches), le plus rapide MESURÉ sur ce groupe
+            cle = (appareil_id, modele_id)
+            decoupage, raison_dec = self._choix_decoupage(appareil_id, modele, aides, r.get("streaming"), decision)
+            if decoupage == "dllama":
+                self._essais_moteur.add(cle)          # s'il échoue : retour au RPC, sans le réessayer
+                self._variante_essai = {**getattr(self, "_variante_essai", {}), cle: MO.DLLAMA}
+                decision = CM.remplacer(decision, "distributed-llama", raison_dec or decision["raison"])
+            else:
+                pourquoi = raison_dec or (
+                    "pas de version distributed-llama publiée pour ce modèle"
+                    if decision["moteur"] == "distributed-llama" and not MO.modele_dllama(modele) else
+                    "distributed-llama a échoué sur ce groupe : découpage des couches avec le RPC de llama.cpp"
+                    if decision["moteur"] == "distributed-llama" and (*cle, MO.DLLAMA) in self._echec_recent else
+                    "streaming : seul le RPC de llama.cpp lit les poids sur le disque"
+                    if decision["moteur"] == "distributed-llama" and r.get("streaming") else decision["raison"])
+                decision = CM.remplacer(decision, "llama.cpp-rpc", pourquoi)
         self.choix_moteurs = {**getattr(self, "choix_moteurs", {}), appareil_id: {**decision, "modele": modele_id}}
         await ctx.evenement({"type": "etape", "etape": "moteur_ia", "choix": decision, "detail": texte_choix(decision)})
         await self.liberer(appareil_id)
+        if decoupage == "dllama":
+            return await self._demarrer_dllama(ctx, appareil_id, modele, modele_id, r, aides, est)
         if aides:
             return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes,
                                                 bool(reglages.get("streaming")))
         return await self._lancer_seul(ctx, appareil_id, modele, modele_id, r, args, est, vitesse,
-                                       choisi["variante"] if change else None, raison_moteur)
+                                       lancer, raison_moteur)
+
+    def _choix_decoupage(self, appareil_id, modele, aides, streaming, decision=None):
+        """("dllama" | "rpc", raison) pour ce modèle découpé entre appareil_id et ses aides (moteurs.choix_decoupage)."""
+        if decision is None:
+            decision = CM.choisir([(self.c.etat(a) or {}).get("materiel") or {} for a in [appareil_id] + aides],
+                                  modele, "decoupage")
+        cle = (appareil_id, modele["id"])
+        possible = decision["moteur"] == "distributed-llama" and bool(MO.modele_dllama(modele)) \
+            and not streaming and (*cle, MO.DLLAMA) not in self._echec_recent
+        return MO.choix_decoupage(self.stockage.vitesses(appareil_id, 200, modele["id"])
+                                  if hasattr(self.stockage, "vitesses") else [], possible)
 
     def moteur_pour(self, appareil_id, modele, streaming=False, speculatif=False, impose=None):
         """(variante à lancer, raison) pour ce modèle seul sur cet appareil : None = son moteur choisi. Le moteur récent
@@ -498,11 +550,11 @@ class Execution:
             # plus rapide MESURÉ avec ce modèle ; chaque candidat est d'abord essayé 3 fois, un à la fois
             cle = (appareil_id, modele.get("id"))
             autres = [a for a in MO.candidats(mat, choisi["variante"], peut_recent and not a_jour)
-                      if not recent and (*cle, a) not in getattr(self, "_echec_recent", set())]
+                      if not recent and (*cle, a) not in getattr(self, "_echec_recent", set())
+                      and (MO.moteur_de(a) == "llama.cpp" or not (streaming or speculatif or chemin_projecteur(modele)))]
             vitesses = self.stockage.vitesses(appareil_id, 200, modele.get("id")) if hasattr(self.stockage, "vitesses") else []
             d = MO.choix_mesure(vitesses, choisi["variante"], autres)
-            titre = lambda v: next((o["titre"] for o in MO.options(mat) if o["variante"] == v),
-                                   f"llama.cpp {VERSION_LLAMA} processeur")
+            titre = lambda v: MO.titre_variante(mat, v)
             if d and d[0] == "garder":
                 return d[1], f"mesuré {d[2]:.1f} fois plus rapide sur cet appareil avec ce modèle : {titre(d[1])}"
             if d and d[0] == "essai" and hasattr(self, "_essais_moteur"):
@@ -540,8 +592,11 @@ class Execution:
         lien = self.c.liens.get(appareil_id)
         etat = self.c.etat(appareil_id)
         await self.arreter_aides(appareil_id)
+        # déjà chargé : même modèle, mêmes arguments ET même moteur (sinon l'essai d'un autre moteur, aux arguments
+        # identiques, réutilisait le serveur en place et mesurait encore l'ancien)
+        voulu = variante or (etat.get("moteur_choisi") or {}).get("variante")
         if lien and lien.moteur.get("etat") == "pret" and lien.moteur.get("modele") == modele_id \
-                and lien.moteur.get("args") == args:
+                and lien.moteur.get("args") == args and lien.moteur.get("variante") in (voulu, None, ""):
             if r.get("streaming"):      # retrouvé chargé après un redémarrage du PC
                 self.streaming[appareil_id] = {"modele": modele_id, "tokens_s": vitesse, "premier_mot_s": r.get("premier_mot_s"),
                                                "brut": r.get("vitesse_streaming_brute"), "premier_mot_brut": r.get("premier_mot_brut"),
@@ -770,6 +825,83 @@ class Execution:
         return {"reglages": r, "chargement_s": rep.get("chargement_s"), "memoire_octets": rep.get("memoire_octets"),
                 "tampons": rep.get("tampons"), "estimation": est, "vitesse_estimee": None, "repartition": p}
 
+    async def _demarrer_dllama(self, ctx, appareil_id, modele, modele_id, r, aides, est):
+        """Découpage tensoriel avec distributed-llama : le principal (racine, dllama-api) garde le fichier du modèle et
+        envoie à chaque aide (worker) sa part de chaque couche ; tous calculent ensemble chaque token."""
+        etats = [self.c.etat(a) for a in [appareil_id] + aides]
+        if None in etats:
+            raise ErreurAppareil("appareil inconnu", "introuvable")
+        en_cours = (self.repartitions.get(appareil_id) or {}).get("aides", [])
+        for a in aides:
+            if a not in en_cours:
+                await self.liberer(a)
+                lien_aide = self.c.liens.get(a)
+                if lien_aide and (lien_aide.moteur or {}).get("etat") == "pret":
+                    await self.c.appeler(a, "moteur.arreter", {}, delai=30)
+        joints = {}
+        for e in etats[1:]:
+            j = await self.c.joindre_depuis(appareil_id, e["id"], ipv4=True)
+            if not j:
+                raise ErreurAppareil(f"{etats[0]['nom']} ne joint {e['nom']} sur aucune adresse IPv4 du réseau local "
+                                     "(distributed-llama ne parle qu'en IPv4)", "repartition")
+            joints[e["id"]] = j
+        await self.arreter_aides(appareil_id)
+        L = (modele.get("architecture") or {}).get("num_layers")
+        part = 1 / len(etats)
+        plan = {"possible": True, "moteur": "distributed-llama", "couches": L, "ngl": 0, "vitesse": {},
+                "appareils": [{"id": e["id"], "nom": e["nom"], "role": "principal" if i == 0 else "aide", "couches": L,
+                               "part": part, "memoire": int(est["total"] * part)} for i, e in enumerate(etats)]}
+        utilises, adresses = [], []
+        self.repartitions[appareil_id] = {"aides": utilises, "demandes": sorted(aides), "modele": modele_id, "reglages": r,
+                                          "estimation": est, "plan": plan, "moteur": "distributed-llama"}
+        self.streaming.pop(appareil_id, None)
+        self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
+        try:
+            for e in etats:
+                await ctx.evenement({"type": "etape", "etape": "moteur", "detail": f"distributed-llama sur {e['nom']}"})
+                await self.c.assurer_moteur(e["id"], MO.DLLAMA, self.stock, ctx)
+            # fichiers convertis par l'auteur de distributed-llama : sur le PC une fois, puis sur le principal seul
+            await ctx.evenement({"type": "etape", "etape": "envoi", "detail": "modèle au format distributed-llama"})
+            fichiers = await self.stock.preparer_dllama(ctx, modele)
+            lien = self.c.liens.get(appareil_id)
+            locaux = {m.get("chemin"): m.get("taille") for m in (lien.modeles if lien else [])}
+            relatifs = []
+            for nom, local in fichiers:
+                relatif = f"dllama/{dossier_modele(modele_id)}/{nom}"   # à part : pas pris pour le GGUF
+                relatifs.append(relatif)
+                if locaux.get(relatif) != local.stat().st_size:
+                    async def prog(fait, total, _debit=None):
+                        await ctx.progression(fait / max(total, 1), {"octets": fait, "total": total})
+                    await self.c.envoyer_fichier(appareil_id, local, relatif, prog)
+            await ctx.evenement({"type": "etape", "etape": "repartition", "detail": "un worker distributed-llama par aide"})
+            for e in etats[1:]:
+                mat = e.get("materiel") or {}
+                rep = await self.c.appeler(e["id"], "rpc.demarrer", {
+                    "variante": MO.DLLAMA, "hote": joints[e["id"]]["ip"], "programme": "dllama",
+                    "threads": mat.get("coeurs_physiques") or mat.get("coeurs")}, delai=60)
+                adresses.append(f"{rep['hote']}:{rep['port']}")
+                utilises.append(e["id"])
+            await ctx.evenement({"type": "etape", "etape": "chargement"})
+            mat0 = etats[0].get("materiel") or {}
+            args = MO.arguments_dllama("{MODELES}/" + relatifs[0], "{MODELES}/" + relatifs[1], adresses,
+                                       mat0.get("coeurs_physiques") or mat0.get("coeurs"), r["contexte"])
+            rep = await self.c.appeler(appareil_id, "moteur.demarrer", {
+                "modele": modele_id, "args": args, "variante": MO.DLLAMA, "sante": "/v1/models"}, delai=1000)
+        except Exception:
+            await self.arreter_aides(appareil_id)
+            raise
+        finally:
+            self.c.definir_activite(appareil_id)
+        plan["appareils"][0]["mesure"] = rep.get("memoire_octets")
+        for aide in utilises:
+            ligne = next(x for x in plan["appareils"] if x["id"] == aide)
+            try:
+                ligne["mesure"] = (await self.c.appeler(aide, "rpc.etat", {}, delai=20)).get("memoire_octets")
+            except ErreurAppareil:
+                pass
+        return {"reglages": r, "chargement_s": rep.get("chargement_s"), "memoire_octets": rep.get("memoire_octets"),
+                "tampons": None, "estimation": est, "vitesse_estimee": None, "repartition": plan}
+
     # --- génération ---------------------------------------------------------------------------
     async def _surveiller_aides(self, principal, flux):
         """Le flux de la réponse, interrompu dès qu'un aide du découpage disparaît : sans lui llama-server attend sans fin."""
@@ -827,19 +959,25 @@ class Execution:
         lien = self.c.liens.get(appareil_id)
         t0 = time.time()
         texte, raisonnement, timings, fin = [], [], {}, {}
-        premier = None
+        premier = dernier = None
+        n_morceaux = 0
         try:
             async for msg in self._surveiller_aides(appareil_id, self._flux(appareil_id, corps, discussion)):
                 if msg.get("type") == "flux":
                     d = msg.get("donnees") or {}
                     if d.get("timings"):
                         timings = d["timings"]
+                    elif (u := d.get("usage")) and u.get("completion_tokens"):
+                        timings = timings_usage(u)
                     if sur_lecture and (pp := d.get("prompt_progress")) and pp.get("total"):
                         await sur_lecture(pp.get("processed") or 0, pp["total"])
                     for choix in d.get("choices") or []:
                         delta = choix.get("delta") or {}
                         morceau = delta.get("content") or ""
                         pense = delta.get("reasoning_content") or ""
+                        if morceau or pense:
+                            n_morceaux += 1
+                            dernier = time.time()
                         if (morceau or pense) and premier is None:
                             premier = time.time()
                         if morceau:
@@ -862,6 +1000,10 @@ class Execution:
                                      "le contexte ou prenez une version plus légère du modèle", "memoire") from None
             raise
         t1 = time.time()
+        if not timings.get("predicted_per_second") and premier and dernier and n_morceaux > 2 and dernier > premier:
+            # moteur qui ne donne pas ses vitesses (distributed-llama) : un morceau du flux = un token
+            timings = {**timings, "predicted_n": n_morceaux, "predicted_per_second": (n_morceaux - 1) / (dernier - premier),
+                       "predicted_ms": (dernier - premier) * 1000}
         mesures = {
             "tokens_prompt": timings.get("prompt_n"), "tokens_generes": timings.get("predicted_n"),
             "prefill_tokens_s": timings.get("prompt_per_second"), "ecriture_tokens_s": timings.get("predicted_per_second"),
@@ -921,6 +1063,10 @@ class Execution:
         if not variante:
             return None
         etat = self.c.etat(appareil_id) or {}
+        if MO.moteur_de(variante) == "mistral.rs":
+            return f"{variante}:{MO.MISTRALRS_VERSION}"
+        if variante == MO.DLLAMA:
+            return f"{variante}:{MO.DLLAMA_VERSION}"
         build = VERSION_LLAMA if variante == MO.GROUPE else (
             "b5050" if (etat.get("moteur_choisi") or {}).get("compat") == "b5050" else (f"b{b}" if (b := RP.build_moteur(etat)) else "?"))
         return f"{variante}:{build}"
@@ -960,6 +1106,9 @@ class Execution:
 
     def _flux(self, appareil_id, corps, discussion=None):
         params = {"corps": {**corps, "stream": True}}
+        lien = getattr(self.c, "liens", {}).get(appareil_id)
+        if MO.moteur_de(((lien.moteur if lien else None) or {}).get("variante")) == "mistral.rs":
+            params["corps"]["stream_options"] = {"include_usage": True}   # ses vitesses arrivent dans le dernier morceau
         if discussion:
             params["discussion"] = discussion     # l'appareil garde une copie locale de la discussion
         if appareil_id in self.streaming:

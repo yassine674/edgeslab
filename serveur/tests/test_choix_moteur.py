@@ -47,6 +47,33 @@ def test_materiel_dedie_et_plusieurs_utilisateurs():
     assert nano["moteur"] == "llama.cpp" and "7.5" in nano["ecartes"][0]["raison"]
 
 
-def test_moteur_pas_encore_integre_annonce_son_repli():
+def test_distributed_llama_integre_pour_le_decoupage():
     d = CM.choisir([PI3, PI3], QWEN3, "decoupage")
-    assert d["integre"] is False and d["repli"] == "llama.cpp-rpc"
+    assert d["moteur"] == "distributed-llama" and d["integre"] is True and d["repli"] is None
+    r = CM.remplacer(d, "llama.cpp-rpc", "mesuré plus rapide")
+    assert r["moteur"] == "llama.cpp-rpc" and r["ecartes"][-1]["moteur"] == "distributed-llama"
+
+
+def test_decoupage_choisi_par_la_mesure():
+    from edgeslab import moteurs as MO
+    v = lambda m, e: {"moteur": m, "ecriture": e, "reparti": 1}
+    d, r = f"{MO.DLLAMA}:{MO.DLLAMA_VERSION}", "groupe-arm64-b13743:b13743"
+    assert MO.choix_decoupage([], True)[0] == "dllama"                       # premier essai
+    assert MO.choix_decoupage([v(d, 5)] * 3, True)[0] == "rpc"               # puis le RPC, pour comparer
+    assert MO.choix_decoupage([v(d, 5)] * 3 + [v(r, 3)] * 3, True)[0] == "dllama"
+    assert MO.choix_decoupage([v(d, 2)] * 3 + [v(r, 3)] * 3, True)[0] == "rpc"
+    assert MO.choix_decoupage([], False) == ("rpc", None)                     # modèle sans version distributed-llama
+
+
+def test_modele_dllama_par_le_nom():
+    from edgeslab import moteurs as MO
+    assert MO.modele_dllama({"depot": "unsloth/Qwen3-0.6B-GGUF"})[1] == "dllama_model_qwen3_0.6b_q40.m"
+    assert MO.modele_dllama({"depot": "bartowski/Llama-3.2-1B-Instruct-GGUF"})[0].endswith("Llama-3_2-1B-Q40-Instruct-Distributed-Llama")
+    assert MO.modele_dllama({"depot": "bartowski/SmolLM2-135M-Instruct-GGUF"}) is None
+    args = MO.arguments_dllama("{MODELES}/a.m", "{MODELES}/a.t", ["10.0.0.2:9999"], 4, 2048)
+    assert args[args.index("--workers") + 1] == "10.0.0.2:9999" and args[args.index("--host") + 1] == "127.0.0.1"
+
+
+def test_tetes_kv_divisibles_par_le_nombre_de_cartes():
+    d = CM.choisir([PI3, PI3], {"architecture": {"architecture": "llama", "num_kv_heads": 3}}, "decoupage")
+    assert d["moteur"] == "llama.cpp-rpc" and "3 têtes KV" in d["ecartes"][0]["raison"]

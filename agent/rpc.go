@@ -64,8 +64,15 @@ func (a *Agent) demarrerRPC(p map[string]any) (map[string]any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// programme « dllama » : worker de distributed-llama (découpage tensoriel), sinon serveur RPC de llama.cpp
+	programme, _ := p["programme"].(string)
 	binaire := trouverRPC(serveur)
-	if binaire == "" {
+	if programme == "dllama" {
+		binaire = filepath.Join(filepath.Dir(serveur), "dllama")
+		if _, err := os.Stat(binaire); err != nil {
+			return nil, errors.New("distributed-llama (dllama) n'est pas installé sur cet appareil")
+		}
+	} else if binaire == "" {
 		return nil, errors.New("ce moteur llama.cpp n'a pas de serveur RPC (ggml-rpc-server)")
 	}
 	a.arreterRPC()
@@ -78,6 +85,12 @@ func (a *Agent) demarrerRPC(p map[string]any) (map[string]any, error) {
 	args := []string{"-H", hote, "-p", strconv.Itoa(port)}
 	if t, ok := p["threads"].(float64); ok && t > 0 {
 		args = append(args, "-t", strconv.Itoa(int(t)))
+	}
+	if programme == "dllama" {
+		args = []string{"worker", "--host", hote, "--port", strconv.Itoa(port), "--nthreads", "4"}
+		if t, ok := p["threads"].(float64); ok && t > 0 {
+			args[len(args)-1] = strconv.Itoa(int(t))
+		}
 	}
 	cmd := exec.Command(binaire, args...)
 	cmd.Env = append(os.Environ(), envMoteur(binaire))

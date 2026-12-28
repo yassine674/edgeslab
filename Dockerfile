@@ -24,7 +24,7 @@ RUN for c in linux/arm64 linux/amd64 linux/arm darwin/arm64; do \
 # 3. moteur de groupe (llama.cpp à la version du PC, avec RPC, processeur) pour les arm64 anciens (glibc 2.31) :
 # la Jetson Nano en a besoin pour travailler avec d'autres edges. Compilé en croisé, une dizaine de minutes la première fois.
 FROM ubuntu:20.04 AS groupe
-ARG LLAMA=b13145
+ARG LLAMA=b13743
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       ca-certificates curl make python3-pip g++-10-aarch64-linux-gnu gcc-10-aarch64-linux-gnu binutils-aarch64-linux-gnu && pip3 install -q cmake==3.28.4
 RUN mkdir /src && curl -fsSL "https://github.com/ggml-org/llama.cpp/archive/refs/tags/${LLAMA}.tar.gz" | tar -xz -C /src --strip-components=1
@@ -36,9 +36,18 @@ RUN cmake -S /src -B /build -DCMAKE_BUILD_TYPE=Release -DCMAKE_SYSTEM_NAME=Linux
 RUN n="groupe-arm64-${LLAMA}"; mkdir -p "/sortie/$n" && cp /build/bin/llama-server /build/bin/ggml-rpc-server "/sortie/$n/" \
     && aarch64-linux-gnu-strip "/sortie/$n/"* && tar -czf "/sortie/$n.tar.gz" -C /sortie "$n" && rm -rf "/sortie/$n"
 
+# 3 bis. distributed-llama (b4rtaz, MIT) pour le découpage tensoriel entre edges ARM : racine (dllama-api) et worker
+# (dllama), compilés pour ARMv8.0 générique (Cortex-A53 du Raspberry Pi 3, A57 de la Jetson Nano), glibc 2.27 ou plus
+FROM groupe AS dllama
+ARG DLLAMA=v0.17.3
+RUN mkdir /dl && curl -fsSL "https://github.com/b4rtaz/distributed-llama/archive/refs/tags/${DLLAMA}.tar.gz" | tar -xz -C /dl --strip-components=1 \
+    && cd /dl && make -j"$(nproc)" TERMUX_VERSION=1 CXX="aarch64-linux-gnu-g++-10 -march=armv8-a -static-libstdc++ -static-libgcc" dllama dllama-api \
+    && n="dllama-arm64-${DLLAMA}"; mkdir -p "/sortie/$n" && cp dllama dllama-api LICENSE "/sortie/$n/" \
+    && aarch64-linux-gnu-strip "/sortie/$n/dllama" "/sortie/$n/dllama-api" && tar -czf "/sortie/$n.tar.gz" -C /sortie "$n" && rm -rf "/sortie/$n"
+
 # 4. serveur
 FROM python:3.14-slim
-ARG LLAMA=b13145
+ARG LLAMA=b13743
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl libgomp1 fonts-dejavu-core \
     && rm -rf /var/lib/apt/lists/*
 # outils de parole (whisper.cpp) et d'images (stable-diffusion.cpp) pour les edges : compilés une fois
@@ -49,7 +58,7 @@ RUN mkdir -p /opt/outils-media && for a in arm64 amd64; do curl -fsSL -o /opt/ou
       "https://github.com/${DEPOT}/releases/download/${OUTILS}/outils-linux-$a.tar.gz"; done
 # ce que chaque moteur connaît (architectures, découpeurs de mots) : lu dans ses sources (serveur/edgeslab/support.py) ;
 # b5050 est le moteur CUDA des Jetson Nano
-RUN for v in ${LLAMA} b12852 b5050; do mkdir -p /opt/llama-support/$v && for f in llama-arch.cpp llama-vocab.cpp; do \
+RUN for v in ${LLAMA} b13145 b12852 b5050; do mkdir -p /opt/llama-support/$v && for f in llama-arch.cpp llama-vocab.cpp; do \
       curl -fsSL -o /opt/llama-support/$v/$f "https://raw.githubusercontent.com/ggml-org/llama.cpp/$v/src/$f"; done; done
 RUN mkdir -p /opt/llama && curl -fsSL \
       "https://github.com/ggml-org/llama.cpp/releases/download/${LLAMA}/llama-${LLAMA}-bin-ubuntu-x64.tar.gz" \
@@ -70,7 +79,7 @@ RUN pip install --no-cache-dir ./serveur
 COPY --from=web /web/dist /opt/web
 COPY --from=agent /agent/dist /opt/agents
 COPY agent/install.sh /opt/agents/install.sh
-COPY --from=groupe /sortie /opt/groupe
+COPY --from=dllama /sortie /opt/groupe
 ENV EDGESLAB_DONNEES=/donnees EDGESLAB_WEB=/opt/web EDGESLAB_AGENTS=/opt/agents EDGESLAB_OUTILS_MEDIA=/opt/outils-media \
     EDGESLAB_OUTILS_LLAMA=/opt/llama EDGESLAB_LLAMA_VERSION=${LLAMA} EDGESLAB_SUPPORT_TELECHARGER=1 EDGESLAB_PORT=8484 \
     HOME=/tmp PYTHONDONTWRITEBYTECODE=1

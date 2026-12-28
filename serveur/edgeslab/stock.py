@@ -14,7 +14,7 @@ import httpx
 
 from .catalogue import URL_HF, depot_valide
 
-VERSION_LLAMA = os.environ.get("EDGESLAB_LLAMA_VERSION", "b13145")
+VERSION_LLAMA = os.environ.get("EDGESLAB_LLAMA_VERSION", "b13743")
 URL_LLAMA = f"https://github.com/ggml-org/llama.cpp/releases/download/{VERSION_LLAMA}"
 # glibc des versions toutes prêtes de llama.cpp (compilées sur Ubuntu 22.04)
 REFERENCE_QUALITE = Path(__file__).parent / "donnees" / "reference_qualite.txt"
@@ -295,17 +295,35 @@ class Stock:
         cible = self.archive_moteur(nom)
         if cible.exists():
             return cible
-        if nom == f"{MO.GROUPE}.tar.gz":
+        if nom in (f"{MO.GROUPE}.tar.gz", f"{MO.DLLAMA}.tar.gz"):
             source = Path(os.environ.get("EDGESLAB_GROUPE", "/opt/groupe")) / nom
             if not source.exists():
                 raise ErreurStock("moteur de groupe absent : reconstruisez EdgesLab", "introuvable")
             cible.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(source, cible)
+        elif nom in MO.MISTRALRS_ARCHIVES.values():
+            await self._telecharger_fichier(f"{MO.MISTRALRS_URL}/{nom}", cible, ctx, 0, 0)
         elif nom == f"{MO.JETSON_CUDA10}.tar.gz":
             await self._assembler_jetson_cuda10(ctx, cible)
         else:
             await self._telecharger_fichier(f"{URL_LLAMA}/{cible.name}", cible, ctx, 0, 0)
         return cible
+
+    async def preparer_dllama(self, ctx, modele):
+        """Fichiers distributed-llama (.m, .t) d'un modèle du stock, téléchargés une fois sur le PC : [(nom, chemin)]."""
+        from . import moteurs as MO
+        trouve = MO.modele_dllama(modele)
+        if not trouve:
+            raise ErreurStock("pas de version distributed-llama publiée pour ce modèle", "introuvable")
+        depot, fichier_m, fichier_t = trouve
+        dossier = self.modeles_dir / dossier_modele(modele["id"]) / "dllama"
+        sortie = []
+        for nom in (fichier_m, fichier_t):
+            cible = dossier / nom
+            if not cible.exists():
+                await self._telecharger_fichier(f"https://huggingface.co/{depot}/resolve/main/{nom}", cible, ctx, 0, 0)
+            sortie.append((nom, cible))
+        return sortie
 
     async def _assembler_jetson_cuda10(self, ctx, cible):
         """Les fichiers du llama.cpp pour Jetson à CUDA 10, réunis en une archive comme les officielles."""

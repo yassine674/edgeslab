@@ -74,7 +74,8 @@ func (a *Agent) modelesLocaux() []map[string]any {
 	racine := filepath.Join(a.c.Dossier, "modeles")
 	r := []map[string]any{}
 	_ = filepath.Walk(racine, func(p string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() && strings.HasSuffix(info.Name(), ".gguf") {
+		if err == nil && !info.IsDir() && (strings.HasSuffix(info.Name(), ".gguf") ||
+			strings.HasPrefix(info.Name(), "dllama_")) { // fichiers distributed-llama (.m, .t) : pour ne pas les renvoyer
 			rel, _ := filepath.Rel(racine, p)
 			r = append(r, map[string]any{"chemin": filepath.ToSlash(rel), "taille": info.Size()})
 		}

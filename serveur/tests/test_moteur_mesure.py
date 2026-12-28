@@ -114,7 +114,74 @@ def test_choix_mesure_entre_tous_les_moteurs_possibles():
 def test_candidats_selon_le_materiel():
     from edgeslab import moteurs as MO
     pi = {"os": "linux", "architecture": "arm64", "glibc": "2.36", "raspberry": True, "gpu": {"vulkan": True, "vulkan_nom": "V3D"}}
-    assert MO.candidats(pi, "ubuntu-arm64", True) == ["ubuntu-vulkan-arm64", MO.GROUPE]
+    assert MO.candidats(pi, "ubuntu-arm64", True) == ["ubuntu-vulkan-arm64", MO.GROUPE, MO.variante_mistralrs("arm64")]
     nano = {"os": "linux", "architecture": "arm64", "glibc": "2.31", "jetson": True, "gpu": {"cuda": "10.2"}}
     assert MO.candidats(nano, MO.JETSON_CUDA10, True) == [MO.GROUPE]
     assert MO.candidats(pi, "systeme", True) == []
+
+
+def test_mistralrs_candidat_mesure():
+    """mistral.rs (Rust) est un vrai candidat : archive officielle, arguments propres, gardé seulement s'il est mesuré
+    plus rapide que llama.cpp ; la Jetson Nano (glibc 2.31) ne peut pas lancer la version publiée (glibc 2.35)."""
+    from edgeslab import moteurs as MO
+    rs = MO.variante_mistralrs("arm64")
+    assert MO.moteur_de(rs) == "mistral.rs" and MO.moteur_de(MO.GROUPE) == "llama.cpp"
+    assert MO.archives(rs) == ["mistralrs-cpu-aarch64-unknown-linux-gnu-v8_0.tar.gz"]
+    nano = {"os": "linux", "architecture": "arm64", "glibc": "2.31", "jetson": True, "gpu": {"cuda": "10.2"}}
+    o = MO.autres_moteurs(nano)[0]
+    assert not o["possible"] and "2.35" in o["raison"]
+    args = MO.arguments_mistralrs({"contexte": 2048}, "{MODELES}/depot--Q4_0/m.gguf")
+    assert args[args.index("--host") + 1] == "127.0.0.1" and "--no-ui" in args and "--port" in args
+    assert args[args.index("-m") + 1] == "{MODELES}/depot--Q4_0" and args[args.index("-f") + 1] == "m.gguf"
+    assert args[args.index("--max-model-len") + 1] == "2048"
+    cpu = "ubuntu-arm64"
+    v = lambda m, e: {"moteur": f"{m}:x", "ecriture": e}
+    assert MO.choix_mesure([v(cpu, 10)] * 3, cpu, [rs]) == ("essai", rs, 0)
+    assert MO.choix_mesure([v(cpu, 10)] * 3 + [v(rs, 4)] * 3, cpu, [rs]) is None          # plus lent : llama.cpp reste
+    assert MO.choix_mesure([v(cpu, 10)] * 3 + [v(rs, 12)] * 3, cpu, [rs])[:2] == ("garder", rs)
+
+
+def test_choix_annonce_le_moteur_lance():
+    from edgeslab import choix_moteur as CM, moteurs as MO
+    pi = {"os": "linux", "architecture": "arm64", "glibc": "2.41", "raspberry": True}
+    d = CM.choisir([pi], {"architecture": {"architecture": "llama"}}, lance={"variante": MO.variante_mistralrs("arm64"),
+                                                                          "raison": "mesuré 1.2 fois plus rapide"})
+    assert d["moteur"] == "mistral.rs" and d["integre"] and not d["repli"] and "1.2" in d["raison"]
+    d = CM.choisir([pi], {"architecture": {"architecture": "llama"}}, mode="equilibrage")
+    assert d["moteur"] == "llama.cpp" and "équilibrage" in d["raison"]
+
+
+def test_timings_depuis_usage():
+    from edgeslab.execution import timings_usage
+    t = timings_usage({"completion_tokens": 12, "prompt_tokens": 31, "avg_compl_tok_per_sec": 29.7,
+                       "avg_prompt_tok_per_sec": 41.9, "total_completion_time_sec": 0.404, "total_prompt_time_sec": 0.739})
+    assert t["predicted_per_second"] == 29.7 and t["predicted_n"] == 12 and abs(t["predicted_ms"] - 404) < 1e-6
+
+
+def test_carte_toujours_bridee_compare_quand_meme():
+    """Raspberry Pi 3 mesuré le 28/12/2026 : toutes ses réponses à 84-87 °C, marquées dégradées ; les moteurs doivent
+    quand même se comparer (mêmes conditions des deux côtés)."""
+    from edgeslab import moteurs as MO
+    v = lambda m, e, d=1: {"moteur": f"{m}:x", "ecriture": e, "degrade": d}
+    cpu, g = "ubuntu-arm64", MO.GROUPE
+    assert MO.choix_mesure([v(cpu, 9)] * 4, cpu, [g]) == ("essai", g, 0)
+    assert MO.choix_mesure([v(cpu, 9)] * 4 + [v(g, 12)] * 3, cpu, [g])[:2] == ("garder", g)
+    # mesures propres d'un côté, bridées de l'autre : pas d'essai sans fin, la comparaison se fait sur tout
+    assert MO.choix_mesure([v(cpu, 9, 0)] * 3 + [v(g, 12)] * 3, cpu, [g])[:2] == ("garder", g)
+    assert MO.choix_mesure([v(cpu, 9, 0)] * 3 + [v(g, 9)] * 3, cpu, [g]) is None
+
+
+def test_tous_les_candidats_mesures_avant_de_garder():
+    from edgeslab import moteurs as MO
+    v = lambda m, e: {"moteur": f"{m}:x", "ecriture": e}
+    cpu, g, rs = "ubuntu-arm64", MO.GROUPE, MO.variante_mistralrs("arm64")
+    assert MO.choix_mesure([v(cpu, 8)] * 3 + [v(g, 10)] * 3, cpu, [g, rs]) == ("essai", rs, 0)
+    assert MO.choix_mesure([v(cpu, 8)] * 3 + [v(g, 10)] * 3 + [v(rs, 4)] * 3, cpu, [g, rs])[:2] == ("garder", g)
+
+
+def test_mistralrs_ecarte_sans_dotprod():
+    from edgeslab import moteurs as MO
+    pi3 = {"os": "linux", "architecture": "arm64", "glibc": "2.41", "raspberry": True, "instructions": ["NEON"]}
+    o = MO.autres_moteurs(pi3)[0]
+    assert not o["possible"] and "dotprod" in o["raison"]
+    assert MO.variante_mistralrs("arm64") not in MO.candidats(pi3, "ubuntu-arm64", True)

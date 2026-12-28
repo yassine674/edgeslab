@@ -27,6 +27,126 @@ SANS_RPC = (JETSON_CUDA10,)
 GLIBC_GROUPE = (2, 31)         # image de compilation du moteur de groupe (Dockerfile)
 CUDA_MIN = {"x64": (12, 8), "arm64": (13, 5)}
 
+# Autres moteurs que llama.cpp, comparés à lui par la mesure (règle 04 de la base de connaissances : le moteur se
+# choisit par la mesure, vidéos F18 et F19). mistral.rs (EricLBuehler, MIT) : moteur écrit en Rust, lit les GGUF, API
+# OpenAI ; version officielle processeur pour ARMv8.0 (Cortex-A53 du Raspberry Pi 3, A57 de la Jetson Nano), compilée
+# pour glibc 2.35. Mesuré le 28/12/2026 sur le PC (x86, SmolLM2-135M Q4_0) : 40 tokens/s contre 106 à 114 pour
+# llama.cpp b13145 ; d'où l'essai mesuré sur chaque appareil plutôt qu'un choix d'office.
+MISTRALRS_VERSION = "v0.9.5"
+MISTRALRS_URL = f"https://github.com/EricLBuehler/mistral.rs/releases/download/{MISTRALRS_VERSION}"
+MISTRALRS_ARCHIVES = {"arm64": "mistralrs-cpu-aarch64-unknown-linux-gnu-v8_0.tar.gz",
+                      "x64": "mistralrs-cpu-x86_64-unknown-linux-gnu.tar.gz"}
+GLIBC_MISTRALRS = (2, 35)
+
+
+# distributed-llama (b4rtaz, MIT) : découpage TENSORIEL d'un modèle entre 2, 4, 8… cartes (chacune calcule sa part de
+# chaque couche), optimisé pour les processeurs ARM. Compilé par le Dockerfile pour arm64 (glibc 2.27 : Jetson Nano et
+# Raspberry Pi). Lit son propre format (.m) : on prend les modèles déjà convertis publiés par son auteur (launch.py),
+# repérés par le nom du modèle du stock.
+DLLAMA_VERSION = "v0.17.3"
+DLLAMA = f"dllama-arm64-{DLLAMA_VERSION}"
+DLLAMA_MODELES = {
+    "qwen3-0.6b": ("b4rtaz/Qwen3-0.6B-Q40-Distributed-Llama", "dllama_model_qwen3_0.6b_q40.m", "dllama_tokenizer_qwen3_0.6b.t"),
+    "qwen3-1.7b": ("b4rtaz/Qwen3-1.7B-Q40-Distributed-Llama", "dllama_model_qwen3_1.7b_q40.m", "dllama_tokenizer_qwen3_1.7b.t"),
+    "qwen3-8b": ("b4rtaz/Qwen3-8B-Q40-Distributed-Llama", "dllama_model_qwen3_8b_q40.m", "dllama_tokenizer_qwen3_8b.t"),
+    "llama-3.2-1b-instruct": ("b4rtaz/Llama-3_2-1B-Q40-Instruct-Distributed-Llama", "dllama_model_llama3.2-1b-instruct_q40.m",
+                              "dllama_tokenizer_llama3_2.t"),
+    "llama-3.2-3b-instruct": ("b4rtaz/Llama-3_2-3B-Q40-Instruct-Distributed-Llama", "dllama_model_llama3.2-3b-instruct_q40.m",
+                              "dllama_tokenizer_llama3_2.t"),
+    "llama-3.1-8b-instruct": ("b4rtaz/Llama-3_1-8B-Q40-Instruct-Distributed-Llama", "dllama_model_llama3.1_instruct_q40.m",
+                              "dllama_tokenizer_llama_3_1.t"),
+    "deepseek-r1-distill-llama-8b": ("b4rtaz/DeepSeek-R1-Distill-Llama-8B-Distributed-Llama",
+                                     "dllama_model_deepseek-r1-distill-llama-8b_q40.m",
+                                     "dllama_tokenizer_deepseek-r1-distill-llama-8b.t"),
+}
+
+
+def modele_dllama(modele):
+    """(dépôt, fichier modèle, fichier tokenizer) de la version distributed-llama d'un modèle du stock, ou None.
+    « unsloth/Qwen3-0.6B-GGUF » -> qwen3-0.6b ; « bartowski/Llama-3.2-1B-Instruct-GGUF » -> llama-3.2-1b-instruct."""
+    nom = ((modele or {}).get("depot") or "").split("/")[-1].lower()
+    nom = re.sub(r"[-_.]gguf$", "", nom).replace("meta-llama-", "llama-").replace("_", "-")
+    if nom in DLLAMA_MODELES:
+        return DLLAMA_MODELES[nom]
+    base = re.sub(r"-instruct$", "", nom)
+    return DLLAMA_MODELES.get(base) or DLLAMA_MODELES.get(base + "-instruct")
+
+
+def arguments_dllama(chemin_m, chemin_t, workers, threads, contexte):
+    """Arguments de dllama-api (racine) : n'écoute que sur l'appareil (127.0.0.1) ; workers « ip:port »."""
+    return ["--model", chemin_m, "--tokenizer", chemin_t, "--buffer-float-type", "q80",
+            "--max-seq-len", str(int(contexte or 4096)), "--nthreads", str(int(threads or 4)),
+            "--host", "127.0.0.1", "--port", "8080", "--workers", *workers]
+
+
+def choix_decoupage(vitesses, possible):
+    """Découpage entre cartes : distributed-llama (tensoriel) ou RPC de llama.cpp (couches), choisi par la mesure.
+    vitesses : lignes réparties (reparti=1) de ce principal et de ce modèle. -> ("dllama"|"rpc", raison)."""
+    par = {"dllama": [], "rpc": []}
+    for v in vitesses:
+        if v.get("reparti") and v.get("ecriture") and not v.get("degrade") and v.get("moteur"):
+            par["dllama" if v["moteur"].startswith("dllama-") else "rpc"].append(v["ecriture"])
+    if not possible:
+        return "rpc", None
+    n_d, n_r = len(par["dllama"]), len(par["rpc"])
+    if n_d < MESURES_MOTEUR_MIN:
+        return "dllama", f"essai mesuré de distributed-llama ({n_d + 1}/{MESURES_MOTEUR_MIN}) contre le RPC de llama.cpp"
+    if n_r < MESURES_MOTEUR_MIN:
+        return "rpc", f"essai mesuré du RPC de llama.cpp ({n_r + 1}/{MESURES_MOTEUR_MIN}) contre distributed-llama"
+    d, r = _mediane(par["dllama"]), _mediane(par["rpc"])
+    if d >= r:
+        return "dllama", f"mesuré {d:.1f} tokens/s contre {r:.1f} pour le RPC de llama.cpp"
+    return "rpc", f"RPC de llama.cpp mesuré {r:.1f} tokens/s contre {d:.1f} pour distributed-llama"
+
+
+def variante_mistralrs(a):
+    return f"mistralrs-{a}-{MISTRALRS_VERSION}"
+
+
+def moteur_de(variante):
+    """Moteur d'inférence d'une variante : « mistral.rs » ou « llama.cpp »."""
+    v = variante or ""
+    return "mistral.rs" if v.startswith("mistralrs-") else "distributed-llama" if v.startswith("dllama-") else "llama.cpp"
+
+
+def autres_moteurs(materiel):
+    """Moteurs autres que llama.cpp pour cet appareil : [{variante, moteur, acceleration, titre, possible, raison}]."""
+    os_, arch = (materiel or {}).get("os"), (materiel or {}).get("architecture")
+    if os_ != "linux" or arch not in ("arm64", "amd64"):
+        return []
+    a = "arm64" if arch == "arm64" else "x64"
+    from .optimisation import sans_dotprod
+    glibc = _version(materiel.get("glibc"))
+    ok_glibc = glibc is not None and glibc >= GLIBC_MISTRALRS
+    # essayé le 28/12/2026 sur le Raspberry Pi 3 (Cortex-A53) : le modèle se charge puis « Instruction non permise »
+    # (code 132) : même la version « ARMv8.0 » emploie des instructions (dotprod) absentes des Cortex-A53 et A57
+    sans_dp = a == "arm64" and sans_dotprod(materiel)
+    ok = ok_glibc and not sans_dp
+    return [{"variante": variante_mistralrs(a), "moteur": "mistral.rs", "acceleration": "cpu",
+             "titre": f"mistral.rs {MISTRALRS_VERSION} processeur (Rust)", "possible": ok, "recommande": False,
+             "raison": "moteur écrit en Rust, version officielle processeur" if ok else
+             "processeur sans l'instruction dotprod (Cortex-A53/A57) : la version publiée s'arrête sur « Instruction "
+             "non permise » (essayé sur le Raspberry Pi 3)" if sans_dp else
+             f"glibc {_texte(glibc) if glibc else 'inconnue'} : la version publiée demande {_texte(GLIBC_MISTRALRS)} ou plus",
+             "detail": "comparé à llama.cpp par la mesure sur cet appareil ; le plus rapide est gardé", "compat": None,
+             "archives": [MISTRALRS_ARCHIVES[a]]}]
+
+
+def titre_variante(materiel, variante):
+    for o in options(materiel) + autres_moteurs(materiel):
+        if o["variante"] == variante:
+            return o["titre"]
+    return f"llama.cpp {VERSION_LLAMA} processeur"
+
+
+def arguments_mistralrs(r, chemin):
+    """Arguments de « mistralrs serve » pour un GGUF (chemin « {MODELES}/dossier/fichier.gguf »). N'écoute que sur
+    l'appareil lui-même (127.0.0.1), sans interface web ni outils ; le port est remplacé par l'agent."""
+    dossier, _, fichier = chemin.rpartition("/")
+    return ["--token-source", "none", "serve", "--host", "127.0.0.1", "--port", "8080", "--no-ui",
+            "--disable-access-log", "--cpu", "--max-model-len", str(int(r.get("contexte") or 4096)),
+            "-m", dossier, "-f", fichier]
+
 
 VULKAN_UTILE = ("v3d", "broadcom", "mali", "panfrost", "adreno", "turnip", "radv", "amd", "intel", "anv", "nvidia")
 
@@ -50,6 +170,10 @@ def _texte(v):
 
 def archives(variante):
     """Archives à envoyer pour une version toute prête (CUDA : moteur + bibliothèques CUDA)."""
+    if moteur_de(variante) == "mistral.rs":
+        return [MISTRALRS_ARCHIVES["arm64" if "-arm64-" in variante else "x64"]]
+    if variante == DLLAMA:
+        return [f"{DLLAMA}.tar.gz"]
     if variante in (JETSON_CUDA10, GROUPE):
         return [f"{variante}.tar.gz"]   # préparées sur le PC (voir stock.preparer_archive)
     noms = [f"llama-{VERSION_LLAMA}-bin-{variante}.tar.gz"]
@@ -230,6 +354,7 @@ def candidats(materiel, choisi, peut_recent=False):
     vus = [o["variante"] for o in options(materiel) if o["possible"] and o["variante"] not in (choisi, "systeme")]
     if peut_recent and GROUPE not in vus and choisi != GROUPE:
         vus.append(GROUPE)
+    vus += [o["variante"] for o in autres_moteurs(materiel) if o["possible"]]
     return vus
 
 
@@ -238,21 +363,35 @@ def choix_mesure(vitesses, principal, autres):
     vitesses : lignes de la table vitesses (un appareil, un modèle), champ moteur « variante:build ».
     -> ("garder", variante, gain) si un candidat mesuré est plus rapide d'au moins 10 % ;
        ("essai", variante, n) s'il faut encore mesurer ce candidat (le moteur de l'appareil a ses mesures) ; None sinon."""
-    par = {}
-    for v in vitesses:
-        if not v.get("ecriture") or v.get("degrade") or v.get("reparti") or not v.get("moteur"):
-            continue
-        par.setdefault(v["moteur"].split(":", 1)[0], []).append(v["ecriture"])
-    base = par.get(principal, [])
-    if len(base) < MESURES_MOTEUR_MIN:
+    def regrouper(avec_degrades):
+        par = {}
+        for v in vitesses:
+            if not v.get("ecriture") or (v.get("degrade") and not avec_degrades) or v.get("reparti") or not v.get("moteur"):
+                continue
+            par.setdefault(v["moteur"].split(":", 1)[0], []).append(v["ecriture"])
+        return par
+    def decider(par):
+        base = par.get(principal, [])
+        if len(base) < MESURES_MOTEUR_MIN:
+            return None
+        # chaque candidat est mesuré avant de garder le plus rapide (sinon le premier gagnant empêchait d'essayer
+        # les suivants : mistral.rs n'était jamais mesuré dès que llama.cpp récent battait le moteur de l'appareil)
+        for a in autres:
+            if len(par.get(a, [])) < MESURES_MOTEUR_MIN:
+                return "essai", a, len(par.get(a, []))
+        mesures = {a: _mediane(par[a]) for a in autres}
+        if mesures:
+            meilleur = max(mesures, key=mesures.get)
+            gain = mesures[meilleur] / _mediane(base)
+            if gain >= GAIN_MOTEUR_MIN:
+                return "garder", meilleur, gain
         return None
-    mesures = {a: _mediane(par[a]) for a in autres if len(par.get(a, [])) >= MESURES_MOTEUR_MIN}
-    if mesures:
-        meilleur = max(mesures, key=mesures.get)
-        gain = mesures[meilleur] / _mediane(base)
-        if gain >= GAIN_MOTEUR_MIN:
-            return "garder", meilleur, gain
-    for a in autres:
-        if len(par.get(a, [])) < MESURES_MOTEUR_MIN:
-            return "essai", a, len(par.get(a, []))
-    return None
+    propres = regrouper(False)
+    d = decider(propres)
+    if d and d[0] == "garder":
+        return d
+    if d is None and all(len(propres.get(a, [])) >= MESURES_MOTEUR_MIN for a in [principal, *autres]):
+        return None                       # tranché sur des mesures propres : aucun candidat assez plus rapide
+    # carte souvent bridée (Raspberry Pi 3 au-dessus de 80 °C) : les mesures propres ne suffisent pas, les moteurs se
+    # comparent entre eux dans les mêmes conditions, mesures bridées comprises
+    return decider(regrouper(True))

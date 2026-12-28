@@ -284,7 +284,7 @@ def drapeaux_speculatif(chemin_brouillon, n_max=12):
 
 # décodage spéculatif sans fichier en plus (llama.cpp récent) :
 #   mtp   : la tête de prédiction rangée dans le modèle propose 2 tokens (au-delà, plus de propositions refusées :
-#           +60 % à 2 contre +32 % à 5 mesurés sur RTX 3090, voir base_connaissances_inference F06) ;
+#           +60 % à 2 contre +32 % à 5 mesurés sur RTX 3090, voir knowledge_base/inference_optimisation F06) ;
 #   ngram : propositions tirées du texte déjà écrit, sans mémoire en plus (code, texte répétitif).
 SPECULATIFS_SANS_FICHIER = ("mtp", "ngram")
 
@@ -297,7 +297,7 @@ def drapeaux_speculatif_sans_fichier(sorte):
 
 # requêtes servies en même temps par un llama-server récent ; avec un cache KV unifié (-kvu) elles se partagent le
 # contexte -c, donc la mémoire ne change pas, et une lecture des poids sert plusieurs réponses (débit total x2 pour 4
-# requêtes, base_connaissances_inference F10)
+# requêtes, knowledge_base/inference_optimisation F10)
 PARALLELE = 4
 # marge laissée libre sur chaque carte quand llama.cpp place lui-même les couches (-fit)
 MARGE_FIT_MIO = 512
