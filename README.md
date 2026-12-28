@@ -286,6 +286,18 @@ sudo apt install ./src-tauri/target/release/bundle/deb/EdgesLab_*_amd64.deb
 EdgesLab apparaît ensuite dans le menu des applications. Le dossier du projet est trouvé tout
 seul (ou demandé une fois, puis retenu dans `~/.config/edgeslab/bureau.json`).
 
+**GPU du PC, détecté à chaque ouverture.** Avant de démarrer le serveur, l'application regarde
+les GPU du PC et écrit `docker-compose.override.yml` (ignoré par Git), que `docker compose` lit
+tout seul à côté de `docker-compose.yml` :
+
+- GPU Intel ou AMD : seulement les nœuds de rendu `/dev/dri/renderD*`, avec le groupe qui les
+  possède sur ce PC (rien de l'écran, aucun privilège), pour llama.cpp Vulkan ;
+- GPU NVIDIA : réservé par Docker si `nvidia-container-toolkit` est installé (sinon rien n'est
+  ajouté, et l'interface le dit).
+
+Le résultat s'affiche dans « Moteurs sur ce PC » (Machines API). Lancé à la main par
+`docker compose up` sans jamais avoir ouvert l'application, EdgesLab tourne sur le processeur seul.
+
 ## Comment le PC parle aux appareils
 
 **C'est le PC qui appelle les appareils, par SSH** (le port 22 qu'ils ont déjà), comme un

@@ -15,6 +15,7 @@ from urllib.parse import urlparse
 import httpx
 from fastapi import HTTPException
 
+from . import gpu_pc
 from .appareils import ErreurAppareil
 
 PORTS = (8080, 11434, 1234, 8000, 5000)          # llama.cpp, Ollama, LM Studio, vLLM, divers
@@ -365,7 +366,8 @@ class Connexions:
         lignes.sort(key=lambda l: (not l["meilleur"], -(l["tokens_s"] or 0)))
         presents = {l["moteur"] for l in lignes}
         absents = [{"moteur": nom, "port": port, "raison": raison} for nom, port, raison in MOTEURS_MACHINE if nom not in presents]
-        return {"hote": hote, "ce_pc": hote in ("127.0.0.1", "localhost", "host.docker.internal"), "moteurs": lignes,
+        ce_pc = hote in ("127.0.0.1", "localhost", "host.docker.internal")
+        return {"hote": hote, "ce_pc": ce_pc, "moteurs": lignes, "gpu": gpu_pc.etat() if ce_pc else None,
                 "duels": duels, "absents": absents,
                 "conseil": ("comparé sur les mêmes modèles" if victoires else "aucun modèle encore mesuré sur deux moteurs "
                             "de cette machine : lancez le même benchmark sur chacun pour les comparer à égalité")}
@@ -442,14 +444,30 @@ class Connexions:
         autres = " ; ".join(f"{nom(y)} {med[y['id']]:.1f}" for y, _ in cands if y is not c)
         return c, modele, f"{nom(c)} gardé : {med[c['id']]:.1f} tokens/s mesurés, autres moteurs de cette machine : {autres}"
 
+    def _annoncer(self, demande, cible, raison):
+        """Notification dans l'interface quand le moteur qui répond sur cette machine change."""
+        precedents = self.__dict__.setdefault("_annonces", {})
+        avant = precedents.get(demande)
+        precedents[demande] = cible["id"]
+        diffuseur = getattr(self.taches, "evenements", None)
+        if avant and avant != cible["id"] and diffuseur:
+            ancien = self.stockage.connexion(avant) or {}
+            i = cible.get("infos") or {}
+            diffuseur.publier("moteur", {"appareil": f"cnx:{cible['id']}", "nom": cible["nom"], "famille": cible.get("genre"),
+                                         "cle": i.get("moteur") or "llama.cpp", "avant": ancien.get("nom") or avant,
+                                         "apres": f"{i.get('moteur') or cible['nom']} {i.get('version') or ''}".strip()
+                                         + (f" · {i['acceleration']}" if i.get("acceleration") else ""), "raison": raison})
+
     # --- génération --------------------------------------------------------------------
     async def generer(self, id_, modele, messages, morceau, origine="discussion", reglages=None):
         """Envoie la conversation au format OpenAI (streaming), mesure la requête et l'enregistre. En discussion, le
         moteur le plus rapide de la machine pour ce modèle répond (choix_moteur)."""
         raison = None
-        if origine == "discussion":
+        if origine in ("discussion", "calibration"):
+            demande = id_
             cible, modele, raison = self.choix_moteur(id_, modele)
             id_ = cible["id"]
+            self._annoncer(demande, cible, raison)
         c = self._connexion(id_)
         if self._gere(c):
             try:

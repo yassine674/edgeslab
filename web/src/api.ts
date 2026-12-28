@@ -209,9 +209,28 @@ function ecouter() {
     const m = JSON.parse(ev.data);
     if (m.type === "appareil") {
       const a = m.donnees as Appareil;
-      const nouveau = !etat.appareils[a.id];
+      const avant = etat.appareils[a.id];
+      const nouveau = !avant;
+      if (avant && avant.en_ligne !== a.en_ligne && a.en_ligne !== undefined) {
+        notification({ titre: a.nom, famille: a.fiche?.famille, etat: a.en_ligne ? "ok" : "hors",
+          texte: a.en_ligne ? (enFr() ? "Connecté" : "Connected") : (enFr() ? "Déconnecté" : "Disconnected"),
+          detail: a.en_ligne && a.liaison ? `${enFr() ? "Liaison" : "Link"} : ${liaison(a.liaison.type)}${a.liaison.adresse ? ` · ${a.liaison.adresse}` : ""}` : null });
+      } else if (avant?.en_ligne && a.en_ligne && avant.liaison?.type && a.liaison?.type && avant.liaison.type !== a.liaison.type) {
+        notification({ titre: a.nom, famille: a.fiche?.famille, etat: "change",
+          texte: `${enFr() ? "Liaison" : "Link"} : ${liaison(a.liaison.type)}`,
+          detail: `${enFr() ? "remplace" : "replaces"} ${liaison(avant.liaison.type)}` });
+      }
       maj({ appareils: { ...etat.appareils, [a.id]: { ...etat.appareils[a.id], ...a } } });
       if (nouveau) chargerSeries(a.id);
+    } else if (m.type === "moteur") {
+      const d = m.donnees;
+      notification({ titre: `${enFr() ? "Moteur changé" : "Engine changed"} · ${d.nom}`, moteur: d.cle, famille: d.famille,
+        etat: "change", texte: d.apres, detail: `${enFr() ? "remplace" : "replaces"} ${d.avant}${d.raison ? ` — ${d.raison}` : ""}` });
+    } else if (m.type === "calibration") {
+      const d = m.donnees;
+      notification({ titre: `${enFr() ? "Calibration terminée" : "Calibration done"} · ${d.nom}`, moteur: d.cle, famille: d.famille, etat: "ok",
+        texte: d.titre + (d.tokens_s ? ` · ${d.tokens_s} tok/s` : ""),
+        detail: d.raison ?? (d.moteurs ? (enFr() ? `le plus rapide de ${d.moteurs} moteurs mesurés${d.gain ? `, ${d.gain} fois le plus lent` : ""}` : `fastest of ${d.moteurs} measured engines`) : null) });
     } else if (m.type === "appareil_supprime") {
       const copie = { ...etat.appareils };
       delete copie[m.donnees.id];
@@ -257,18 +276,34 @@ export function suivreTache(id: string, surEvenement: (ev: any) => void): () => 
 }
 
 // --- petits événements d'interface (toasts) ----------------------------------------------
-type Toast = { id: number; texte: string; type?: "erreur" | "info" };
+// notification riche : logo (moteur d'inférence ou appareil), titre, ligne principale, détail
+export type Toast = { id: number; texte: string; type?: "erreur" | "info"; titre?: string; detail?: string | null;
+  moteur?: string | null; famille?: string | null; etat?: "ok" | "hors" | "change" };
 let toasts: Toast[] = [];
 const abonnesToasts = new Set<() => void>();
-export function toast(texte: string, type: "erreur" | "info" = "info") {
+function pousser(t: Omit<Toast, "id">, duree: number) {
   const id = Date.now() + Math.random();
-  toasts = [...toasts, { id, texte, type }];
+  toasts = [...toasts.slice(-3), { ...t, id }];
   abonnesToasts.forEach((f) => f());
-  setTimeout(() => {
-    toasts = toasts.filter((x) => x.id !== id);
-    abonnesToasts.forEach((f) => f());
-  }, 5200);
+  setTimeout(() => fermerToast(id), duree);
 }
+export function fermerToast(id: number) {
+  toasts = toasts.filter((x) => x.id !== id);
+  abonnesToasts.forEach((f) => f());
+}
+export function toast(texte: string, type: "erreur" | "info" = "info") {
+  pousser({ texte, type }, 5200);
+}
+export function notification(n: Omit<Toast, "id" | "type">) {
+  pousser(n, 8000);
+}
+const enFr = () => document.documentElement.lang !== "en";
+const LIAISONS: Record<string, [string, string]> = {
+  local: ["réseau local", "local network"], passerelle: ["passerelle", "gateway"], distant: ["à distance", "remote"],
+  direct: ["liaison directe", "direct link"], via: ["relais par un autre appareil", "relayed by another device"],
+  pont: ["pont", "bridge"], iroh: ["tunnel iroh", "iroh tunnel"], tailscale: ["Tailscale", "Tailscale"],
+};
+const liaison = (t?: string) => (t ? (LIAISONS[t]?.[enFr() ? 0 : 1] ?? t) : "");
 export function useToasts(): Toast[] {
   return useSyncExternalStore(
     (f) => {

@@ -465,6 +465,11 @@ class Stockage:
             return self._tous("SELECT * FROM vitesses WHERE appareil=? AND modele=? ORDER BY cree DESC LIMIT ?", (appareil, modele, limite))
         return self._tous("SELECT * FROM vitesses WHERE appareil=? ORDER BY cree DESC LIMIT ?", (appareil, limite))
 
+    def oublier_vitesses(self, appareil, modele):
+        """Recalibration demandée : les vitesses d'un modèle sur un appareil sont effacées pour être remesurées."""
+        with self._c() as c:
+            c.execute("DELETE FROM vitesses WHERE appareil=? AND modele=?", (appareil, modele))
+
     def appliquer_reglages(self, appareil, modele, reglages, gain_pct=None):
         self._inserer("reglages_appliques", {"appareil": appareil, "modele": modele, "reglages": reglages,
                                              "gain_pct": gain_pct, "cree": time.time()})

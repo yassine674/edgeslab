@@ -85,6 +85,150 @@ fn compose(projet: &Path, args: &[&str]) -> Result<(), String> {
     }
 }
 
+// --- GPU du PC, détecté à chaque ouverture ---------------------------------------------------------
+// Le conteneur ne reçoit un GPU que si on le lui donne. Plutôt que des lignes écrites à la main dans
+// docker-compose.yml (nœud renderD128, groupe 990 : propres à un PC), l'application regarde ce que le PC a
+// et écrit docker-compose.override.yml, que `docker compose` lit tout seul à côté de docker-compose.yml :
+// - GPU Intel ou AMD : seulement les nœuds de rendu /dev/dri/renderD*, avec le groupe propriétaire de
+//   chacun (pas l'écran), pour llama.cpp Vulkan (pilote Mesa de l'image) ;
+// - GPU NVIDIA : réservé par Docker (pilote nvidia de nvidia-container-toolkit), avec la capacité
+//   « graphics » qui apporte le pilote Vulkan de NVIDIA. Sans toolkit, rien n'est ajouté (le démarrage
+//   échouerait) et l'interface dit ce qui manque.
+// Le résumé passe au serveur dans EDGESLAB_GPU (JSON) pour l'afficher.
+
+struct Gpu {
+    noeud: Option<String>, // renderD128
+    gid: Option<u32>,
+    marque: &'static str, // intel, amd, nvidia, autre
+    nom: String,
+}
+
+fn lire(p: impl AsRef<Path>) -> String {
+    std::fs::read_to_string(p).map(|s| s.trim().to_string()).unwrap_or_default()
+}
+
+fn marque(vendeur: &str) -> &'static str {
+    match vendeur {
+        "0x8086" => "intel",
+        "0x1002" | "0x1022" => "amd",
+        "0x10de" => "nvidia",
+        _ => "autre",
+    }
+}
+
+// nom lisible du GPU d'après la base pci.ids du système (hwdata), sinon les identifiants
+fn nom_pci(vendeur: &str, appareil: &str) -> String {
+    let v = vendeur.trim_start_matches("0x").to_lowercase();
+    let a = appareil.trim_start_matches("0x").to_lowercase();
+    for base in ["/usr/share/hwdata/pci.ids", "/usr/share/misc/pci.ids", "/usr/share/pci.ids"] {
+        let Ok(texte) = std::fs::read_to_string(base) else { continue };
+        let mut dans = false;
+        let mut fabricant = String::new();
+        for l in texte.lines() {
+            if l.starts_with('#') || l.is_empty() {
+                continue;
+            }
+            if !l.starts_with('\t') {
+                if dans {
+                    break;
+                }
+                if l.to_lowercase().starts_with(&format!("{v}  ")) {
+                    dans = true;
+                    fabricant = l[v.len() + 2..].to_string();
+                }
+            } else if dans && !l.starts_with("\t\t") && l[1..].to_lowercase().starts_with(&format!("{a}  ")) {
+                let nom = &l[1 + a.len() + 2..];
+                let court = fabricant.split_whitespace().next().unwrap_or("");
+                return format!("{court} {nom}").trim().to_string();
+            }
+        }
+    }
+    format!("{vendeur}:{appareil}")
+}
+
+fn detecter_gpu() -> Vec<Gpu> {
+    use std::os::unix::fs::MetadataExt;
+    let mut out = Vec::new();
+    let mut noeuds: Vec<String> = std::fs::read_dir("/dev/dri")
+        .map(|d| d.filter_map(|e| e.ok()).map(|e| e.file_name().to_string_lossy().to_string()).collect())
+        .unwrap_or_default();
+    noeuds.retain(|n| n.starts_with("renderD"));
+    noeuds.sort();
+    for n in noeuds {
+        let dev = format!("/sys/class/drm/{n}/device");
+        let (v, a) = (lire(format!("{dev}/vendor")), lire(format!("{dev}/device")));
+        let gid = std::fs::metadata(format!("/dev/dri/{n}")).ok().map(|m| m.gid());
+        out.push(Gpu { noeud: Some(n), gid, marque: marque(&v), nom: nom_pci(&v, &a) });
+    }
+    // carte NVIDIA avec le pilote propriétaire : /dev/nvidia0 (son nœud de rendu, s'il existe, n'est pas
+    // utilisable par Mesa : il est remplacé par la réservation Docker)
+    if Path::new("/dev/nvidia0").exists() && !out.iter().any(|g| g.marque == "nvidia") {
+        out.push(Gpu { noeud: None, gid: None, marque: "nvidia", nom: lire("/proc/driver/nvidia/gpus/0000:01:00.0/information")
+            .lines().find_map(|l| l.strip_prefix("Model:").map(|m| m.trim().to_string())).unwrap_or_else(|| "NVIDIA".into()) });
+    }
+    out
+}
+
+// nvidia-container-toolkit installé : runtime « nvidia » connu de Docker, ou spécification CDI NVIDIA
+fn toolkit_nvidia() -> bool {
+    let runtime = Command::new("docker")
+        .args(["info", "--format", "{{json .Runtimes}}"])
+        .output()
+        .map(|s| String::from_utf8_lossy(&s.stdout).contains("\"nvidia\""))
+        .unwrap_or(false);
+    let cdi = ["/etc/cdi", "/var/run/cdi"].iter().any(|d| {
+        std::fs::read_dir(d)
+            .map(|l| l.filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().starts_with("nvidia")))
+            .unwrap_or(false)
+    });
+    runtime || cdi
+}
+
+fn ecrire_override(projet: &Path) {
+    let gpus = detecter_gpu();
+    let nvidia = gpus.iter().any(|g| g.marque == "nvidia");
+    let toolkit = nvidia && toolkit_nvidia();
+    let rendus: Vec<&Gpu> = gpus.iter().filter(|g| g.noeud.is_some() && g.marque != "nvidia").collect();
+    let resume = serde_json::json!({
+        "gpus": gpus.iter().map(|g| serde_json::json!({"nom": g.nom, "marque": g.marque, "noeud": g.noeud})).collect::<Vec<_>>(),
+        "nvidia_toolkit": toolkit,
+        "manque": if nvidia && !toolkit { Some("nvidia-container-toolkit absent : la carte NVIDIA n'est pas donnée au conteneur") } else { None },
+    });
+    let mut y = String::from(
+        "# Écrit par l'application de bureau EdgesLab à chaque ouverture, d'après les GPU de ce PC.\n\
+         # Ne pas modifier : il est réécrit. docker compose le lit tout seul à côté de docker-compose.yml.\n\
+         services:\n  edgeslab:\n    environment:\n",
+    );
+    y.push_str(&format!("      EDGESLAB_GPU: {}\n", serde_json::json!(resume.to_string())));
+    if toolkit {
+        y.push_str("      NVIDIA_DRIVER_CAPABILITIES: compute,utility,graphics\n");
+    }
+    if !rendus.is_empty() {
+        y.push_str("    devices:\n");
+        for g in &rendus {
+            let n = g.noeud.as_ref().unwrap();
+            y.push_str(&format!("      - /dev/dri/{n}:/dev/dri/{n}\n"));
+        }
+        let mut gids: Vec<u32> = rendus.iter().filter_map(|g| g.gid).filter(|g| *g != 0).collect();
+        gids.sort();
+        gids.dedup();
+        if !gids.is_empty() {
+            y.push_str("    group_add:\n");
+            for g in gids {
+                y.push_str(&format!("      - \"{g}\"\n"));
+            }
+        }
+    }
+    if toolkit {
+        y.push_str("    deploy:\n      resources:\n        reservations:\n          devices:\n            - driver: nvidia\n              count: all\n              capabilities: [gpu]\n");
+    }
+    let cible = projet.join("docker-compose.override.yml");
+    if lire(&cible) != y.trim() {
+        let _ = std::fs::write(&cible, y);
+    }
+    journal(&format!("gpu : {resume}"));
+}
+
 // journal de démarrage : ~/.cache/edgeslab/bureau.log (diagnostic des ouvertures bloquées)
 fn journal(texte: &str) {
     use std::io::Write;
@@ -142,6 +286,7 @@ fn demarrer(app: AppHandle) {
         }
     };
     app.manage(Projet(projet.clone()));
+    ecrire_override(&projet);
 
     // Une seule boucle, sans limite : le serveur est (re)démarré tant qu'il ne répond pas.
     // Cause réelle des ouvertures bloquées (reproduite le 2026-12-15) : rouvrir l'appli pendant le
@@ -335,4 +480,28 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("EdgesLab n'a pas pu démarrer");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn marques_connues() {
+        assert_eq!(marque("0x8086"), "intel");
+        assert_eq!(marque("0x1002"), "amd");
+        assert_eq!(marque("0x10de"), "nvidia");
+        assert_eq!(marque("0x1234"), "autre");
+    }
+
+    // écrit l'override de ce PC dans un dossier temporaire et l'affiche (cargo test -- --nocapture)
+    #[test]
+    fn override_de_ce_pc() {
+        let d = std::env::temp_dir().join("edgeslab-gpu-test");
+        let _ = std::fs::create_dir_all(&d);
+        ecrire_override(&d);
+        let y = std::fs::read_to_string(d.join("docker-compose.override.yml")).unwrap();
+        println!("{y}");
+        assert!(y.contains("EDGESLAB_GPU"));
+    }
 }

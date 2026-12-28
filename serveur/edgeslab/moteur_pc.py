@@ -2,8 +2,8 @@
 # par la mesure aux moteurs que l'utilisateur fait déjà tourner sur ce PC (Ollama, LM Studio...) et garder le plus
 # rapide. Il tourne dans le conteneur d'EdgesLab, sur le processeur, et n'écoute que sur 127.0.0.1 : rien n'est ouvert
 # vers le réseau. Il apparaît comme une connexion de plus (« ce-pc-llama.cpp »), avec les modèles GGUF du stock.
-# Deux variantes : processeur, et Vulkan (GPU intégré Intel ou AMD du PC, /dev/dri donné au conteneur dans
-# docker-compose.yml) ; elles sont comparées par la mesure comme tout autre moteur de la machine.
+# Deux variantes : processeur, et Vulkan (GPU Intel, AMD ou NVIDIA du PC, donné au conteneur par l'application de
+# bureau qui le détecte, voir gpu_pc.py) ; elles sont comparées par la mesure comme tout autre moteur de la machine.
 import asyncio
 import os
 import time
@@ -11,13 +11,13 @@ from pathlib import Path
 
 import httpx
 
+from . import gpu_pc
 from .stock import VERSION_LLAMA
 
 VARIANTES = {   # variante -> (port, nom de la connexion, accélération)
     "cpu": (18484, "ce-pc-llama.cpp", "processeur"),
     "vulkan": (18485, "ce-pc-llama.cpp-vulkan", "Vulkan (GPU du PC)"),
 }
-RENDU = Path("/dev/dri/renderD128")
 # le conteneur est limité à 6 Go (docker-compose.yml) : modèle, cache KV et serveur doivent y tenir
 TAILLE_MAX = int(4.5e9)
 INACTIF_S = 15 * 60          # arrêté après 15 minutes sans requête : la mémoire revient au PC
@@ -38,7 +38,7 @@ class MoteurPC:
 
     def disponible(self):
         ok = self.programme.is_file() and os.access(self.programme, os.X_OK)
-        return ok and (self.variante != "vulkan" or os.access(RENDU, os.R_OK | os.W_OK))
+        return ok and (self.variante != "vulkan" or gpu_pc.vulkan_possible())
 
     def modeles(self):
         """Modèles du stock que llama-server peut ouvrir ici : un seul fichier GGUF, présent, assez petit."""

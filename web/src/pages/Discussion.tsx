@@ -1,3 +1,4 @@
+import { LogoMoteur } from "../components/Logos";
 import { MarqueConnexion, nomConnexion, ouvrirConnexion, useConnexions, type Connexion } from "../components/Connexions";
 import { LogoDepot } from "../components/LogoDepot";
 import { ouvrirOnglet } from "../components/Onglets";
@@ -1103,7 +1104,9 @@ function Message({ m, appareil, modele, format, derniere, relancer, editeur }: {
             <div className="flex flex-wrap items-center gap-x-3 text-[12px] tabular-nums text-muted-foreground">
               {x.moteur_ia && (
                 <span title={[`${x.moteur_ia.raison}`, x.moteur_ia.repli ? fr(`Pas encore intégré : ${x.moteur_ia.repli} lancé à sa place.`, `Not integrated yet: ${x.moteur_ia.repli} ran instead.`) : "",
-                  ...(x.moteur_ia.ecartes ?? []).map((e: any) => `${e.nom} : ${e.raison}`), `${fr("Source", "Source")} : ${x.moteur_ia.source}`].filter(Boolean).join("\n")}>
+                  ...(x.moteur_ia.ecartes ?? []).map((e: any) => `${e.nom} : ${e.raison}`), `${fr("Source", "Source")} : ${x.moteur_ia.source}`].filter(Boolean).join("\n")}
+                  className="inline-flex items-center gap-1.5">
+                  <LogoMoteur moteur={x.moteur_ia.repli ?? x.moteur_ia.nom} taille={15} />
                   {x.moteur_ia.repli ? `${x.moteur_ia.repli} (${x.moteur_ia.nom} ${fr("conseillé", "advised")})` : x.moteur_ia.nom}
                   {x.moteur_ia.version ? ` ${String(x.moteur_ia.version).split(":").pop()}` : ""}
                 </span>

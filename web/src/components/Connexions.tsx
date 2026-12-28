@@ -6,7 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api, toast } from "../api";
 import { langueActuelle } from "../i18n";
 import { naviguer, octets } from "../outils";
-import { LogoAppareil, LogoPC } from "./Logos";
+import { LogoAppareil, LogoMoteur, LogoPC } from "./Logos";
 import { LogoDepot } from "./LogoDepot";
 import { MarqueAppareil } from "./commun";
 
@@ -155,12 +155,37 @@ function Ttft({ s }: { s: Stats }) {
 // ---------- détail d'une connexion ----------
 
 type MoteurMachine = { moteur: string; version: string | null; url: string; connexion: string | null; gere: boolean; actif: boolean; acceleration: string | null; modeles: number; tokens_s: number | null; n: number; par_modele: { modele: string; tokens_s: number; n: number }[]; meilleur: boolean };
-type Machine = { hote: string; ce_pc: boolean; moteurs: MoteurMachine[]; duels: { modele: string; gagnant: string; mesures: { url: string; tokens_s: number; n: number }[] }[]; absents: { moteur: string; port: number | null; raison: string }[]; conseil: string };
+type Machine = { hote: string; ce_pc: boolean; moteurs: MoteurMachine[]; duels: { modele: string; gagnant: string; mesures: { url: string; tokens_s: number; n: number }[] }[]; absents: { moteur: string; port: number | null; raison: string }[]; conseil: string; gpu: GpuPC | null };
+type GpuPC = { gpus: { nom: string; marque: string; noeud: string | null; recu: boolean }[]; detecte_par_bureau: boolean; manque: string | null; vulkan: boolean };
+
+// nom d'un moteur de la machine, avec son accélération quand deux moteurs du même nom y tournent (llama.cpp processeur et Vulkan)
+const nomMoteur = (x: MoteurMachine, tous: MoteurMachine[]) =>
+  x.acceleration && tous.filter((y) => y.moteur === x.moteur).length > 1 ? `${x.moteur} ${x.acceleration}` : x.moteur;
+
+// GPU du PC détectés par l'application de bureau, et s'ils sont bien donnés au conteneur (llama.cpp Vulkan)
+function GpuDuPC({ g }: { g: GpuPC }) {
+  return (
+    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 pb-2 text-[11.5px] text-muted-foreground">
+      <span className="text-foreground/70">{fr("Matériel détecté", "Detected hardware")}</span>
+      {g.gpus.length === 0 && <span className="inline-flex items-center gap-1.5"><span className="size-1.5 rounded-full bg-foreground/25" />{fr("aucun GPU : processeur seulement", "no GPU: CPU only")}</span>}
+      {g.gpus.map((x) => (
+        <span key={x.nom + (x.noeud ?? "")} className="inline-flex items-center gap-1.5">
+          <span className={`size-1.5 rounded-full ${x.recu ? "bg-[var(--ok-fonce)]" : "bg-foreground/25"}`} />
+          <span className="text-foreground/85">{x.nom}</span>
+          <span>{x.recu ? fr("utilisé par llama.cpp Vulkan", "used by llama.cpp Vulkan") : fr("pas donné au conteneur", "not passed to the container")}</span>
+        </span>
+      ))}
+      {g.manque && <span>{g.manque}</span>}
+      {!g.detecte_par_bureau && <span>{fr("ouvrez EdgesLab par l'application de bureau pour que les GPU soient détectés et donnés automatiquement", "open EdgesLab from the desktop app so GPUs are detected and passed automatically")}</span>}
+    </div>
+  );
+}
 
 // tous les moteurs de la machine : ceux qui y tournent, mesurés et comparés sur les mêmes modèles, puis ceux de la base
 function MoteursMachine({ c }: { c: Connexion }) {
   const [m, setM] = useState<Machine | null>(null);
   const [ajout, setAjout] = useState<string | null>(null);
+  const [calib, setCalib] = useState(false);
   const lire = () => api<Machine>(`/api/connexions/${c.id}/moteurs`).then(setM, () => setM(null));
   useEffect(() => { setM(null); lire(); }, [c.id]);
   if (!m) return <div className="mt-5 h-[120px] animate-pulse rounded-xl bg-foreground/[0.03]" />;
@@ -172,16 +197,28 @@ function MoteursMachine({ c }: { c: Connexion }) {
   };
   return (
     <div className="mt-5 overflow-hidden rounded-xl border-[0.5px] border-border dark:border-white/[0.08] dark:bg-white/[0.025]">
-      <div className="flex items-baseline gap-2 px-4 pb-1 pt-3.5">
-        <span className="text-[12.5px] font-medium">{m.ce_pc ? fr("Moteurs sur ce PC", "Engines on this PC") : fr("Moteurs sur cette machine", "Engines on this machine")}</span>
-        <span className="text-[11px] text-muted-foreground">{m.conseil}{m.moteurs.length > 1 ? fr(" ; en discussion, le plus rapide mesuré répond", " ; in chats, the fastest measured engine answers") : ""}</span>
+      <div className="flex items-center gap-2 px-4 pb-1 pt-3.5">
+        <span className="shrink-0 text-[12.5px] font-medium">{m.ce_pc ? fr("Moteurs sur ce PC", "Engines on this PC") : fr("Moteurs sur cette machine", "Engines on this machine")}</span>
+        <span className="min-w-0 flex-1 text-[11px] text-muted-foreground">{m.conseil}{m.moteurs.length > 1 ? fr(" ; en discussion, le plus rapide mesuré répond", " ; in chats, the fastest measured engine answers") : ""}</span>
+        {m.ce_pc && m.moteurs.length > 1 && (
+          <button type="button" disabled={calib} onClick={async () => {
+            setCalib(true);
+            try { await api("/api/connexions/calibration", { corps: {} }); toast(fr("Calibration des moteurs du PC lancée", "PC engine calibration started")); setTimeout(lire, 20000); }
+            catch (e: any) { toast(e?.message ?? String(e), "erreur"); }
+            setTimeout(() => setCalib(false), 20000);
+          }} className="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-foreground/[0.06] px-3 text-[12px] hover:bg-foreground/[0.1] active:scale-[0.97] disabled:opacity-50">
+            {calib ? <Loader2 size={12} className="animate-spin" /> : null}{fr("Calibrer", "Calibrate")}
+          </button>
+        )}
       </div>
+      {m.gpu && <GpuDuPC g={m.gpu} />}
       <div className="divide-y-[0.5px] divide-border dark:divide-white/[0.06]">
         {m.moteurs.map((x) => (
-          <div key={x.url} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-4 py-2.5">
+          <div key={x.url} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-2.5">
+            <LogoMoteur moteur={x.moteur} taille={34} />
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-x-2.5">
-                <span className="text-[13.5px] font-medium">{x.moteur}{x.version ? ` ${x.version}` : ""}</span>
+                <span className="text-[13.5px] font-medium">{x.moteur}{x.version ? ` ${x.version}` : ""}{nomMoteur(x, m.moteurs) !== x.moteur ? <span className="font-normal text-muted-foreground"> · {x.acceleration}</span> : null}</span>
                 <span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground">
                   <span className={`size-1.5 rounded-full ${x.meilleur ? "bg-[var(--ok-fonce)]" : "bg-foreground/40"}`} />
                   {x.meilleur ? fr("le plus rapide ici", "fastest here") : x.gere ? fr("lancé par EdgesLab à la demande", "started by EdgesLab on demand") : fr("tourne", "running")}
@@ -206,11 +243,12 @@ function MoteursMachine({ c }: { c: Connexion }) {
         ))}
         {m.duels.map((d) => (
           <div key={d.modele} className="px-4 py-2 text-[11.5px] text-muted-foreground">
-            {d.modele} : {d.mesures.map((x) => `${m.moteurs.find((y) => y.url === x.url)?.moteur ?? adresse(x.url)} ${nombre(x.tokens_s)} tok/s`).join(fr(" contre ", " vs "))}
+            {d.modele} : {d.mesures.map((x) => `${(() => { const y = m.moteurs.find((z) => z.url === x.url); return y ? nomMoteur(y, m.moteurs) : adresse(x.url); })()} ${nombre(x.tokens_s)} tok/s`).join(fr(" contre ", " vs "))}
           </div>
         ))}
         {m.absents.map((a) => (
-          <div key={a.moteur} className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 px-4 py-2 opacity-70">
+          <div key={a.moteur} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3.5 px-4 py-2 opacity-60">
+            <LogoMoteur moteur={a.moteur} taille={28} className="grayscale" />
             <div className="min-w-0">
               <div className="flex items-center gap-2.5"><span className="text-[13px]">{a.moteur}</span><span className="inline-flex items-center gap-1.5 text-[12px] text-muted-foreground"><span className="size-1.5 rounded-full bg-foreground/15" />{fr("ne tourne pas ici", "not running here")}</span></div>
               <div className="text-[11.5px] leading-snug text-muted-foreground">{a.raison}</div>

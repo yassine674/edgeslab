@@ -497,6 +497,7 @@ class Execution:
                 decision = CM.remplacer(decision, "llama.cpp-rpc", pourquoi)
         self.choix_moteurs = {**getattr(self, "choix_moteurs", {}), appareil_id: {**decision, "modele": modele_id}}
         await ctx.evenement({"type": "etape", "etape": "moteur_ia", "choix": decision, "detail": texte_choix(decision)})
+        self._annoncer_moteur(appareil_id, decision, lancer, option_lancee, aides, decoupage)
         await self.liberer(appareil_id)
         if decoupage == "dllama":
             return await self._demarrer_dllama(ctx, appareil_id, modele, modele_id, r, aides, est)
@@ -505,6 +506,28 @@ class Execution:
                                                 bool(reglages.get("streaming")))
         return await self._lancer_seul(ctx, appareil_id, modele, modele_id, r, args, est, vitesse,
                                        lancer, raison_moteur)
+
+    def _annoncer_moteur(self, appareil_id, decision, lancer, option_lancee, aides, decoupage):
+        """Notification dans l'interface quand le moteur qui tourne sur cet appareil change (autre moteur, autre version
+        ou autre accélération) : logo du moteur, avant et après, et pourquoi."""
+        etat = self.c.etat(appareil_id) or {}
+        mat = etat.get("materiel") or {}
+        if aides:
+            cle, titre = ("distributed-llama", "distributed-llama") if decoupage == "dllama" else ("llama.cpp-rpc", "llama.cpp RPC")
+            titre += f" sur {len(aides) + 1} appareils"
+        else:
+            variante = lancer or (etat.get("moteur_choisi") or {}).get("variante")
+            cle = MO.moteur_de(variante) if variante else decision.get("moteur", "llama.cpp")
+            titre = option_lancee.get("titre") or (etat.get("moteur_choisi") or {}).get("titre") or \
+                (MO.titre_variante(mat, variante) if variante else decision.get("nom"))
+        precedents = self.__dict__.setdefault("_moteurs_annonces", {})
+        avant = precedents.get(appareil_id)
+        precedents[appareil_id] = titre
+        diffuseur = getattr(self.c, "evenements", None)
+        if avant and avant != titre and diffuseur:
+            diffuseur.publier("moteur", {"appareil": appareil_id, "nom": etat.get("nom") or appareil_id,
+                                         "famille": (etat.get("fiche") or {}).get("famille"), "cle": cle,
+                                         "avant": avant, "apres": titre, "raison": decision.get("raison")})
 
     def _choix_decoupage(self, appareil_id, modele, aides, streaming, decision=None):
         """("dllama" | "rpc", raison) pour ce modèle découpé entre appareil_id et ses aides (moteurs.choix_decoupage)."""

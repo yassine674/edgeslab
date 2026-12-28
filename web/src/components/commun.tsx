@@ -1,9 +1,10 @@
 import { IconeEdge } from "./IconeEdge";
-import { Laptop, Monitor, Smartphone, Server } from "lucide-react";
+import { Laptop, Monitor, Smartphone, Server, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { useState } from "react";
 import type { Appareil } from "../api";
-import { useToasts } from "../api";
+import { fermerToast, useToasts } from "../api";
+import { LogoAppareil, LogoMoteur } from "./Logos";
 import { langueActuelle, t } from "../i18n";
 import { lien } from "../outils";
 
@@ -49,7 +50,25 @@ export function Toasts() {
   const liste = useToasts();
   return (
     <div className="toast-zone" role="status" aria-live="polite">
-      {liste.map((x) => (
+      {liste.map((x) => x.titre ? (
+        <div key={x.id} className="toast toast-riche">
+          <span className="relative shrink-0">
+            {x.moteur ? <LogoMoteur moteur={x.moteur} taille={40} /> : <LogoAppareil famille={x.famille ?? undefined} taille={40} />}
+            {x.moteur && x.famille && <span className="absolute -bottom-1 -right-1 rounded-[7px] bg-[var(--acrylique)] p-[1.5px]"><LogoAppareil famille={x.famille} taille={18} /></span>}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="flex items-center gap-1.5 text-[11.5px] text-muted-foreground">
+              {x.etat && <span className={`size-1.5 shrink-0 rounded-full ${x.etat === "ok" ? "bg-[var(--ok-fonce)]" : x.etat === "hors" ? "bg-foreground/30" : "bg-[var(--el-accent)]"}`} />}
+              <span className="truncate">{x.titre}</span>
+            </span>
+            <span className="block text-[13.5px] font-medium leading-snug">{x.texte}</span>
+            {x.detail && <span className="mt-0.5 line-clamp-2 block text-[12px] leading-snug text-muted-foreground">{x.detail}</span>}
+          </span>
+          <button type="button" aria-label="Fermer" className="-mr-1 -mt-1 grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-foreground/[0.06] hover:text-foreground" onClick={() => fermerToast(x.id)}>
+            <X size={13} />
+          </button>
+        </div>
+      ) : (
         <div key={x.id} className="toast" style={x.type === "erreur" ? { borderColor: "var(--danger)" } : undefined}>
           {x.texte}
         </div>

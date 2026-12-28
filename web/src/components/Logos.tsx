@@ -55,3 +55,34 @@ export function LogoTest({ question, taille = 30, className }: { question: strin
     </span>
   );
 }
+
+// moteur d'inférence -> logo (public/moteurs, voir SOURCES.txt), ou monogramme pour ceux qui n'en publient pas
+const LOGOS_MOTEURS: [RegExp, string][] = [
+  [/ollama/i, "ollama.svg"], [/lm ?studio/i, "lmstudio.svg"], [/vllm/i, "vllm.svg"], [/sglang/i, "sglang.png"],
+  [/^mlx|mlx-lm/i, "mlx.png"], [/llama\.?cpp|llama-server|^ggml/i, "llamacpp.svg"],
+];
+const MONOGRAMMES: [RegExp, string][] = [
+  [/mistral\.?rs/i, "rs"], [/distributed-llama|dllama/i, "dl"], [/strata/i, "St"], [/basalt/i, "Ba"],
+  [/splash/i, "Sp"], [/omlx/i, "OM"],
+];
+export function LogoMoteur({ moteur, taille = 32, className = "" }: { moteur?: string | null; taille?: number; className?: string }) {
+  const m = moteur ?? "";
+  const fichier = LOGOS_MOTEURS.find(([r]) => r.test(m))?.[1];
+  const rayon = Math.round(taille * 0.27);
+  if (fichier) {
+    const plein = fichier.endsWith(".png") || fichier === "llamacpp.svg";
+    return (
+      <span aria-hidden="true" className={`grid shrink-0 place-items-center overflow-hidden border-[0.5px] border-black/10 bg-white ${className}`}
+        style={{ width: taille, height: taille, borderRadius: rayon }}>
+        <img src={`/moteurs/${fichier}`} alt="" draggable={false} style={{ width: plein ? "100%" : "62%", height: plein ? "100%" : "62%", objectFit: "contain" }} />
+      </span>
+    );
+  }
+  const mono = MONOGRAMMES.find(([r]) => r.test(m))?.[1] ?? (m.replace(/[^A-Za-z]/g, "").slice(0, 2) || "?");
+  return (
+    <span aria-hidden="true" className={`grid shrink-0 place-items-center bg-foreground/[0.07] font-semibold tracking-[-0.02em] text-foreground/75 ${className}`}
+      style={{ width: taille, height: taille, borderRadius: rayon, fontSize: Math.round(taille * 0.38) }}>
+      {mono}
+    </span>
+  );
+}

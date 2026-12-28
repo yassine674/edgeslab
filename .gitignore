@@ -8,3 +8,4 @@ agent/dist/
 media/dist/
 /donnees/
 *.egg-info/
+docker-compose.override.yml

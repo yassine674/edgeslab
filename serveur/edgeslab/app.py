@@ -48,6 +48,7 @@ from .evenements import Diffuseur
 from .execution import Execution
 from .connexions import Connexions
 from .moteur_pc import MoteurPC
+from .calibration import Calibration
 from .servir import Servir
 from .media import CATALOGUE as MEDIA, Media
 from .stock import VERSION_LLAMA, ErreurStock, Stock, identifiant, verifier_place
@@ -105,9 +106,14 @@ async def cycle(app):
     etat.media = Media(etat.stockage, etat.concentrateur, etat.stock, etat.execution, etat.taches, DONNEES / "images",
                        MEDIA_OUTILS)
     etat.installations = Installations(etat.concentrateur, etat.stockage, etat.stock, AGENTS, etat.cle_publique)
+    etat.calibration = Calibration(etat.stockage, etat.concentrateur, etat.execution, etat.stock, etat.catalogue,
+                                   etat.taches, etat.essais, etat.connexions)
+    tache_calibration_pc = asyncio.create_task(etat.calibration.au_demarrage())
+
     async def apres_connexion(i):
         await EF.appliquer(etat.stockage, etat.concentrateur, i)      # discussions effacées pendant son absence
         await etat.installations.assurer_moteur(i, etat.taches)
+        await etat.calibration.apres_connexion(i)                    # moteurs mesurés dès la connexion (calibration.py)
 
     etat.concentrateur.apres_connexion = apres_connexion
     etat.accueil = Accueil(DONNEES, AGENTS, etat.cle_publique, etat.evenements, etat.stockage, etat.concentrateur)
@@ -124,6 +130,7 @@ async def cycle(app):
     await etat.catalogue.fermer()
     await etat.connexions.fermer()
     tache_servir.cancel()
+    tache_calibration_pc.cancel()
     await etat.servir.fermer()
     await etat.stock.fermer()
 
@@ -353,7 +360,21 @@ async def api_moteurs(id_: str):
     tableau = CM.tableau(a["materiel"] or {}, choisi.get("variante"), etat.stockage.vitesses(id_, 400),
                          lambda m: m.split("/")[-1].replace("-GGUF", ""))
     return {"moteurs": options, "conseil": MO.conseil(a["materiel"] or {}, options), "choisi": a.get("moteur"),
-            "tableau": tableau}
+            "tableau": tableau, "calibration": etat.calibration.etat(id_)}
+
+
+@app.post("/api/appareils/{id_}/calibration")
+async def api_calibrer(id_: str, corps: dict | None = None):
+    """Mesure chaque moteur possible de l'appareil sur le modèle de référence. force : tout remesurer."""
+    if not etat.stockage.appareil(id_):
+        raise HTTPException(404, "appareil inconnu")
+    return {"tache": etat.calibration.lancer(id_, bool((corps or {}).get("force")))}
+
+
+@app.post("/api/connexions/calibration")
+async def api_calibrer_pc():
+    """Compare les moteurs du PC (Ollama, llama.cpp d'EdgesLab processeur et Vulkan...) sur le modèle de référence."""
+    return {"tache": etat.calibration.lancer_pc()}
 
 
 @app.post("/api/appareils/{id_}/moteur")
