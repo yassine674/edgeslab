@@ -17,7 +17,6 @@ import { Trace } from "../components/graphiques";
 import { DebitEnvoi } from "../components/DebitEnvoi";
 import { IconeEdge, IconeGroupe } from "../components/IconeEdge";
 import { NoteGroupe, RepartitionCouches, TropGros } from "../components/AideModele";
-import { ChoixModeleAppareil } from "../components/ChoixModeleAppareil";
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
 
 const ETAPES: Record<string, string> = {
@@ -235,6 +234,13 @@ export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, co
   const { ouvert, setOuvert, ref, place } = useMenu();
   const connexions = useConnexions().filter((c) => c.actif);
   const cnx = nomConnexion(connexions, valeur);
+  // à l'ouverture : si le modèle tient sur chaque edge en ligne, et à quelle vitesse (même calcul que /api/stock/compat)
+  const [compats, setCompats] = useState<Record<string, Record<string, any>>>({});
+  useEffect(() => {
+    if (!ouvert || !modele || modele.startsWith("cnx:")) return;
+    for (const x of appareils.filter((y) => y.en_ligne))
+      api<Record<string, any>>(`/api/stock/compat?appareil=${encodeURIComponent(x.id)}`).then((c) => setCompats((v) => ({ ...v, [x.id]: c })), () => {});
+  }, [ouvert, modele]);
   const groupe = valeur.startsWith("groupe:") ? groupes.find((g) => g.id === valeur.slice(7)) : null;
   const a = appareils.find((x) => x.id === valeur);
   const prefixe = modele.replace("/", "--").replace(":", "--");
@@ -270,8 +276,9 @@ export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, co
           <div className="px-2.5 pt-1 pb-1 text-[11.5px] text-muted-foreground">{fr("Edges", "Edges")}</div>
           {appareils.map((x) => {
             const e = etat(x);
-            const c = x.id === a?.id ? compat?.[modele] : null;
-            const texte = c && !c.tient && x.en_ligne ? fr("le modèle ne tient pas dans sa mémoire", "the model does not fit in its memory") : e.texte;
+            const c = compats[x.id]?.[modele] ?? (x.id === a?.id ? compat?.[modele] : null);
+            const texte = c && !c.tient && x.en_ligne ? fr("le modèle ne tient pas dans sa mémoire", "the model does not fit in its memory")
+              : c?.tient && x.en_ligne && !c.charge && c.vitesse ? `${e.texte} · ${c.mesuree ? "" : "≈ "}${nombre(c.vitesse, 1)} t/s` : e.texte;
             return ligne(x.id, <LogoAppareil famille={x.fiche?.famille} taille={26} />, x.nom, texte, e.ok && !(c && !c.tient), !!x.en_ligne);
           })}
           {groupes.length > 0 && <div className="mx-2 my-1 h-px bg-border" />}
@@ -460,8 +467,9 @@ function NouvelleDiscussion() {
     <div className="flex h-full min-h-0 w-full text-foreground">
       <ListeDiscussions liste={liste} />
       <section className="flex min-w-0 flex-1 flex-col">
-        {/* le modèle et l'appareil se choisissent ensemble dans la zone de saisie (C4, variante B) */}
-        <header className="flex h-12 shrink-0 items-center justify-end gap-3 px-3">
+        {/* modèle en haut, appareil dans la zone de saisie (préférence de Yassine, 28/12/2026) */}
+        <header className="flex h-12 shrink-0 items-center justify-between gap-3 px-3">
+          {textes.length + reseau.length > 0 ? <MenuModeles modeles={appareil.startsWith("cnx:") ? [] : textes} valeur={modele} onChange={choisirModele} compat={compat} edge={appareils[cible]?.nom ?? ""} reseau={appareil.startsWith("cnx:") ? reseau.filter((m) => `cnx:${m.connexion}` === appareil) : reseau} /> : <span />}
           <button type="button" className={`flex size-9 items-center justify-center rounded-lg hover:bg-accent ${temporaire ? "bg-accent text-foreground" : "text-foreground-secondary"}`} aria-pressed={temporaire}
             title={fr("Discussion temporaire : elle n'apparaît pas dans l'historique et disparaît quand vous la quittez", "Temporary chat: not saved in history, deleted when you leave it")}
             onClick={() => setTemporaire(!temporaire)}>
@@ -540,8 +548,7 @@ function NouvelleDiscussion() {
                         </div>
                       )}
                     </div>
-                    <ChoixModeleAppareil modeles={textes} reseau={reseau} appareils={approuves} groupes={groupes}
-                      modele={modele} appareil={appareil} choisirModele={choisirModele} choisirAppareil={choisirAppareil} />
+                    <MenuAppareils appareils={approuves} groupes={groupes} valeur={appareil} onChange={choisirAppareil} modele={modele} compat={compat} />
                   </div>
                   <div className="flex items-center gap-1">
                     <Dictee appareil={cible} enLigne={enLigne} ajouter={(x) => setTexte((v) => (v.trim() ? `${v.trimEnd()} ` : "") + x)} />
