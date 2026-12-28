@@ -117,9 +117,12 @@ def choix_decoupage(vitesses, possible, possible_prima=False):
     Chaque moteur possible est d'abord essayé MESURES_MOTEUR_MIN fois, puis le plus rapide (médiane) est gardé.
     -> ("prima"|"dllama"|"rpc", raison)."""
     par = {"prima": [], "dllama": [], "rpc": []}
+    reparts = {"prima": {}, "dllama": {}, "rpc": {}}
     for v in vitesses:
         if v.get("reparti") and v.get("ecriture") and not v.get("degrade") and v.get("moteur"):
-            par[cle_decoupage(v["moteur"])].append(v["ecriture"])
+            k = cle_decoupage(v["moteur"])
+            par[k].append(v["ecriture"])
+            reparts[k].setdefault(v.get("couches"), []).append(v["ecriture"])
     candidats = [k for k, ok in (("prima", possible_prima), ("dllama", possible)) if ok] + ["rpc"]
     if len(candidats) == 1:
         return "rpc", None
@@ -128,7 +131,10 @@ def choix_decoupage(vitesses, possible, possible_prima=False):
         if len(par[k]) < MESURES_MOTEUR_MIN:
             nom = NOMS_DECOUPAGE[k].replace("le RPC", "du RPC") if k == "rpc" else f"de {NOMS_DECOUPAGE[k]}"
             return k, f"essai mesuré {nom} ({len(par[k]) + 1}/{MESURES_MOTEUR_MIN}) contre {autres(k)}"
-    med = {k: _mediane(par[k]) for k in candidats}
+    # chaque moteur à sa meilleure répartition des couches mesurée : les essais du réglage des couches (une
+    # répartition moins bonne) ne doivent pas faire basculer le moteur
+    med = {k: max([_mediane(v) for v in reparts[k].values() if len(v) >= MESURES_MOTEUR_MIN] or [_mediane(par[k])])
+           for k in candidats}
     gagnant = max(candidats, key=lambda k: (med[k], k != "rpc"))
     reste = " ; ".join(f"{NOMS_DECOUPAGE[k]} {med[k]:.1f}" for k in candidats if k != gagnant)
     debut = "RPC de llama.cpp" if gagnant == "rpc" else NOMS_DECOUPAGE[gagnant]

@@ -1,4 +1,5 @@
 from edgeslab import repartition as R
+from edgeslab import moteurs as MO
 from edgeslab.catalogue import SELECTION
 
 GO = 1024 ** 3
@@ -192,3 +193,91 @@ def test_annonce_le_moteur_de_groupe_sans_cuda():
                                                      {"id": "p", "nom": "pi", "couches": 5, "fixe": 0, "utilisable": 1}]}
     textes = R.annonces(p, {"n": R.MO.GROUPE, "p": "ubuntu-arm64"}, {"n": "cuda", "p": "cpu"})
     assert len(textes) == 1 and "sans CUDA" in textes[0]
+
+
+def apv(id_, utilisable, bp):
+    return {**ap(id_, utilisable), "bande_passante_go_s": bp, "rendement": 0.5}
+
+
+def planifieur(liste):
+    return R.plan(QWEN3_4B["architecture"], Q4["taille_octets"], 4096, "q8_0", liste, rapide_d_abord=True)
+
+
+def test_le_plus_rapide_rempli_d_abord_et_le_principal_garde_une_couche():
+    p = planifieur([apv("lent", 3.0, 4), apv("vite", 3.0, 25)])
+    c = [x["couches"] for x in p["appareils"]]
+    assert p["possible"] and c[0] >= 1 and c[1] > c[0] and sum(c) == p["couches"]
+    prorata = R.plan(QWEN3_4B["architecture"], Q4["taille_octets"], 4096, "q8_0", [apv("lent", 3.0, 4), apv("vite", 3.0, 25)])
+    assert p["vitesse"]["tokens_s"] > prorata["vitesse"]["tokens_s"]
+
+
+def test_meilleur_ensemble_laisse_de_cote_l_edge_lent_inutile():
+    # deux edges rapides suffisent : le troisième, lent et petit, ne ferait qu'ajouter un passage réseau
+    profils = [apv("a", 2.0, 25), apv("b", 2.0, 25), apv("pi", 0.5, 4)]
+    liste, p = R.meilleur_ensemble(profils, planifieur)
+    assert [x["id"] for x in liste] in (["a", "b"], ["b", "a"]) and p["possible"]
+    # trop juste à deux : le lent est pris, mais jamais comme principal
+    liste, p = R.meilleur_ensemble([apv("a", 1.6, 25), apv("b", 1.6, 25), apv("pi", 0.5, 4)], planifieur)
+    assert len(liste) == 3 and liste[0]["id"] != "pi" and p["possible"]
+
+
+def test_meilleur_ensemble_garde_le_principal_impose_et_refuse_l_impossible():
+    profils = [apv("a", 1.6, 25), apv("b", 1.6, 25), apv("pi", 0.5, 4)]
+    liste, _ = R.meilleur_ensemble(profils, planifieur, principal="b")
+    assert liste[0]["id"] == "b"
+    assert R.meilleur_ensemble([apv("x", 0.4, 4), apv("y", 0.4, 4)], planifieur) == (None, None)
+
+
+def test_la_memoire_du_moteur_en_cours_ne_depasse_pas_la_ram():
+    from edgeslab import estimation as E
+    e = {"mesure": {"ram_totale": 4 * GO, "ram_disponible": 3 * GO}, "moteur": {"etat": "pret", "memoire_octets": 3 * GO}}
+    assert E.ram_hors_moteur(e) == 4 * GO
+
+
+def test_seule_la_memoire_liberable_du_moteur_compte():
+    from edgeslab import estimation as E
+    e = {"mesure": {"ram_totale": 4 * GO, "ram_disponible": 2 * GO},
+         "moteur": {"etat": "pret", "memoire_octets": 3 * GO, "memoire_liberable_octets": GO // 2}}
+    assert E.ram_hors_moteur(e) == 2 * GO + GO // 2
+
+
+def test_reglage_des_couches_mesure_la_recommandee_puis_ses_voisines():
+    tout = lambda c: True  # noqa: E731
+    # rien de mesuré : la recommandée d'abord
+    assert R.reglage_couches({}, (24, 4), tout)[:2] == ((24, 4), "essai")
+    # recommandée mesurée 3 fois : essai de la première voisine (un huitième de 28 couches = 4 couches)
+    c, etat, n, _ = R.reglage_couches({(24, 4): [10, 10, 10]}, (24, 4), tout)
+    assert (c, etat, n) == ((20, 8), "essai", 0)
+    # voisines mesurées, moins bonnes : la recommandée est gardée
+    m = {(24, 4): [10, 10, 10], (20, 8): [8, 8, 8], (28, 0): [9, 9, 9]}
+    assert R.reglage_couches(m, (24, 4), tout) == ((24, 4), "garde", None, 10)
+    # une voisine nettement plus rapide devient le point de départ : on essaie la suivante dans ce sens
+    m = {(24, 4): [10, 10, 10], (20, 8): [12, 12, 12], (28, 0): [9, 9, 9]}
+    assert R.reglage_couches(m, (24, 4), tout)[:2] == ((16, 12), "essai")
+    # moins de 5 % de mieux : pas assez pour quitter la recommandée
+    m = {(24, 4): [10, 10, 10], (20, 8): [10.3, 10.3, 10.3], (28, 0): [9, 9, 9]}
+    assert R.reglage_couches(m, (24, 4), tout)[:2] == ((24, 4), "garde")
+
+
+def test_reglage_des_couches_saute_ce_qui_ne_tient_pas_et_s_arrete():
+    # le Pi ne peut pas porter 8 couches, et (28, 0) n'est pas un découpage
+    faisable = lambda c: c[1] <= 4 and c[1] > 0  # noqa: E731
+    assert R.reglage_couches({(24, 4): [10, 10, 10]}, (24, 4), faisable)[:2] == ((24, 4), "garde")
+    # au plus MAX_ESSAIS_COUCHES répartitions
+    m = {(28 - 2 * i, 2 * i): [10 + i] * 3 for i in range(1, 1 + R.MAX_ESSAIS_COUCHES)}
+    assert R.reglage_couches(m, (26, 2), lambda c: True)[1] == "garde"
+
+
+def test_couches_rangees_avec_les_vitesses():
+    assert R.texte_couches(["a", "b"], [24, 4]) == "a:24,b:4"
+    assert R.lire_couches("b:4,a:24", ["a", "b"]) == (24, 4)
+    assert R.lire_couches("a:24,b:4", ["a", "c"]) is None
+    assert R.lire_couches(None, ["a"]) is None
+
+
+def test_le_moteur_de_decoupage_est_compare_a_sa_meilleure_repartition():
+    v = lambda m, e, c: {"reparti": 1, "ecriture": e, "moteur": m, "couches": c}  # noqa: E731
+    lignes = [v("prima-arm64:x", 12, "a:24,b:4")] * 3 + [v("prima-arm64:x", 6, "a:20,b:8")] * 3 + \
+             [v("groupe:b13743", 10, "a:24,b:4")] * 3
+    # toutes répartitions confondues, prima aurait une médiane de 6 ; à sa meilleure, 12 : il reste devant le RPC
+    assert MO.choix_decoupage(lignes, False, True)[0] == "prima"

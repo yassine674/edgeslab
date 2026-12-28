@@ -188,3 +188,81 @@ def test_un_aide_reste_utilisable_si_son_principal_est_debranche():
     x.c.appeler = principal_debranche
     lancer(x, "p", {})
     assert x.c.liens["p"].moteur["etat"] == "pret" and not x.c.liens["p"].rpc["actif"] and not x.repartitions
+
+
+def test_un_seul_edge_trop_petit_appelle_les_autres_tout_seul():
+    # Qwen3-4B Q4_K_M (2,5 Go) ne tient pas sur 2 Gio : les autres edges en ligne aident, l'edge choisi reste le principal
+    x = execution(petit=2, grand=3, inutile=1)
+    x.c.etats = lambda: [x.c.etat(i) for i in x.c.ram]
+    ids = x.aides_automatiques({"appareil": "petit", "modele": "m", "reglages": {}})
+    assert ids == ["petit", "grand"]           # « inutile » n'apporte rien : un passage réseau de plus
+    # tient seul : rien ne change ; aides ajoutés automatiquement auparavant : retirés ([])
+    x = execution(petit=2, grand=4, inutile=1)
+    x.c.etats = lambda: [x.c.etat(i) for i in x.c.ram]
+    assert x.aides_automatiques({"appareil": "grand", "modele": "m", "reglages": {}}) is None
+    assert x.aides_automatiques({"appareil": "grand", "modele": "m", "reglages": {"aides": ["petit"], "aides_auto": True}}) == []
+    assert x.aides_automatiques({"appareil": "petit", "modele": "m", "reglages": {"aides": ["inutile"]}}) is None
+    assert x.aides_automatiques({"appareil": "petit", "modele": "m", "reglages": {"streaming": True}}) is None
+
+
+def test_prima_refuse_un_aide_sans_place_pour_le_fichier():
+    x = execution(n=4, p=1)
+    x.present = lambda *a, **k: False
+    etat = x.c.etat
+    x.c.etat = lambda i: {**etat(i), "mesure": {**etat(i)["mesure"], "disque_libre": 900 * 1024 ** 2}} if etat(i) else None
+    assert not x._fichier_partout(MODELE, ["p"])
+    x.c.etat = lambda i: {**etat(i), "mesure": {**etat(i)["mesure"], "disque_libre": 20 * GIO}} if etat(i) else None
+    assert x._fichier_partout(MODELE, ["p"])
+
+
+def test_les_couches_sont_reglees_par_la_mesure_puis_gardees():
+    x = execution(n=4, p=3)
+    lignes = []
+    x.stockage.vitesses = lambda *a, **k: list(lignes)
+    mesurer = lambda e, n=3: lignes.extend([{"reparti": 1, "ecriture": e, "moteur": "ubuntu-arm64:b12852",  # noqa: E731
+                                             "couches": x._couches_chargees("n")}] * n)
+    r = lancer(x, "n", {"aides": ["p"]})["reglages"]
+    base = x._couches_chargees("n")
+    mesurer(10, 2)
+    assert lancer(x, "n", dict(r))["deja"]          # la recommandée n'a que 2 mesures sur 3 : rien ne bouge
+    mesurer(10, 1)
+    assert not lancer(x, "n", dict(r)).get("deja")  # 3 mesures : essai d'une voisine, rechargée
+    voisine = x._couches_chargees("n")
+    assert voisine != base and nombre(x, "moteur.demarrer") == 2
+    mesurer(6)                                       # plus lente
+    lancer(x, "n", dict(r))
+    autre = x._couches_chargees("n")
+    assert autre not in (base, voisine)
+    mesurer(7)                                       # plus lente aussi : retour à la recommandée, gardée
+    lancer(x, "n", dict(r))
+    assert x._couches_chargees("n") == base
+    n = nombre(x, "moteur.demarrer")
+    assert lancer(x, "n", dict(r))["deja"] and nombre(x, "moteur.demarrer") == n
+
+
+def test_les_couches_choisies_par_l_utilisateur_ne_sont_pas_reglees():
+    x = execution(n=4, p=3)
+    x.stockage.vitesses = lambda *a, **k: [{"reparti": 1, "ecriture": 10, "moteur": "ubuntu-arm64:b12852",
+                                            "couches": "n:20,p:16"}] * 3
+    r = lancer(x, "n", {"aides": ["p"], "couches": [30, 6]})
+    assert x._couches_chargees("n") == "n:30,p:6" and r["repartition"]["manuel"]
+
+
+def test_une_repartition_plus_rapide_est_gardee_et_annoncee():
+    x = execution(n=4, p=3)
+    lignes = []
+    x.stockage.vitesses = lambda *a, **k: list(lignes)
+    mesurer = lambda e: lignes.extend([{"reparti": 1, "ecriture": e, "moteur": "ubuntu-arm64:b12852",  # noqa: E731
+                                        "couches": x._couches_chargees("n")}] * 3)
+    r = lancer(x, "n", {"aides": ["p"]})["reglages"]
+    mesurer(10)
+    vitesses = iter([15, 9, 9, 9, 9, 9])      # la première voisine est nettement plus rapide, les suivantes non
+    for _ in range(6):
+        lancer(x, "n", dict(r))
+        if "réglée" in (x.repartitions["n"]["plan"].get("reglage") or ""):
+            break
+        mesurer(next(vitesses))
+    gardee = x._couches_chargees("n")
+    assert "réglée par la mesure" in x.repartitions["n"]["plan"]["reglage"] and "15.0 tokens/s" in x.repartitions["n"]["plan"]["reglage"]
+    n = nombre(x, "moteur.demarrer")
+    assert lancer(x, "n", dict(r))["deja"] and nombre(x, "moteur.demarrer") == n and x._couches_chargees("n") == gardee

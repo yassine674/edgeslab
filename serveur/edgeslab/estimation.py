@@ -176,7 +176,15 @@ def ram_hors_moteur(etat):
     dispo = mesure.get("ram_disponible") or (etat.get("materiel") or {}).get("ram_disponible") or 0
     moteur = etat.get("moteur") or {}
     if moteur.get("etat") == "pret":
-        dispo += moteur.get("memoire_octets") or 0
+        # agent 1.10.7 et plus : ce que l'arrêt rendra vraiment (mémoire anonyme ou baisse de MemAvailable)
+        liberable = moteur.get("memoire_liberable_octets")
+        dispo += liberable if liberable is not None else moteur.get("memoire_octets") or 0
+        # les poids lus en mmap sont des pages de fichier, déjà comptées comme récupérables dans MemAvailable : la
+        # mémoire du moteur les recompte. Constaté le 28/12/2026 sur le Jetson Nano (4 Go) : 5,3 Go « utilisables »
+        # annoncés, Qwen2.5-7B Q4_0 lancé dessus, llama-server tué par le noyau faute de mémoire. On borne à la RAM.
+        totale = mesure.get("ram_totale") or (etat.get("materiel") or {}).get("ram_totale")
+        if totale:
+            dispo = min(dispo, totale)
     return dispo
 
 

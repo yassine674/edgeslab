@@ -309,6 +309,8 @@ function NouvelleDiscussion() {
   const [modele, setModele] = useState(params.get("modele") ?? textes[0]?.id ?? "");
   const [appareil, setAppareil] = useState(params.get("appareil") ?? approuves.find((x) => x.en_ligne)?.id ?? approuves[0]?.id ?? "");
   const [apercu, setApercu] = useState<any>(null);
+  // modèle trop gros pour cet edge : découpage prévu entre les edges en ligne, choisis par EdgesLab
+  const [decoupeAuto, setDecoupeAuto] = useState<{ ids: string[] | null; seul?: boolean; noms: string[]; couches: number[] | null; tokens_s: number | null; regle?: string | null } | null>(null);
   const [envoi, setEnvoi] = useState(false);
   const [texte, setTexte] = useState("");
   const [temporaire, setTemporaire] = useState(false);
@@ -381,6 +383,11 @@ function NouvelleDiscussion() {
       .then((r) => setApercu(r[0] ?? null))
       .catch(() => setApercu(null));
   }, [modele, cible, !!groupe]);
+  useEffect(() => {
+    setDecoupeAuto(null);
+    if (!apercu || apercu.proposition || groupe || !choisi || !cible || image) return;
+    api<any>(`/api/decoupage_auto?${new URLSearchParams({ appareil: cible, modele: choisi.id })}`).then(setDecoupeAuto, () => setDecoupeAuto(null));
+  }, [apercu, cible, !!groupe]);
 
   useEffect(() => {
     setCompat(null);
@@ -394,7 +401,8 @@ function NouvelleDiscussion() {
   const stSeul = !groupe && apercu && !p && !image ? apercu.streaming : null;
   const refus = !groupe && apercu && !p && !image ? apercu.refus_streaming : null;
   const stGroupe = groupe && modeGroupe === "decouper" && bilan && !bilan.ids && !image ? bilan.streaming : null;
-  const tient = image || !!p || !apercu || (!!stSeul && streaming);
+  const auto = !groupe && !p && !streaming && (decoupeAuto?.ids || decoupeAuto?.seul) ? decoupeAuto : null;
+  const tient = image || !!p || !apercu || (!!stSeul && streaming) || !!auto;
   // un edge seul répondra (réparti, ou auto sans découpage possible) : qui le peut vraiment
   const unSeul = !!groupe && !image && modeGroupe !== "decouper" && !(modeGroupe === "auto" && bilan?.ids);
   const noteGroupe = unSeul && membresG ? membresG : null;
@@ -441,10 +449,12 @@ function NouvelleDiscussion() {
   // ligne d'état sous le nom du modèle : où il tourne, s'il tient, sa vitesse
   const etat = !enLigne ? (groupe ? fr("Aucun edge du groupe n'est en ligne", "No edge in the group is online") : fr(`${a?.nom ?? "L'appareil"} est hors ligne`, `${a?.nom ?? "The device"} is offline`))
     : groupe ? fr(`sur ${groupe.nom} · ${groupe.membres.length} edges`, `on ${groupe.nom} · ${groupe.membres.length} edges`)
+    : auto?.seul ? fr(`tient sur ${a?.nom} avec llama.cpp récent sur le processeur`, `fits on ${a?.nom} with recent llama.cpp on the CPU`)
+    : auto ? `${fr("découpé sur", "split on")} ${auto.noms.map((n, i) => `${n} ${auto.couches?.[i] ?? ""}`).join(" + ")} ${fr("couches", "layers")}${auto.regle ? ` · ${fr("couches réglées par la mesure", "layers tuned by measurement")}` : auto.tokens_s ? ` · ≈ ${nombre(auto.tokens_s, 1)} t/s` : ""} · ${fr("edges choisis automatiquement", "edges picked automatically")}`
     : p ? `${fr("tient sur", "fits on")} ${a?.nom} · ${octets(p.estimation.total)} · ${fr("contexte", "context")} ${entier(p.contexte)}${p.vitesse_estimee ? ` · ≈ ${nombre(p.vitesse_estimee, 1)} t/s` : ""}`
     : apercu && !image ? fr(`ne tient pas dans la mémoire de ${a?.nom}`, `does not fit in ${a?.nom}'s memory`) : a?.nom ?? "";
-  const tropGrosNd = (!!noteGroupe && noteGroupe.some((m: any) => m.exclu || m.disque)) || !refus && enLigne && !image && !!choisi && ((!groupe && !!apercu && !p) || !!stGroupe) && !streaming;
-  const etatOk = enLigne && (!!p || !!groupe || image);
+  const tropGrosNd = (!!noteGroupe && noteGroupe.some((m: any) => m.exclu || m.disque)) || !refus && enLigne && !image && !!choisi && ((!groupe && !!apercu && !p && !auto) || !!stGroupe) && !streaming;
+  const etatOk = enLigne && (!!p || !!groupe || image || !!auto);
   return (
     <div className="flex h-full min-h-0 w-full text-foreground">
       <ListeDiscussions liste={liste} />
@@ -495,7 +505,7 @@ function NouvelleDiscussion() {
                 </>
               )}
               {noteGroupe && enLigne && <div className="w-full"><NoteGroupe membres={noteGroupe} streaming={streaming} basculer={setStreaming} /></div>}
-              {!refus && enLigne && !image && choisi && ((!groupe && apercu && !p) || stGroupe) && (
+              {!refus && enLigne && !image && choisi && ((!groupe && apercu && !p && !auto) || stGroupe) && (
                 <div className="w-full">
                   <TropGros taille={choisi.taille_octets} cible={groupe ? groupe.nom : a?.nom ?? ""}
                     libre={groupe ? null : a?.mesure?.ram_disponible}

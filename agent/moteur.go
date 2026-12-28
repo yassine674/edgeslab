@@ -39,6 +39,7 @@ type Moteur struct {
 	Journal    []string
 	Chargement float64
 	Memoire    int64
+	Liberable  int64 // ce que l'arrêt rendra : baisse de MemAvailable ou mémoire anonyme, sans les pages du fichier (mmap)
 	Tampons    map[string]int64
 	Distants   map[string]map[string]int64 // tampons placés sur les aides (modèle réparti), par adresse
 	CouchesGPU []int                       // couches mises sur le GPU, couches du modèle (journal de llama.cpp)
@@ -151,7 +152,7 @@ func (m *Moteur) etatMessage() map[string]any {
 		j = j[len(j)-30:]
 	}
 	return map[string]any{"type": "moteur", "etat": m.Etat, "modele": m.Modele, "args": m.Args, "variante": m.Variante,
-		"detail": m.Detail, "journal": j, "chargement_s": m.Chargement, "memoire_octets": m.Memoire, "tampons": m.Tampons,
+		"detail": m.Detail, "journal": j, "chargement_s": m.Chargement, "memoire_octets": m.Memoire, "memoire_liberable_octets": m.Liberable, "tampons": m.Tampons,
 		"couches_gpu": m.CouchesGPU, "arret": m.Arret, "distants": m.Distants, "pid": m.Pid}
 }
 
@@ -286,7 +287,7 @@ func (a *Agent) arreterMoteur() {
 	m.mu.Lock()
 	cmd := m.cmd
 	m.cmd = nil
-	m.Etat, m.Modele, m.Args, m.Pid, m.Memoire = "arret", "", nil, 0, 0
+	m.Etat, m.Modele, m.Args, m.Pid, m.Memoire, m.Liberable = "arret", "", nil, 0, 0, 0
 	m.mu.Unlock()
 	if cmd != nil && cmd.Process != nil {
 		_ = cmd.Process.Signal(syscall.SIGTERM)
@@ -422,12 +423,20 @@ func (a *Agent) demarrerMoteur(ctx context.Context, p map[string]any) (map[strin
 	time.Sleep(700 * time.Millisecond)
 	apres := meminfo()["MemAvailable"]
 	memoire := avant - apres
+	// les poids lus en mmap sont des pages de fichier : récupérables par le système, déjà dans MemAvailable. Le VmRSS les
+	// compte (affiché comme mémoire mesurée), mais l'arrêt du moteur ne rend que sa mémoire anonyme (cache KV, tampons) et
+	// ce que la baisse de MemAvailable a vu partir (dont la mémoire CUDA d'une Jetson, absente du RSS)
+	liberable := memoire
+	if r := champStatus(cmd.Process.Pid, "RssAnon:"); r > liberable {
+		liberable = r
+	}
 	if r := rss(cmd.Process.Pid); r > memoire {
 		memoire = r
 	}
 	m.mu.Lock()
 	tampons, couches, distants := lireTampons(m.Journal), lireCouches(m.Journal), lireTamponsDistants(m.Journal)
 	m.Etat, m.Detail, m.Chargement, m.Memoire, m.Tampons, m.CouchesGPU, m.Distants = "pret", "", chargement, memoire, tampons, couches, distants
+	m.Liberable = liberable
 	m.mu.Unlock()
 	a.lancements.Noter(fmt.Sprint(p["modele"]), argsOrigine, variante)
 	a.envoyer(m.etatMessage())

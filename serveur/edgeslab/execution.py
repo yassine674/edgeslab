@@ -419,7 +419,8 @@ class Execution:
         charge = {"distributed-llama": "dllama", "prima.cpp": "prima"}.get((rep or {}).get("moteur"), "rpc")
         if rep and rep["modele"] == modele_id and rep["demandes"] == demandes and reglages.get("couches") == rep["reglages"].get("couches") \
                 and all(reglages.get(k) in (None, rep["reglages"].get(k)) for k in CLES_CHARGEMENT) \
-                and (dec := self._choix_decoupage(appareil_id, modele, demandes, reglages.get("streaming")))[0] == charge:
+                and (dec := self._choix_decoupage(appareil_id, modele, demandes, reglages.get("streaming")))[0] == charge \
+                and self._couches_a_jour(appareil_id, rep, dec[1]):
             moteur = self.c.liens[appareil_id].moteur
             # la raison suit le décompte des essais (« 2/3 », puis la médiane), pas celle du premier chargement
             if dec[1] and (cm := getattr(self, "choix_moteurs", {}).get(appareil_id)):
@@ -509,11 +510,14 @@ class Execution:
         await self.liberer(appareil_id)
         if decoupage == "dllama":
             return await self._demarrer_dllama(ctx, appareil_id, modele, modele_id, r, aides, est)
+        # couches réglées par la mesure une fois le moteur de découpage décidé (pas pendant ses essais), sauf si
+        # l'utilisateur a choisi lui-même la répartition
+        regler = bool(aides) and not (raison_dec or "").startswith("essai")
         if decoupage == "prima":
-            return await self._demarrer_prima(ctx, appareil_id, modele, modele_id, r, aides, est)
+            return await self._demarrer_prima(ctx, appareil_id, modele, modele_id, r, aides, est, regler)
         if aides:
             return await self._demarrer_reparti(ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes,
-                                                bool(reglages.get("streaming")))
+                                                bool(reglages.get("streaming")), regler)
         return await self._lancer_seul(ctx, appareil_id, modele, modele_id, r, args, est, vitesse,
                                        lancer, raison_moteur)
 
@@ -540,6 +544,82 @@ class Execution:
                                          "famille": (etat.get("fiche") or {}).get("famille"), "cle": cle,
                                          "avant": avant, "apres": titre, "raison": decision.get("raison")})
 
+    def _couches_chargees(self, appareil_id):
+        """« id:24,id:4 » du découpage chargé sur ce principal (RPC, prima.cpp), None sinon."""
+        rep = self.repartitions.get(appareil_id) or {}
+        lignes = (rep.get("plan") or {}).get("appareils") or []
+        if not lignes or rep.get("moteur") == "distributed-llama":
+            return None
+        return RP.texte_couches([x["id"] for x in lignes], [x["couches"] for x in lignes])
+
+    def _reglage_couches(self, appareil_id, modele_id, cle, lignes, faisable):
+        """Couches à charger pour ce découpage, réglées par la mesure (repartition.reglage_couches) :
+        {couches, etat, raison}. lignes : celles du plan recommandé ; cle : « prima » ou « rpc »."""
+        ids = [x["id"] for x in lignes]
+        base = tuple(x["couches"] for x in lignes)
+        mesures = {}
+        for v in self.stockage.vitesses(appareil_id, 400, modele_id) if hasattr(self.stockage, "vitesses") else []:
+            if v.get("reparti") and v.get("ecriture") and not v.get("degrade") and MO.cle_decoupage(v.get("moteur")) == cle:
+                if (c := RP.lire_couches(v.get("couches"), ids)) is not None:
+                    mesures.setdefault(c, []).append(v["ecriture"])
+        couches, etat, n, med = RP.reglage_couches(mesures, base, faisable)
+        noms = lambda c: " + ".join(f"{x['nom']} {k}" for x, k in zip(lignes, c) if k)  # noqa: E731
+        if etat == "essai" and couches != base:
+            raison = f"essai mesuré de la répartition {noms(couches)} ({n + 1}/{RP.MESURES_COUCHES}), comparée à la recommandée"
+        elif etat == "essai":
+            raison = None
+        elif couches == base:
+            raison = f"répartition recommandée gardée après mesure des voisines ({med:.1f} tokens/s)" if len(mesures) > 1 else None
+        else:
+            raison = f"répartition réglée par la mesure : {noms(couches)}, {med:.1f} tokens/s"
+        return {"couches": couches, "etat": etat, "raison": raison, "base": base}
+
+    def _regler_plan(self, appareil_id, modele_id, cle, p, planifier, actif=True):
+        """Remplace le plan recommandé par la répartition réglée par la mesure. planifier(couches) -> plan.
+        actif=False (essais du moteur de découpage) : plan gardé, mais de quoi régler au message suivant."""
+        if not actif:
+            return p, {"cle": cle, "planifier": planifier, "lignes": p["appareils"],
+                       "couches": tuple(x["couches"] for x in p["appareils"])}
+        lignes = p["appareils"]        # répartition recommandée : la base du réglage, même après remplacement
+        reg = self._reglage_couches(appareil_id, modele_id, cle, lignes, lambda c: self._faisable(planifier, c))
+        if reg["couches"] != reg["base"]:
+            q = self._plan_ou_rien(planifier, reg["couches"])
+            if q and q["possible"]:
+                p = {**q, "manuel": False}
+            else:
+                reg = {**reg, "couches": reg["base"], "raison": None}
+        return {**p, "reglage": reg["raison"]}, {"cle": cle, "planifier": planifier, "lignes": lignes,
+                                                 "couches": reg["couches"]}
+
+    def _faisable(self, planifier, couches):
+        """Le modèle tient sur chaque edge avec ces couches, et au moins un aide en porte (sinon rien à découper)."""
+        q = self._plan_ou_rien(planifier, couches)
+        return bool(q and q["possible"] and any(couches[1:]))
+
+    def _annoncer_couches(self, appareil_id, p):
+        """Raison du réglage des couches, ajoutée sous chaque réponse à celle du moteur."""
+        if (cm := getattr(self, "choix_moteurs", {}).get(appareil_id)):
+            cm["couches"] = p.get("reglage")
+
+    @staticmethod
+    def _plan_ou_rien(planifier, couches):
+        try:
+            return planifier(list(couches))
+        except RP.ErreurRepartition:
+            return None
+
+    def _couches_a_jour(self, appareil_id, rep, raison_moteur=None):
+        """Le découpage chargé suit-il encore le réglage des couches ? Faux quand la mesure demande l'essai suivant.
+        Pendant les essais du moteur de découpage (raison « essai… »), les couches ne bougent pas."""
+        reg = rep.get("reglage")
+        if not reg or (raison_moteur or "").startswith("essai"):
+            return True
+        voulu = self._reglage_couches(appareil_id, rep["modele"], reg["cle"], reg["lignes"],
+                                      lambda c: self._faisable(reg["planifier"], c))
+        if (cm := getattr(self, "choix_moteurs", {}).get(appareil_id)):
+            cm["couches"] = voulu["raison"]
+        return voulu["couches"] == reg["couches"]
+
     def _choix_decoupage(self, appareil_id, modele, aides, streaming, decision=None):
         """("prima" | "dllama" | "rpc", raison) pour ce modèle découpé entre appareil_id et ses aides
         (moteurs.choix_decoupage)."""
@@ -553,9 +633,23 @@ class Execution:
         arch = modele.get("architecture") or {}
         prima = CM.prima_possible(materiels, (arch.get("architecture") or arch.get("arch") or "").lower())[0] \
             and not streaming and len(modele.get("fichiers") or []) == 1 \
-            and (*cle, MO.PRIMA) not in self._echec_recent
+            and (*cle, MO.PRIMA) not in self._echec_recent and self._fichier_partout(modele, aides)
         return MO.choix_decoupage(self.stockage.vitesses(appareil_id, 200, modele["id"])
                                   if hasattr(self.stockage, "vitesses") else [], possible, prima)
+
+    MARGE_DISQUE = 512 * 1024 ** 2
+
+    def _fichier_partout(self, modele, aides):
+        """prima.cpp ouvre le GGUF entier sur chaque appareil de l'anneau (il n'en lit que ses couches) : chaque aide doit
+        déjà l'avoir, ou garder 512 Mo libres après l'avoir reçu (le Raspberry Pi 3 a une petite carte SD ; le RPC, lui,
+        envoie les couches par le réseau sans fichier)."""
+        for a in aides:
+            if self.present(a, modele, projecteur=False):
+                continue
+            libre = ((self.c.etat(a) or {}).get("mesure") or {}).get("disque_libre")
+            if libre is None or libre < (modele.get("taille_octets") or 0) + self.MARGE_DISQUE:
+                return False
+        return True
 
     def moteur_pour(self, appareil_id, modele, streaming=False, speculatif=False, impose=None):
         """(variante à lancer, raison) pour ce modèle seul sur cet appareil : None = son moteur choisi. Le moteur récent
@@ -711,9 +805,21 @@ class Execution:
                 return (1 if m.get("etat") == "pret" and m.get("modele") != modele_id else 0, self.file.get(id_, 0))
             libres = [e["id"] for e in self.c.etats() if e["statut"] == "approuve" and e.get("en_ligne")
                       and (not indice or indice in (e["nom"], e["id"])) and tient(e["id"])]
-            if not libres:
+            vivant = next(([p, *r["demandes"]] for p in list(self.repartitions)
+                           if (r := self._decoupage_vivant(p)) and r["modele"] == modele_id), None)
+            if not libres and not indice and vivant:
+                principal, aides = vivant[0], vivant[1:]          # déjà découpé pour une autre requête : il sert tel quel
+            elif not libres and not indice:
+                # trop gros pour chaque edge : découpé entre les edges en ligne, choisis comme pour une discussion
+                b = self._bilan(self.edges_en_ligne(), modele_id)
+                if not b.get("ids"):
+                    raise ErreurAppareil("ce modèle ne tient sur aucun edge en ligne, ni découpé entre eux"
+                                         + (f" ({' '.join(b['annonces'])})" if b.get("annonces") else ""), "memoire")
+                principal, aides = b["ids"][0], b["ids"][1:]
+            elif not libres:
                 raise ErreurAppareil("ce modèle ne tient sur aucun edge en ligne" + (f" nommé « {indice} »" if indice else ""), "memoire")
-            principal = min(libres, key=occupe)
+            else:
+                principal = min(libres, key=occupe)
         await self.demarrer(CONTEXTE_API, principal, modele_id, {"aides": aides} if aides else {})
         return {"appareil": principal, "nom": (self.c.etat(principal) or {}).get("nom"), "modele": modele_id}
 
@@ -760,7 +866,8 @@ class Execution:
         if rpc.get("actif") and f"{rpc.get('hote')}:{rpc.get('port')}" not in utilises:
             await self._arreter_rpc(appareil_id)
 
-    async def _demarrer_reparti(self, ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes, streaming_accepte=False):
+    async def _demarrer_reparti(self, ctx, appareil_id, modele, modele_id, r, args, aides, est, variantes, streaming_accepte=False,
+                                regler=False):
         """Découpe le modèle entre le principal et ses aides. streaming_accepte : si le découpage ne tient pas en
         mémoire, le principal lit sur son disque les couches que les aides ne portent pas."""
         etats = [self.c.etat(a) for a in [appareil_id] + aides]
@@ -793,6 +900,16 @@ class Execution:
             raise ErreurAppareil(str(e), "repartition")
         if not p["possible"]:
             raise ErreurAppareil("même réparti sur ces appareils, le modèle ne tient pas en mémoire", "trop_gros")
+        reglage = None
+        if not r.get("couches") and not p.get("streaming") and not r.get("streaming"):
+            compat = None if variantes.get(appareil_id) == MO.GROUPE else etats[0].get("compat")
+            rtt = [joints[e["id"]]["ms"] for e in etats[1:]]
+            planifier = lambda c: RP.plan(arch_du(modele), modele["taille_octets"], r["contexte"], r["type_k"], profils,  # noqa: E731
+                                          r["micro_lot"], r["flash"], compat, manuel=c, rtt_ms=rtt)
+            p, reglage = self._regler_plan(appareil_id, modele_id, "rpc", p, planifier, regler)
+            self._annoncer_couches(appareil_id, p)
+            if p.get("reglage"):
+                await ctx.evenement({"type": "etape", "etape": "repartition", "detail": p["reglage"]})
         if p.get("streaming") and not r.get("streaming"):
             # la mémoire additionnée du groupe suffisait aux réglages, pas le découpage réel (une couche ne se coupe
             # pas en deux) : le principal lit le reste sur son disque, comme l'utilisateur l'a accepté
@@ -815,7 +932,7 @@ class Execution:
         # un serveur RPC par aide qui reçoit des couches, sur son adresse du réseau local seulement
         adresses, utilises, ts = [], [], []
         self.repartitions[appareil_id] = {"aides": utilises, "demandes": sorted(aides), "modele": modele_id, "reglages": r,
-                                          "estimation": est, "plan": p}
+                                          "estimation": est, "plan": p, "reglage": reglage}
         self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
         try:
             for id_, v in variantes.items():
@@ -942,7 +1059,7 @@ class Execution:
         return {"reglages": r, "chargement_s": rep.get("chargement_s"), "memoire_octets": rep.get("memoire_octets"),
                 "tampons": None, "estimation": est, "vitesse_estimee": None, "repartition": plan}
 
-    async def _demarrer_prima(self, ctx, appareil_id, modele, modele_id, r, aides, est):
+    async def _demarrer_prima(self, ctx, appareil_id, modele, modele_id, r, aides, est, regler=False):
         """Découpage des couches en anneau avec prima.cpp : chaque appareil a le fichier GGUF et calcule sa fenêtre de
         couches (le plan d'EdgesLab, comme pour le RPC), puis passe les activations au suivant ; le principal (rang 0)
         sert l'API. Ports : base + rang, sur l'adresse du réseau local de chaque appareil seulement."""
@@ -978,6 +1095,15 @@ class Execution:
             raise ErreurAppareil(str(e), "repartition")
         if not p["possible"]:
             raise ErreurAppareil("même réparti sur ces appareils, le modèle ne tient pas en mémoire", "trop_gros")
+        reglage = None
+        if not r.get("couches"):
+            rtt = [joints[e["id"]]["ms"] for e in etats[1:]]
+            planifier = lambda c: RP.plan(arch_du(modele), modele["taille_octets"], r["contexte"], r["type_k"], profils,  # noqa: E731
+                                          r["micro_lot"], r["flash"], None, manuel=c, rtt_ms=rtt)
+            p, reglage = self._regler_plan(appareil_id, modele_id, "prima", p, planifier, regler)
+            self._annoncer_couches(appareil_id, p)
+            if p.get("reglage"):
+                await ctx.evenement({"type": "etape", "etape": "repartition", "detail": p["reglage"]})
         # rangs : le principal d'abord, puis les aides qui portent des couches (un rang sans couche bloquerait l'anneau)
         rangs = [(etats[0], p["appareils"][0]["couches"])] + [(e, l["couches"]) for e, l in zip(etats[1:], p["appareils"][1:])
                                                                 if l["couches"]]
@@ -988,7 +1114,7 @@ class Execution:
         plan = {**p, "moteur": "prima.cpp", "ngl": 0}
         utilises = []
         self.repartitions[appareil_id] = {"aides": utilises, "demandes": sorted(aides), "modele": modele_id, "reglages": r,
-                                          "estimation": est, "plan": plan, "moteur": "prima.cpp"}
+                                          "estimation": est, "plan": plan, "moteur": "prima.cpp", "reglage": reglage}
         self.streaming.pop(appareil_id, None)
         self.c.definir_activite(appareil_id, "chargement", modele_id, ctx.id)
         chemin = "{MODELES}/" + chemin_sur_appareil(modele)
@@ -1002,6 +1128,11 @@ class Execution:
                     await self.envoyer(ctx, e["id"], modele_id, projecteur=False)
             await ctx.evenement({"type": "etape", "etape": "repartition",
                                  "detail": "anneau prima.cpp : " + ", ".join(f"{e['nom']} {c} couches" for e, c in rangs)})
+            # l'ancienne tête d'abord : ZeroMQ la reconnecterait aux nouveaux rangs, et son signal d'arrêt, envoyé
+            # dans l'anneau quand elle s'arrête, tuerait le nouveau rang pendant la première réponse (vu le 28/12/2026)
+            tete = (self.c.liens.get(appareil_id).moteur if self.c.liens.get(appareil_id) else None) or {}
+            if tete.get("etat") in ("pret", "demarrage"):
+                await self.c.appeler(appareil_id, "moteur.arreter", {}, delai=30)
             for rang in range(len(rangs) - 1, 0, -1):     # les derniers rangs d'abord : ils attendent la tête
                 e = rangs[rang][0]
                 mat = e.get("materiel") or {}
@@ -1182,7 +1313,7 @@ class Execution:
                                       prefill=mesures.get("prefill_tokens_s"), n_gen=mesures.get("tokens_generes"),
                                       n_prompt=mesures.get("tokens_prompt"), temp_c=mesures.get("temp_max_c"),
                                       degrade=int(degrade), reparti=int(appareil_id in self.repartitions),
-                                      moteur=self._version_moteur(appareil_id))
+                                      moteur=self._version_moteur(appareil_id), couches=self._couches_chargees(appareil_id))
         self.recaler_rendement(appareil_id)
         self.c.derives[appareil_id] = AN.deriver(self.stockage.vitesses(appareil_id, 400))
 
@@ -1491,20 +1622,81 @@ class Execution:
             streaming: le plan en streaming quand il serait possible mais n'est pas demandé, couches: par edge de ids}.
         manuel : {id d'edge: couches} choisies par l'utilisateur, à la place de la répartition recommandée."""
         liste = self.candidats_groupe(groupe_id, modele_id)
+        return self._bilan([c["id"] for c in liste if c["en_ligne"]], modele_id, streaming, manuel)
+
+    def aides_automatiques(self, d):
+        """Discussion sur un seul edge : None si rien ne change (aides choisis à la main, streaming demandé, modèle qui tient
+        seul ou découpage impossible) ; [] si des aides ajoutés automatiquement ne servent plus (le modèle tient de
+        nouveau seul) ; sinon [edge, aides...] choisis par _bilan, l'edge de la discussion restant le principal."""
+        reglages = d.get("reglages") or {}
+        if reglages.get("streaming") or (reglages.get("aides") and not reglages.get("aides_auto")):
+            return None
+        modele = self.stockage.modele(d["modele"])
+        if not modele:
+            return None
+        try:
+            self.reglages_complets(d["appareil"], modele, {})
+            return [] if reglages.get("aides_auto") else None
+        except ErreurAppareil as e:
+            if e.code != "trop_gros":
+                return None
+        autres = [i for i in self.edges_en_ligne() if i != d["appareil"]]
+        if not autres:
+            return None
+        b = self._bilan([d["appareil"], *autres], d["modele"], principal=d["appareil"])
+        return b["ids"] if b.get("ids") and b["ids"][0] == d["appareil"] else None
+
+    def apercu_decoupage(self, appareil_id, modele_id):
+        """Ce que fera la discussion si le modèle ne tient pas sur cet edge : {ids, noms, couches, tokens_s, annonces},
+        ids None si aucun découpage n'est possible (les annonces disent pourquoi) ; seul=True s'il tient finalement sur
+        l'edge (moteur récent sur le processeur, qui laisse plus de mémoire que l'ancien moteur CUDA)."""
+        modele = self.stockage.modele(modele_id)
+        try:
+            self.reglages_complets(appareil_id, modele, {})
+            return {"ids": None, "seul": True, "noms": [], "couches": None, "tokens_s": None, "annonces": []}
+        except ErreurAppareil:
+            pass
+        b = self._bilan([appareil_id, *[i for i in self.edges_en_ligne() if i != appareil_id]], modele_id, principal=appareil_id)
+        ids = b.get("ids") if b.get("ids") and b["ids"][0] == appareil_id else None
+        couches = b.get("couches") if ids else None
+        regle = None
+        # déjà chargé sur ces edges : les couches réglées par la mesure, pas la répartition prédite
+        rep = self._decoupage_vivant(appareil_id)
+        if ids and rep and rep.get("modele") == modele_id:
+            lignes = [x for x in (rep.get("plan") or {}).get("appareils") or [] if x["couches"]]
+            if [x["id"] for x in lignes] == ids:
+                couches, regle = [x["couches"] for x in lignes], (rep.get("plan") or {}).get("reglage")
+        return {"ids": ids, "noms": [(self.c.etat(i) or {}).get("nom") or i for i in ids or []], "couches": couches,
+                "tokens_s": ((b.get("plan") or {}).get("vitesse") or {}).get("tokens_s") if ids else None,
+                "regle": regle, "annonces": b.get("annonces") or []}
+
+    def edges_en_ligne(self):
+        """Tous les edges approuvés et en ligne : le découpage automatique d'une discussion sur un seul edge y puise."""
+        return [e["id"] for e in self.c.etats() if e.get("statut") == "approuve" and e.get("en_ligne")]
+
+    def _bilan(self, membres, modele_id, streaming=False, manuel=None, principal=None):
+        """bilan_decoupage sur une liste d'edges en ligne. Sans répartition manuelle, les edges sont CHOISIS : parmi les
+        ensembles où le modèle tient en mémoire, le plus rapide prévu (repartition.meilleur_ensemble : le plus rapide
+        rempli d'abord, les edges inutiles laissés de côté). principal : edge imposé pour écrire la réponse."""
         modele = self.stockage.modele(modele_id)
         rien = lambda *textes, plan=None: {"ids": None, "plan": plan, "annonces": list(textes)}  # noqa: E731
         if not (modele.get("architecture") or {}).get("num_layers"):
             return rien("Ce modèle ne se découpe pas : son nombre de couches est inconnu.")
-        etats = [self.c.etat(c["id"]) for c in liste if c["en_ligne"]]
+        etats = [e for i in membres if (e := self.c.etat(i)) and e.get("en_ligne")]
         if len(etats) < 2:
-            return rien("Il faut au moins deux edges du groupe en ligne pour découper le modèle.")
-        etats.sort(key=lambda e: -RP.profil(e)["utilisable"])
+            return rien("Il faut au moins deux edges en ligne pour découper le modèle.")
+        etats.sort(key=lambda e: (e["id"] != principal, -RP.profil(e)["utilisable"]))
+        voulu = None
+        if not manuel:
+            choisis = self._choisir_edges(etats, modele, principal)
+            if choisis:
+                etats = choisis
         problemes = RP.verifier(etats[0], etats[1:])
         if problemes:
             return rien(*problemes)
         variantes = RP.moteurs_du_groupe(etats)[0]
         profils = [RP.profil(e, variantes.get(e["id"]) == MO.GROUPE) for e in etats]
-        voulu = None
+        auto = not manuel
         if manuel:
             if not set(manuel) <= {e["id"] for e in etats}:
                 return rien("La répartition choisie compte un edge hors ligne ou hors du groupe.")
@@ -1521,7 +1713,7 @@ class Execution:
                 return None         # même le streaming est refusé (fichier plus grand que le disque du principal)
             p = RP.plan(arch_du(modele), modele["taille_octets"], r.get("contexte", 4096), r.get("type_k", "f16"),
                         profils, r.get("micro_lot", 512), r.get("flash", False), manuel=voulu,
-                        disque_go_s=debit_disque(etats[0]) if en_streaming else None)
+                        disque_go_s=debit_disque(etats[0]) if en_streaming else None, rapide_d_abord=auto)
             # le principal lit sur son disque : même recalage que seul (lectures dispersées mesurées sur cet appareil)
             k = self.calibrage_streaming(etats[0]["id"]) if p.get("streaming") else None
             if k and (p.get("vitesse") or {}).get("tokens_s"):
@@ -1553,6 +1745,29 @@ class Execution:
         ids = [etats[0]["id"]] + [e["id"] for e, ligne in zip(etats[1:], p["appareils"][1:]) if ligne["couches"]]
         return {"ids": ids if len(ids) > 1 else None, "plan": p, "annonces": textes,
                 "couches": [x["couches"] for x in p["appareils"] if x["couches"]]}
+
+    def _choisir_edges(self, etats, modele, principal=None):
+        """Les edges du découpage le plus rapide prévu (principal d'abord), ou None si aucun ensemble ne porte le modèle
+        en mémoire (le streaming garde alors tous les edges). Chaque ensemble est planifié avec ses propres réglages."""
+        par_id = {e["id"]: e for e in etats}
+
+        def planifier(liste):
+            sous = [par_id[x["id"]] for x in liste]
+            if RP.verifier(sous[0], sous[1:]):
+                return None
+            variantes = RP.moteurs_du_groupe(sous)[0]
+            profils = [RP.profil(e, variantes.get(e["id"]) == MO.GROUPE) for e in sous]
+            try:
+                r = self.reglages_complets(sous[0]["id"], modele, {"aides": [e["id"] for e in sous[1:]]})
+            except (ErreurAppareil, AttributeError, KeyError):
+                return None
+            try:
+                return RP.plan(arch_du(modele), modele["taille_octets"], r.get("contexte", 4096), r.get("type_k", "f16"),
+                               profils, r.get("micro_lot", 512), r.get("flash", False), rapide_d_abord=True)
+            except RP.ErreurRepartition:
+                return None
+        liste, _plan = RP.meilleur_ensemble([RP.profil(e) for e in etats], planifier, principal)
+        return [par_id[x["id"]] for x in liste] if liste else None
 
     def decoupage_groupe(self, groupe_id, modele_id, streaming=False):
         """[principal, aides...] si le groupe peut découper le modèle (en streaming : [principal] seul si aucun aide ne
@@ -1613,6 +1828,12 @@ class Execution:
             decoupe, couches_voulues = b["ids"], b["couches"]
         else:
             decoupe = self.decoupage_groupe(groupe_id, d["modele"], bool((d["reglages"] or {}).get("streaming"))) if decouper else None
+        # un seul edge choisi et un modèle trop gros pour lui : les autres edges en ligne l'aident, choisis tout seuls
+        auto_aides = False
+        if not groupe_id:
+            decoupe_auto = self.aides_automatiques(d)
+            if decoupe_auto is not None:
+                decoupe, auto_aides = decoupe_auto or None, True
         premier = decoupe[:1] if decoupe else self._ordre(d, groupe_id, [])      # refuse tout de suite si personne ne peut répondre
         if not premier:
             raise ErreurAppareil(self.pourquoi_personne(groupe_id, d["modele"], bool((d["reglages"] or {}).get("streaming"))), "hors_ligne")
@@ -1623,10 +1844,12 @@ class Execution:
 
         async def travail(ctx):
             reglages = d["reglages"] or {}
-            if groupe_id:      # le découpage se décide à chaque réponse : on oublie celui de la précédente
-                reglages = {k: v for k, v in reglages.items() if k not in ("aides", "couches")}
+            if groupe_id or auto_aides:      # le découpage se décide à chaque réponse : on oublie celui de la précédente
+                reglages = {k: v for k, v in reglages.items() if k not in ("aides", "couches", "aides_auto")}
                 if decoupe:
                     reglages["aides"] = decoupe[1:]
+                    if auto_aides:
+                        reglages["aides_auto"] = True
                 if couches_voulues and len(decoupe) > 1:
                     reglages["couches"] = couches_voulues
                 # écrit avant le chargement (qui peut être long) : le panneau montre tout de suite les edges concernés
@@ -1712,7 +1935,8 @@ class Execution:
             r["mesures"]["chargement_s"] = dem.get("chargement_s")
             # moteur choisi pour cette réponse (choix_moteur) et version de llama.cpp qui a tourné
             if (cm := getattr(self, "choix_moteurs", {}).get(appareil)):
-                r["mesures"]["moteur_ia"] = {"nom": cm["nom"], "raison": cm["raison"], "mur": cm["mur"], "source": cm["source"],
+                raison = f"{cm['raison']} · {cm['couches']}" if cm.get("couches") else cm["raison"]
+                r["mesures"]["moteur_ia"] = {"nom": cm["nom"], "raison": raison, "mur": cm["mur"], "source": cm["source"],
                                              "repli": CM.MOTEURS[cm["repli"]]["nom"] if cm.get("repli") else None,
                                              "ecartes": cm["ecartes"], "version": self._version_moteur(appareil)}
             if groupe_id:

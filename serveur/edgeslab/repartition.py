@@ -96,11 +96,13 @@ def verifier(principal, aides):
 
 
 def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=True, compat=None, manuel=None, rtt_ms=None,
-         disque_go_s=None):
+         disque_go_s=None, rapide_d_abord=False):
     """appareils : [{id, nom, utilisable, bande_passante_go_s?, rendement?}], le principal en premier.
     manuel : couches voulues par appareil (même ordre, somme = nombre de couches) à la place de la répartition
     recommandée, qui est toujours calculée et renvoyée (« recommande »).
     rtt_ms : latence aller-retour mesurée du principal vers chaque aide (même ordre que les aides).
+    rapide_d_abord : répartition recommandée = le plus rapide rempli d'abord (choix automatique des appareils), au lieu
+    du prorata de la mémoire (aides choisis à la main : chacun reçoit sa part).
     disque_go_s : débit du disque du principal ; donné, un modèle trop gros pour la mémoire du groupe peut tourner en
     streaming : chaque aide garde en mémoire les couches qu'il peut porter, le principal lit les autres sur son disque.
     -> couches par appareil, -ngl et -ts pour llama-server, mémoire ≈ par appareil, verdicts, vitesse prédite."""
@@ -138,6 +140,17 @@ def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=
             rapide[i] = min(maxi[i], reste)
             reste -= rapide[i]
 
+    # un seul flux de tokens traverse les couches l'une après l'autre : le plus rapide rempli d'abord écrit plus vite que
+    # le partage au prorata de la mémoire, et laisse sans couche (donc hors du découpage) les appareils lents inutiles.
+    # Le principal garde au moins une couche : il écrit la réponse (RPC) ou ouvre l'anneau (prima.cpp).
+    if rapide_d_abord and rapide and not rapide[0]:
+        j = max((k for k in range(1, len(rapide)) if rapide[k]), key=lambda k: (-debits[k], k), default=None)
+        if j is not None and maxi[0] >= 1:
+            rapide[j] -= 1
+            rapide[0] = 1
+    if rapide_d_abord and rapide and rapide[0]:
+        recommande = list(rapide)
+
     if manuel is not None:
         if len(manuel) != len(appareils) or any(not isinstance(x, int) or isinstance(x, bool) or x < 0 for x in manuel):
             raise ErreurRepartition("répartition manuelle invalide : un nombre de couches par appareil")
@@ -166,6 +179,106 @@ def plan(arch, poids_octets, contexte, type_kv, appareils, micro_lot=512, flash=
     return {"possible": possible, "couches": L, "par_couche": int(par_couche), "ngl": sum(aides), "ts": aides, "manuel": manuel is not None, "rapide": rapide,
             "total": sum(x["memoire"] for x in lignes), "seul": est["total"], "appareils": lignes,
             "vitesse": vitesse(appareils, couches, lus_couche, rtt_ms)}
+
+
+MAX_RECHERCHE = 5      # au-delà, on garde tous les appareils : 5 appareils = 5 principaux × 15 ensembles d'aides
+
+
+def meilleur_ensemble(profils, planifier, principal=None):
+    """Choisit les appareils d'un découpage, comme l'ordonnanceur de prima.cpp qui retire les appareils inutiles : parmi
+    les ensembles d'au moins deux appareils où le modèle tient, celui dont la vitesse prédite est la plus haute ; à
+    vitesse égale ou inconnue, le moins d'appareils (moins d'allers-retours réseau), puis le plus de mémoire.
+    profils : [{id, utilisable, ...}] ; planifier(liste, principal d'abord) -> plan de `plan`, ou None si refusé ;
+    principal : id imposé (l'appareil choisi dans la discussion). -> (liste, plan) ou (None, None)."""
+    if len(profils) > MAX_RECHERCHE:
+        return None, None
+    # le principal calcule aussi la couche de sortie (aussi grosse que les embeddings), que la vitesse prédite ne compte
+    # pas : sans principal imposé, il est pris parmi les appareils les plus rapides
+    debit = lambda p: (p.get("bande_passante_go_s") or 0) * (p.get("rendement") or 0.45)  # noqa: E731
+    haut = max((debit(p) for p in profils), default=0)
+    principaux = [p for p in profils if p["id"] == principal] if principal else \
+        [p for p in profils if debit(p) >= haut] or list(profils)
+    meilleur, cle_meilleure = (None, None), None
+    vus = set()
+    for p0 in principaux:
+        autres = [p for p in profils if p["id"] != p0["id"]]
+        for masque in range(1, 2 ** len(autres)):
+            aides = sorted((a for i, a in enumerate(autres) if masque >> i & 1), key=lambda a: -a["utilisable"])
+            liste = [p0] + aides
+            plan_ = planifier(liste)
+            if not plan_ or not plan_.get("possible"):
+                continue
+            # les appareils sans couche ne participent pas : l'ensemble réel est plus petit
+            gardes = tuple(a["id"] for a, x in zip(liste, plan_["appareils"]) if x["couches"] or a is p0)
+            if gardes in vus or len(gardes) < 2:
+                continue
+            vus.add(gardes)
+            if len(gardes) < len(liste):
+                liste = [a for a in liste if a["id"] in gardes]
+                plan_ = planifier(liste)
+                if not plan_ or not plan_.get("possible"):
+                    continue
+            v = (plan_.get("vitesse") or {}).get("tokens_s")
+            cle = (v is not None, v or 0, -len(gardes), sum(a["utilisable"] for a in liste))
+            if cle_meilleure is None or cle > cle_meilleure:
+                cle_meilleure, meilleur = cle, (liste, plan_)
+    return meilleur
+
+
+MESURES_COUCHES = 3     # réponses mesurées par répartition essayée
+GAIN_COUCHES = 0.05     # une autre répartition remplace la recommandée si elle écrit au moins 5 % plus vite
+MAX_ESSAIS_COUCHES = 6  # répartitions essayées au plus, la recommandée comprise
+
+
+def texte_couches(ids, couches):
+    """Clé rangée avec chaque vitesse d'un découpage : « id:24,id:4 »."""
+    return ",".join(f"{i}:{c}" for i, c in zip(ids, couches))
+
+
+def lire_couches(texte, ids):
+    """Couches dans l'ordre de ids depuis texte_couches, ou None si ce n'est pas le même ensemble d'edges."""
+    try:
+        d = {i: int(c) for i, c in (x.rsplit(":", 1) for x in (texte or "").split(",") if x)}
+    except ValueError:
+        return None
+    return tuple(d[i] for i in ids) if d and set(d) == set(ids) else None
+
+
+def voisins_couches(couches):
+    """Répartitions voisines : un pas de couches (un huitième du modèle, au moins une) passé du principal à un aide, ou
+    d'un aide au principal. Le principal garde au moins une couche."""
+    pas = max(1, round(sum(couches) / 8))
+    sortie = []
+    for j in range(1, len(couches)):
+        for de, vers in ((0, j), (j, 0)):
+            if couches[de] - pas >= (1 if de == 0 else 0):
+                c = list(couches)
+                c[de] -= pas
+                c[vers] += pas
+                sortie.append(tuple(c))
+    return sortie
+
+
+def reglage_couches(mesures, base, faisable):
+    """Réglage des couches d'un découpage par la mesure, comme l'auto-optimisation d'un edge seul : la répartition
+    prédite (base) est mesurée, puis ses voisines, et la meilleure mesurée devient le nouveau point de départ (montée
+    pas à pas). mesures : {couches: [tokens/s]} ; faisable(couches) -> bool (le modèle tient sur chaque edge).
+    -> (couches, "essai" | "garde", n mesures déjà faites pour un essai, médiane de la gardée)."""
+    med = lambda v: sorted(v)[len(v) // 2]  # noqa: E731
+    pleines = {k: med(v) for k, v in mesures.items() if len(v) >= MESURES_COUCHES}
+    if not pleines:
+        return base, "essai", len(mesures.get(base, [])), None
+    # point de départ : la recommandée, sauf si une autre mesurée écrit nettement plus vite. La recommandée bouge un
+    # peu avec la mémoire libre : si elle n'a pas encore été mesurée, on repart des répartitions déjà mesurées
+    actuel = base if base in pleines else max(pleines, key=pleines.get)
+    meilleure = max(pleines, key=pleines.get)
+    if meilleure != actuel and pleines[meilleure] >= pleines[actuel] * (1 + GAIN_COUCHES):
+        actuel = meilleure
+    if len(pleines) < MAX_ESSAIS_COUCHES:
+        for v in voisins_couches(actuel):
+            if v not in pleines and faisable(v):
+                return v, "essai", len(mesures.get(v, [])), None
+    return actuel, "garde", None, pleines[actuel]
 
 
 def _plan_streaming(arch, poids_octets, est, appareils, maxi, embeddings, fixes, par_couche, lus_couche, rtt_ms, disque_go_s,
@@ -251,8 +364,8 @@ def annonces(p, variantes=None, accelerations=None, lents=(), format_=None):
         elif i and a["couches"] < 0.15 * L:
             textes.append(f"{a['nom']} ne prendra que {a['couches']} couche(s) sur {L} : peu de mémoire gagnée, et le réseau ralentit chaque token.")
         if (variantes or {}).get(a["id"]) == MO.GROUPE and (accelerations or {}).get(a["id"]) == "cuda":
-            textes.append(f"{a['nom']} : le découpage utilise le moteur de groupe, sur le processeur et sans CUDA. "
-                          f"Les réponses seront nettement plus lentes que sur {a['nom']} seul.")
+            textes.append(f"{a['nom']} : le découpage utilise le moteur de groupe, sur le processeur et sans CUDA ; "
+                          f"chaque couche y calcule plus lentement que sur son GPU.")
     if lents and format_ and format_ not in O.FORMATS_ACCELERES_SANS_DOTPROD:
         textes.append(f"{', '.join(lents)} : processeur sans DotProd, llama.cpp n'y accélère pas le {format_}. "
                       "La version Q4_0 du même modèle devrait y calculer plus vite.")

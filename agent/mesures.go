@@ -270,8 +270,13 @@ func frequences() (int, int) {
 }
 
 func rss(pid int) int64 {
+	return champStatus(pid, "VmRSS:")
+}
+
+// champStatus : une ligne en kB de /proc/<pid>/status (VmRSS, RssAnon…), en octets ; 0 si absente
+func champStatus(pid int, champ string) int64 {
 	for _, l := range strings.Split(lireFichier("/proc/"+strconv.Itoa(pid)+"/status"), "\n") {
-		if strings.HasPrefix(l, "VmRSS:") {
+		if strings.HasPrefix(l, champ) {
 			f := strings.Fields(l)
 			if len(f) >= 2 {
 				v, _ := strconv.ParseInt(f[1], 10, 64)

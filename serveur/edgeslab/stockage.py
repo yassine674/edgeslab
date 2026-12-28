@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS vitesses (                -- vitesses mesurées à ch
     degrade INTEGER NOT NULL DEFAULT 0,   -- mémoire pleine, bridage ou moteur tué pendant la mesure : ne sert pas au calibrage
     reparti INTEGER NOT NULL DEFAULT 0,
     moteur TEXT,                          -- variante:version de llama.cpp (dérive après une mise à jour)
+    couches TEXT,                         -- découpage : couches de chaque edge (« id:24,id:4 »), pour le réglage mesuré
     cree REAL NOT NULL
 );
 CREATE TABLE IF NOT EXISTS reglages_appliques (      -- réglages recommandés par l'auto-optimisation, appliqués par l'utilisateur
@@ -184,6 +185,9 @@ class Stockage:
             # version 1.9.10 : moteur (variante et version de llama.cpp) de chaque vitesse : une dérive datée d'une mise à jour
             if "moteur" not in {r[1] for r in c.execute("PRAGMA table_info(vitesses)")}:
                 c.execute("ALTER TABLE vitesses ADD COLUMN moteur TEXT")
+            # version 1.10.7 : couches de chaque edge d'un découpage, pour comparer les répartitions mesurées
+            if "couches" not in {r[1] for r in c.execute("PRAGMA table_info(vitesses)")}:
+                c.execute("ALTER TABLE vitesses ADD COLUMN couches TEXT")
             # version 1.9.4 : brouillon du décodage spéculatif
             if "brouillon" not in {r[1] for r in c.execute("PRAGMA table_info(modeles)")}:
                 c.execute("ALTER TABLE modeles ADD COLUMN brouillon TEXT")

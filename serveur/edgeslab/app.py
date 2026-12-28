@@ -633,6 +633,14 @@ async def api_groupes():
     return [_groupe_vue(g) for g in etat.stockage.groupes()]
 
 
+@app.get("/api/decoupage_auto")
+async def api_decoupage_auto(appareil: str, modele: str):
+    """Découpage automatique prévu quand le modèle ne tient pas sur cet edge seul (edges choisis par EdgesLab)."""
+    if not etat.stockage.modele(modele) or not etat.concentrateur.etat(appareil):
+        raise HTTPException(404, "modèle ou appareil introuvable")
+    return etat.execution.apercu_decoupage(appareil, modele)
+
+
 @app.get("/api/groupes/{id_}")
 async def api_groupe(id_: str, modele: str | None = None, streaming: bool = False, couches: str | None = None, explorer: bool = False):
     """couches : répartition choisie à la main, JSON {id d'edge: nombre de couches}."""
