@@ -1,0 +1,127 @@
+import asyncio
+import json
+import struct
+import time
+
+import pytest
+
+from edgeslab import entrainement as ENT
+from edgeslab.stockage import Stockage
+
+SFT = '{"conversations": [{"role": "user", "content": "Who are you?"}, {"role": "assistant", "content": "The EdgesLab assistant."}]}\n'
+DPO = '{"chosen": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello!"}], "rejected": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "No."}]}\n'
+
+
+def petit_gguf():
+    def chaine(t):
+        b = t.encode()
+        return struct.pack("<Q", len(b)) + b
+    return (b"GGUF" + struct.pack("<IQQ", 3, 0, 2) + chaine("general.architecture") + struct.pack("<I", 8) + chaine("qwen3")
+            + chaine("qwen3.block_count") + struct.pack("<I", 4) + struct.pack("<I", 8))
+
+
+class FauxStock:
+    def __init__(self, racine):
+        self.modeles_dir = racine / "modeles"
+
+
+class FauxCtx:
+    def __init__(self):
+        self.evenements, self.valeurs = [], []
+
+    async def evenement(self, ev):
+        self.evenements.append(ev)
+
+    async def progression(self, v, message=None, force=False):
+        self.valeurs.append(v)
+
+
+class FauxTaches:
+    def __init__(self):
+        self.lancees = []
+
+    def lancer(self, type_, fabrique, **_):
+        self.lancees.append(fabrique)
+        return f"t{len(self.lancees)}"
+
+    def annuler(self, id_):
+        return True
+
+
+@pytest.fixture
+def atelier(tmp_path):
+    s = Stockage(tmp_path / "t.db")
+    a = ENT.Atelier(s, FauxStock(tmp_path), FauxTaches(), tmp_path / "entrainement")
+    a.base.parent.mkdir(parents=True)
+    a.base.write_bytes(b"x")
+    (a.racine / "vivant.json").write_text(json.dumps({"t": time.time(), "fils": 8}))
+    return s, a
+
+
+def test_verifier_donnees():
+    assert ENT.verifier_donnees(SFT * 3, "lora") == 3
+    assert ENT.verifier_donnees(DPO, "dpo") == 1
+    with pytest.raises(ValueError):
+        ENT.verifier_donnees(SFT, "dpo")
+    with pytest.raises(ValueError):
+        ENT.verifier_donnees("pas du json\n", "lora")
+    with pytest.raises(ValueError):
+        ENT.verifier_donnees("", "sft")
+
+
+def test_lancer_refuse_sans_base_ou_sans_atelier(atelier):
+    s, a = atelier
+    (a.racine / "vivant.json").write_text(json.dumps({"t": time.time() - 60}))
+    with pytest.raises(ENT.ErreurAtelier) as e:
+        a.lancer("x", "lora", SFT, {})
+    assert e.value.code == "arrete"
+    a.base.unlink()
+    with pytest.raises(ENT.ErreurAtelier) as e:
+        a.lancer("x", "lora", SFT, {})
+    assert e.value.code == "base"
+
+
+def test_lancer_suivre_et_ranger_le_modele(atelier):
+    s, a = atelier
+    id_, tache = a.lancer("Assistant labo", "lora", SFT * 4, {"passes": 99, "lr": None})
+    dossier = a.travaux / id_
+    demande = json.loads((dossier / "demande.json").read_text())
+    assert demande == {"methode": "lora", "passes": 50, "lr": 5e-4}
+    assert json.loads((a.travaux / a.lancer("y", "dpo", DPO, {})[0] / "demande.json").read_text())["passes"] is None
+    assert (dossier / "donnees.jsonl").read_text().count("\n") == 4
+    # l'atelier écrit sa progression, puis le GGUF
+    (dossier / "modele.gguf").write_bytes(petit_gguf())
+    lignes = [{"type": "etape", "etape": "avant"},
+              {"type": "perte", "pas": 1, "total": 2, "passe": 1, "perte": 2.0, "reste_s": 5},
+              {"type": "perte", "pas": 2, "total": 2, "passe": 1, "perte": 1.0, "reste_s": 0},
+              {"type": "fin", "resultat": {"gguf": "modele.gguf", "essai": [], "duree_s": 3}}]
+    (dossier / "progres.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lignes))
+    ctx = FauxCtx()
+    r = asyncio.run(a.suivre(ctx, id_))
+    assert r["modele"] == "edgeslab/minimind-3-assistant-labo:Q8_0"
+    e = s.entrainement(id_)
+    assert e["etat"] == "termine" and e["courbe"] == [[1, 2.0], [2, 1.0]] and e["modele"] == r["modele"]
+    m = s.modele(r["modele"])
+    assert m["origine"] == "entrainement" and m["architecture"]["architecture"] == "qwen3" and m["architecture"]["num_layers"] == 8
+    assert [ev["type"] for ev in ctx.evenements] == ["etape", "perte", "perte"]
+    # même nom une seconde fois : un autre modèle, l'ancien reste
+    id2, _ = a.lancer("Assistant labo", "lora", SFT, {})
+    (a.travaux / id2 / "modele.gguf").write_bytes(petit_gguf())
+    (a.travaux / id2 / "progres.jsonl").write_text(json.dumps({"type": "fin", "resultat": {"gguf": "modele.gguf"}}) + "\n")
+    assert asyncio.run(a.suivre(FauxCtx(), id2))["modele"] == "edgeslab/minimind-3-assistant-labo-2:Q8_0"
+
+
+def test_erreur_de_l_atelier_remonte(atelier):
+    s, a = atelier
+    id_, _ = a.lancer("x", "sft", SFT, {})
+    (a.travaux / id_ / "progres.jsonl").write_text(json.dumps({"type": "erreur", "message": "plus de mémoire"}) + "\n")
+    with pytest.raises(ENT.ErreurAtelier):
+        asyncio.run(a.suivre(FauxCtx(), id_))
+    assert s.entrainement(id_)["etat"] == "erreur" and "mémoire" in s.entrainement(id_)["erreur"]
+
+
+def test_supprimer_retire_le_dossier(atelier):
+    s, a = atelier
+    id_, _ = a.lancer("x", "lora", SFT, {})
+    a.supprimer(id_)
+    assert not (a.travaux / id_).exists() and s.entrainement(id_) is None

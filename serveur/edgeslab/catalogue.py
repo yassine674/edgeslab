@@ -27,6 +27,14 @@ CATEGORIES = {
     "image": "image-text-to-text",
     "embeddings": "feature-extraction",
 }
+def categorie_de(depot, tache):
+    """Catégorie d'un dépôt : par sa tâche Hugging Face, sinon par son nom (les dépôts GGUF de modèles d'embeddings,
+    comme ggml-org/embeddinggemma-300M-GGUF, n'ont souvent pas de tâche)."""
+    if tache in TACHE_VERS_CATEGORIE:
+        return TACHE_VERS_CATEGORIE[tache]
+    return "embeddings" if re.search(r"(?i)embed|bge-|e5-|minilm|nomic-embed|gte-", depot) else "texte"
+
+
 TACHE_VERS_CATEGORIE = {"text-generation": "texte", "image-text-to-text": "image", "feature-extraction": "embeddings",
                         "sentence-similarity": "embeddings", "text2text-generation": "texte"}
 
@@ -520,7 +528,7 @@ class Catalogue:
             arch = resultats[0]
         return {
             "depot": depot, "auteur": depot.split("/")[0], "base": base,
-            "categorie": TACHE_VERS_CATEGORIE.get(infos.get("pipeline_tag"), "texte"),
+            "categorie": categorie_de(depot, infos.get("pipeline_tag")),
             "telechargements": infos.get("downloads", 0), "likes": infos.get("likes", 0),
             "protege": bool(infos.get("gated")), "modifie": infos.get("lastModified"),
             "licence": carte.get("license") or next((t.split(":", 1)[1] for t in tags if t.startswith("license:")), None),

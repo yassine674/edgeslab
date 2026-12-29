@@ -164,6 +164,7 @@ const EN: Record<string, string> = {
   "Envoi du modèle": "Sending the model",
   "Préparation du moteur": "Preparing the engine",
   "Chargement du modèle": "Loading the model",
+  "Recherche dans les documents": "Searching the documents",
   Génération: "Generating",
   "tokens/s": "tokens/s",
   "Premier mot": "First token",

@@ -82,6 +82,7 @@ class Connexions:
         self.stockage = stockage
         self.moteurs_pc = {m.url: m for m in moteurs_pc if m.disponible()}
         self.taches = taches
+        self.documents = None    # documents.Documents, branché par app.py
         self.http = httpx.AsyncClient(timeout=httpx.Timeout(6, read=600), follow_redirects=True)
         self.en_cours = {}       # connexion -> requêtes envoyées par EdgesLab en ce moment
 
@@ -625,6 +626,10 @@ class Connexions:
         async def travail(ctx):
             historique = self.stockage.discussion(discussion_id)["messages"]
             messages = [{"role": m["role"], "content": m["contenu"]} for m in historique if m["role"] in ("user", "assistant")]
+            texte_doc, sources = (await self.documents.enrichir(d.get("reglages"), messages, ctx.evenement)
+                                  if self.documents else (None, []))
+            if texte_doc:
+                messages[-1]["content"] = texte_doc
             await ctx.evenement({"type": "etape", "etape": "generation"})
             ecrit = ["", ""]
 
@@ -638,6 +643,8 @@ class Connexions:
                 if ecrit[0].strip():
                     self.stockage.ajouter_message(discussion_id, "assistant", ecrit[0], {"interrompu": "arrêtée", "raisonnement": ecrit[1] or None})
                 raise
+            if sources:
+                r["mesures"]["sources"] = sources
             id_msg = self.stockage.ajouter_message(discussion_id, "assistant", r["texte"],
                                                    {**r["mesures"], "raisonnement": r["raisonnement"] or None})
             return {"message": id_msg, "mesures": r["mesures"]}

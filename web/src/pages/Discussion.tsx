@@ -2,7 +2,7 @@ import { LogoAppareil, LogoMoteur } from "../components/Logos";
 import { grouperParMachine, libelleMoteur, machineConnexion, MarqueConnexion, nomConnexion, ouvrirConnexion, useConnexions, type Connexion } from "../components/Connexions";
 import { LogoDepot } from "../components/LogoDepot";
 import { ouvrirOnglet } from "../components/Onglets";
-import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, ThumbsDown, ThumbsUp, Trash2, WandSparkles, X, Zap, Download, SquareArrowOutUpRight, SlidersHorizontal } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Copy, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, ThumbsDown, ThumbsUp, Trash2, WandSparkles, X, Zap, Download, SquareArrowOutUpRight, SlidersHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -11,6 +11,7 @@ import { ModeleQuiTient } from "../components/commun";
 import { Techniques } from "../components/Techniques";
 import { DepannageDialogue } from "../components/Depannage";
 import { Dictee } from "../components/Dictee";
+import { ChoixConnaissances, Sources } from "../components/Connaissances";
 import { langueActuelle, t, useLangue } from "../i18n";
 import { attente, depuis, duree, entier, lien, naviguer, nombre, nomModele, octets, sourcePuissance, useRoute } from "../outils";
 import { Trace } from "../components/graphiques";
@@ -24,6 +25,7 @@ const ETAPES: Record<string, string> = {
   moteur: "Préparation du moteur",
   repartition: "Démarrage des appareils aides",
   chargement: "Chargement du modèle",
+  documents: "Recherche dans les documents",
   generation: "Génération",
 };
 
@@ -347,6 +349,7 @@ function NouvelleDiscussion() {
   const [envoi, setEnvoi] = useState(false);
   const [texte, setTexte] = useState("");
   const [temporaire, setTemporaire] = useState(false);
+  const [collections, setCollections] = useState<string[]>([]);    // documents consultés (RAG), menu +
   const { ouvert: plus, setOuvert: setPlus, ref: refPlus } = useMenu();
   const [compat, setCompat] = useState<Record<string, any> | null>(null);
   const [groupes, setGroupes] = useState<any[]>([]);
@@ -447,7 +450,7 @@ function NouvelleDiscussion() {
     if (pret && cnx) {
       setEnvoi(true);
       try {
-        const d = await api<any>("/api/discussions", { corps: { appareil: `cnx:${cnx.connexion}`, modele: cnx.id, reglages: temporaire ? { temporaire: true } : {} } });
+        const d = await api<any>("/api/discussions", { corps: { appareil: `cnx:${cnx.connexion}`, modele: cnx.id, reglages: { ...(temporaire ? { temporaire: true } : {}), ...(collections.length ? { collections } : {}) } } });
         await api(`/api/discussions/${d.id}/messages`, { corps: { contenu: texte.trim() } });
         naviguer(`/discuter/${d.id}`);
       } catch (e: any) { toast(e.message, "erreur"); setEnvoi(false); }
@@ -460,6 +463,7 @@ function NouvelleDiscussion() {
       const reglages: Record<string, any> = groupe && modeGroupe !== "decouper" ? { mode_groupe: modeGroupe } : enStreaming ? { streaming: true } : {};
       if (speculatif) reglages.speculatif = true;
       if (temporaire) reglages.temporaire = true;
+      if (collections.length) reglages.collections = collections;
       if (groupe && modeGroupe === "decouper" && couches && ordre.length === couches.length)
         reglages.couches_choisies = Object.fromEntries(ordre.map((id, i) => [id, couches[i]]));
       const d = await api<any>("/api/discussions", { corps: groupe ? { groupe: groupe.id, modele: choisi.id, reglages } : { appareil, modele: choisi.id, reglages } });
@@ -567,6 +571,8 @@ function NouvelleDiscussion() {
                       </button>
                       {plus && choisi && (
                         <div className="absolute bottom-10 left-0 z-30 max-h-[60vh] w-[380px] overflow-auto rounded-xl border-[0.5px] border-border bg-popover p-1.5 shadow-xl">
+                          {!image && <ChoixConnaissances choisies={collections} onChange={setCollections} />}
+                          {!image && <div className="my-1 border-t-[0.5px] border-border" />}
                           {!image && enLigne ? (
                             <Techniques modele={choisi} speculatif={speculatif} setSpeculatif={setSpeculatif} brouillonPret={setBrouillonOk}
                               plan={null} />
@@ -891,13 +897,8 @@ function DiscussionOuverte({ id }: { id: string }) {
                 </button>
                 {plus && (
                   <div role="menu" className="absolute bottom-10 left-0 z-30 grid w-[300px] gap-1 rounded-xl border-[0.5px] border-border bg-popover p-1.5 text-popover-foreground shadow-xl">
-                    <div className="flex items-center gap-3 rounded-lg px-2.5 py-2" aria-disabled="true">
-                      <span className="flex size-[30px] shrink-0 items-center justify-center rounded-lg bg-accent text-muted-foreground"><FileText size={16} strokeWidth={1.7} /></span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-[13.5px] font-medium text-muted-foreground">{fr("Joindre un document", "Attach a document")}</span>
-                        <span className="block text-[11.5px] text-muted-foreground">{fr("Bientôt disponible", "Coming soon")}</span>
-                      </span>
-                    </div>
+                    {!estImage && <ChoixConnaissances choisies={d.reglages?.collections ?? []} onChange={(ids) =>
+                      api(`/api/discussions/${id}`, { methode: "PATCH", corps: { reglages: { ...(d?.reglages ?? {}), collections: ids } } }).then(charger, (e) => toast(e.message, "erreur"))} />}
                     {estImage && (
                       <>
                         <div className="gras petit">{fr("Réglages de l'image", "Image settings")}</div>
@@ -1160,6 +1161,7 @@ function Message({ m, appareil, modele, format, derniere, relancer, editeur }: {
             <div className="markdown text-[14px]"><Markdown remarkPlugins={[remarkGfm]}>{retour.correction}</Markdown></div>
           </div>
         ) : null}
+        <Sources sources={x.sources} />
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <div className="-ml-1.5 flex items-center">
             {m.contenu && (

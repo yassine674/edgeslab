@@ -4,6 +4,8 @@ import { Download, MessageSquareText, Pencil, ThumbsDown, ThumbsUp, Trash2 } fro
 import { useEffect, useState } from "react";
 import { api, toast } from "../api";
 import { LogoDepot } from "../components/LogoDepot";
+import { GestionConnaissances } from "../components/Connaissances";
+import { Atelier } from "../components/Atelier";
 import { langueActuelle, useLangue } from "../i18n";
 import { depuis, lien, nomModele } from "../outils";
 
@@ -36,6 +38,10 @@ export function Entrainer() {
               "Under each answer, thumbs up keeps a good answer; thumbs down and the pencil let you write the right one. These examples are used to specialise a model on what you ask it.")}
           </p>
         </header>
+
+        <GestionConnaissances />
+
+        <Atelier exemples={total} />
 
         <section className="grid gap-3">
           <div className="flex flex-wrap items-end justify-between gap-3">

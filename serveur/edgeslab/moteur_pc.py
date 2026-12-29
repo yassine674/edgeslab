@@ -17,6 +17,8 @@ from .stock import VERSION_LLAMA
 VARIANTES = {   # variante -> (port, nom de la connexion, accélération)
     "cpu": (18484, "ce-pc-llama.cpp", "processeur"),
     "vulkan": (18485, "ce-pc-llama.cpp-vulkan", "Vulkan (GPU du PC)"),
+    # modèle d'embeddings pour les documents (documents.py) : pas une connexion, jamais proposé pour discuter
+    "embeddings": (18486, "ce-pc-embeddings", "processeur"),
 }
 # le conteneur est limité à 6 Go (docker-compose.yml) : modèle, cache KV et serveur doivent y tenir
 TAILLE_MAX = int(4.5e9)
@@ -44,6 +46,8 @@ class MoteurPC:
         """Modèles du stock que llama-server peut ouvrir ici : un seul fichier GGUF, présent, assez petit."""
         out = []
         for m in self.stockage.modeles():
+            if (m.get("categorie") == "embeddings") != (self.variante == "embeddings"):
+                continue
             f = m.get("fichiers") or []
             if len(f) != 1 or not str(f[0]).endswith(".gguf") or (m.get("taille_octets") or 0) > TAILLE_MAX:
                 continue
@@ -74,6 +78,10 @@ class MoteurPC:
             args = [str(self.programme), "-m", str(self.stock.chemin(m, 0)), "--host", "127.0.0.1", "--port", str(self.port),
                     "-c", str(CONTEXTE), "-np", "1", "-t", str(max(1, coeurs // 2)), "--no-webui",
                     "-ngl", "99" if self.variante == "vulkan" else "0"]
+            if self.variante == "embeddings":
+                # un texte entier doit tenir dans un lot (-ub) pour être vectorisé ; 2 048 = contexte d'embeddinggemma
+                args[args.index("-c") + 1] = "2048"
+                args += ["--embedding", "-b", "2048", "-ub", "2048"]
             journal = open(Path(os.environ.get("EDGESLAB_DONNEES", "/donnees")) / f"moteur_pc_{self.variante}.log", "ab")
             self.proc = await asyncio.create_subprocess_exec(*args, stdout=journal, stderr=journal,
                                                              env={**os.environ, "LD_LIBRARY_PATH": str(self.programme.parent)})

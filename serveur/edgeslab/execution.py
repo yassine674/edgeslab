@@ -167,6 +167,7 @@ class Execution:
         self.c = concentrateur
         self.stock = stock
         self.taches = taches
+        self.documents = None    # documents.Documents, branché par app.py : connaissances consultées (RAG)
         self.repartitions = {}   # principal -> {aides, demandes, modele, reglages, estimation, plan}
         self._chargements = {}   # id appareil -> verrou : un seul chargement de modèle à la fois
         self._pre = {}           # id modèle du stock -> découpeur de mots lu dans son fichier
@@ -1855,6 +1856,7 @@ class Execution:
                 # écrit avant le chargement (qui peut être long) : le panneau montre tout de suite les edges concernés
                 self.stockage.modifier_discussion(discussion_id, reglages=reglages)
             essayes = []
+            enrichi = None      # (texte, sources) : recherche dans les documents faite une seule fois, même en cas de reprise
             while True:
                 # le choix et la réservation dans la file se font sans attente entre les deux : des requêtes
                 # simultanées voient chacune la file telle que les précédentes l'ont laissée
@@ -1880,6 +1882,10 @@ class Execution:
                     if image and messages:
                         messages[-1]["content"] = [{"type": "text", "text": contenu},
                                                    {"type": "image_url", "image_url": {"url": image}}]
+                    if self.documents and enrichi is None:
+                        enrichi = await self.documents.enrichir(reglages, messages, ctx.evenement)
+                    if enrichi and enrichi[0]:
+                        messages[-1]["content"] = enrichi[0]
                     await ctx.evenement({"type": "etape", "etape": "generation"})
                     self.c.definir_activite(appareil, "discussion", discussion_id, ctx.id)
 
@@ -1941,6 +1947,8 @@ class Execution:
                                              "ecartes": cm["ecartes"], "version": self._version_moteur(appareil)}
             if groupe_id:
                 r["mesures"]["appareil"] = {"id": appareil, "nom": (self.c.etat(appareil) or {}).get("nom")}
+            if enrichi and enrichi[1]:
+                r["mesures"]["sources"] = enrichi[1]
             id_msg = self.stockage.ajouter_message(discussion_id, "assistant", r["texte"],
                                                    {**r["mesures"], "raisonnement": r["raisonnement"] or None})
             return {"message": id_msg, "mesures": r["mesures"]}

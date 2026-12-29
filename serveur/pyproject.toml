@@ -1,6 +1,6 @@
 [project]
 name = "edgeslab"
-version = "1.11.0"
+version = "1.13.0"
 description = "Choisir, optimiser, faire tourner et mesurer des LLM locaux sur des edge devices, depuis un PC."
 readme = "../README.md"
 requires-python = ">=3.12"
@@ -13,6 +13,7 @@ dependencies = [
     "fpdf2>=2.8",
     "spake2>=0.9",
     "ifaddr>=0.2",
+    "pypdf>=5",                 # texte des PDF ajoutés aux connaissances (documents.py)
 ]
 
 [project.optional-dependencies]

@@ -3,6 +3,7 @@ import socket
 # et liaison avec les appareils, que le PC appelle lui-même par SSH (voir appareils.py).
 import asyncio
 import json
+import logging
 import re
 import base64
 import os
@@ -29,6 +30,8 @@ from . import effacement as EF
 from .erreurs import clair
 from . import explication as EX
 from . import repartiteur as RT
+from . import documents as DOC
+from . import entrainement as ENT
 from . import retours as RET
 from . import roofline as RL
 from . import routes as R_ROUTES
@@ -100,6 +103,11 @@ async def cycle(app):
         *([MoteurPC(etat.stockage, etat.stock, os.environ["EDGESLAB_LLAMA_VULKAN"], "vulkan")]
           if os.environ.get("EDGESLAB_LLAMA_VULKAN") else [])])
     etat.connexions.assurer_connexion_pc()
+    etat.moteur_embeddings = MoteurPC(etat.stockage, etat.stock, OUTILS or None, "embeddings")
+    etat.documents = DOC.Documents(etat.stockage, etat.moteur_embeddings)
+    etat.execution.documents = etat.connexions.documents = etat.documents
+    etat.atelier = ENT.Atelier(etat.stockage, etat.stock, etat.taches, DONNEES / "entrainement")
+    etat.atelier.reprendre()
     etat.servir = Servir(etat.stockage, app)
     await etat.servir.appliquer()
     tache_servir = asyncio.create_task(etat.servir.surveiller())
@@ -130,6 +138,7 @@ async def cycle(app):
     await etat.concentrateur.arreter()
     await etat.catalogue.fermer()
     await etat.connexions.fermer()
+    await etat.moteur_embeddings.fermer()
     tache_servir.cancel()
     tache_calibration_pc.cancel()
     await etat.servir.fermer()
@@ -1734,9 +1743,22 @@ async def api_noter_message(message: int, corps: dict):
     if note not in (-1, 0, 1):
         raise HTTPException(400, "note : -1, 0 ou 1")
     try:
-        return {"retour": etat.stockage.noter_message(message, note, corps.get("correction"))}
+        retour = etat.stockage.noter_message(message, note, corps.get("correction"))
     except KeyError:
         raise HTTPException(404, "réponse introuvable")
+    # Mémoire : une bonne réponse ou une correction devient une connaissance que les modèles retrouvent ensuite
+    if retour and (retour["note"] > 0 or retour.get("correction")):
+        _lancer_en_fond(_memoriser(retour))
+    else:
+        etat.documents.oublier(message)
+    return {"retour": retour}
+
+
+async def _memoriser(retour):
+    try:
+        await etat.documents.memoriser(retour)
+    except Exception as e:  # noqa: BLE001 - sans modèle d'embeddings, la note reste enregistrée sans mémoire
+        logging.getLogger("edgeslab").info("mémoire non mise à jour : %s", e)
 
 
 @app.get("/api/retours")
@@ -1759,6 +1781,137 @@ async def api_exporter_retours(format: str = "sft", modele: str | None = None):
     nom = f"edgeslab-{format}{'-' + re.sub(r'[^A-Za-z0-9._-]+', '_', modele) if modele else ''}.jsonl"
     return StreamingResponse(iter([texte.encode()]), media_type="application/jsonl",
                              headers={"Content-Disposition": f'attachment; filename="{nom}"', "X-Exemples": str(n)})
+
+
+# --- atelier d'entraînement (plan « spécialiser les modèles », phase 3) ---
+@app.get("/api/atelier")
+async def api_atelier():
+    return etat.atelier.etat()
+
+
+@app.post("/api/atelier/base")
+async def api_atelier_base():
+    return {"tache": etat.taches.lancer("telechargement", etat.atelier.telecharger_base, modele="MiniMind-3 (64M)")}
+
+
+@app.post("/api/entrainements")
+async def api_entrainer(corps: dict):
+    """corps : nom, methode (lora | sft | dpo), source (retours | fichier), modele (filtre des retours),
+    fichier (texte JSONL si source = fichier), passes, lr, melange."""
+    methode = corps.get("methode", "lora")
+    nom = (corps.get("nom") or "").strip()[:60]
+    if not nom:
+        raise HTTPException(400, "nom manquant")
+    if corps.get("source") == "fichier":
+        donnees = corps.get("fichier") or ""
+        if len(donnees) > 20_000_000:
+            raise HTTPException(413, "fichier trop gros (20 Mo au plus)")
+    else:
+        donnees, _ = RET.exporter(etat.stockage.retours(corps.get("modele") or None), "dpo" if methode == "dpo" else "sft")
+    try:
+        id_, tache = etat.atelier.lancer(nom, methode, donnees, corps)
+    except ValueError as e:
+        raise HTTPException(400, f"données : {e}")
+    except ENT.ErreurAtelier as e:
+        raise HTTPException(409, str(e))
+    return {"entrainement": etat.stockage.entrainement(id_), "tache": tache}
+
+
+@app.get("/api/entrainements/{id_}")
+async def api_entrainement(id_: str):
+    e = etat.stockage.entrainement(id_)
+    if not e:
+        raise HTTPException(404, "entraînement introuvable")
+    return e
+
+
+@app.post("/api/entrainements/{id_}/annuler")
+async def api_annuler_entrainement(id_: str):
+    e = etat.stockage.entrainement(id_)
+    if not e:
+        raise HTTPException(404, "entraînement introuvable")
+    if e.get("tache"):
+        etat.taches.annuler(e["tache"])
+    return {"ok": True}
+
+
+@app.delete("/api/entrainements/{id_}")
+async def api_supprimer_entrainement(id_: str):
+    etat.atelier.supprimer(id_)
+    return {"ok": True}
+
+
+# --- connaissances : documents consultés par les modèles (plan « spécialiser les modèles », phase 2) ---
+@app.get("/api/collections")
+async def api_collections():
+    m = etat.documents.modele()
+    return {"collections": etat.stockage.collections(), "modele_embeddings": m["id"] if m else None,
+            "suggestion": "ggml-org/embeddinggemma-300M-GGUF"}
+
+
+@app.post("/api/collections")
+async def api_creer_collection(corps: dict):
+    nom = (corps.get("nom") or "").strip()
+    if not nom:
+        raise HTTPException(400, "nom manquant")
+    return etat.stockage.collection(etat.stockage.creer_collection(nom[:80]))
+
+
+@app.patch("/api/collections/{id_}")
+async def api_renommer_collection(id_: str, corps: dict):
+    nom = (corps.get("nom") or "").strip()
+    if not nom:
+        raise HTTPException(400, "nom manquant")
+    etat.stockage.renommer_collection(id_, nom[:80])
+    return etat.stockage.collection(id_)
+
+
+@app.delete("/api/collections/{id_}")
+async def api_supprimer_collection(id_: str):
+    etat.stockage.supprimer_collection(id_)
+    return {"ok": True}
+
+
+@app.put("/api/collections/{id_}/documents")
+async def api_ajouter_document(id_: str, nom: str, requete: Request):
+    """Le fichier arrive brut dans le corps (pas de formulaire multipart) ; son nom dans l'adresse."""
+    if not etat.stockage.collection(id_):
+        raise HTTPException(404, "collection introuvable")
+    if not etat.documents.modele():
+        raise HTTPException(409, "aucun modèle d'embeddings dans le stock : téléchargez-en un (embeddinggemma)")
+    contenu = await requete.body()
+    if len(contenu) > 50_000_000:
+        raise HTTPException(413, "fichier trop gros (50 Mo au plus)")
+    try:
+        texte = DOC.extraire_texte(nom, contenu)
+    except Exception as e:  # noqa: BLE001 - PDF illisible, fichier binaire
+        raise HTTPException(400, f"fichier illisible : {e}")
+    titre = re.sub(r"\.[A-Za-z0-9]{1,5}$", "", nom)
+    doc = etat.stockage.ajouter_document(id_, nom, len(contenu), titre)
+
+    async def indexer(ctx):
+        async def progres(fait, total):
+            await ctx.progression(fait / total, f"{fait} morceaux sur {total}")
+        await etat.documents.indexer(doc, texte, titre, progres)
+        return {"document": doc, "morceaux": etat.stockage.document(doc)["morceaux"]}
+
+    tache = etat.taches.lancer("indexation", indexer, modele=nom, parametres={"collection": id_, "document": doc})
+    return {"document": etat.stockage.document(doc), "tache": tache}
+
+
+@app.delete("/api/documents/{id_}")
+async def api_supprimer_document(id_: int):
+    etat.stockage.supprimer_document(id_)
+    return {"ok": True}
+
+
+@app.get("/api/collections/{id_}/chercher")
+async def api_chercher(id_: str, q: str):
+    try:
+        trouves = await etat.documents.chercher([id_], q)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+    return {"resultats": [{k: v for k, v in m.items() if k != "vecteur"} for m in trouves]}
 
 
 _EN_FOND = set()

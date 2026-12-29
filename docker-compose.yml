@@ -32,3 +32,26 @@ services:
       - EDGESLAB_PORT=8484
       # - HF_TOKEN=...        # seulement pour les modèles protégés de Hugging Face
     mem_limit: 6g            # la quantification sur le PC ne doit pas saturer la machine
+
+  # Atelier d'entraînement (dossier entrainement/) : PyTorch processeur + MiniMind + conversion GGUF, dans son
+  # image à part (près de 1 Go, construite une fois). Il attend sans rien faire tant qu'aucun entraînement n'est
+  # demandé. Aucun réseau : il ne voit que donnees/entrainement, partagé avec EdgesLab (demandes, progression, GGUF).
+  entrainement:
+    build: ./entrainement
+    image: edgeslab-entrainement:1
+    container_name: edgeslab-entrainement
+    restart: "no"
+    network_mode: none
+    init: true
+    user: "1000:1000"
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - ./donnees/entrainement:/entrainement
+    mem_limit: 4g            # MiniMind-3 (64M) en LoRA : 2,3 Go mesurés
+    cpus: 6                  # deux fils restent au PC pendant l'entraînement

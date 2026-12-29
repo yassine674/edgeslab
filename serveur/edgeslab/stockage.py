@@ -171,13 +171,56 @@ CREATE TABLE IF NOT EXISTS retours (                -- notes données aux répon
     cree REAL NOT NULL,
     modifie REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS collections (            -- ensembles de documents que les modèles peuvent consulter (RAG)
+    id TEXT PRIMARY KEY,
+    nom TEXT NOT NULL,
+    systeme INTEGER NOT NULL DEFAULT 0,  -- 1 : tenue par EdgesLab (Mémoire : réponses notées bonnes ou corrigées)
+    cree REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS documents (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    collection TEXT NOT NULL,
+    nom TEXT NOT NULL,
+    titre TEXT,
+    taille INTEGER,
+    morceaux INTEGER NOT NULL DEFAULT 0,
+    etat TEXT NOT NULL DEFAULT 'indexation',   -- indexation | pret | erreur
+    erreur TEXT,
+    modele TEXT,                          -- modèle d'embeddings qui a fait les vecteurs
+    cree REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS morceaux (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    document INTEGER NOT NULL,
+    collection TEXT NOT NULL,
+    rang INTEGER NOT NULL,
+    texte TEXT NOT NULL,
+    vecteur BLOB NOT NULL,                -- float32, normé
+    modele TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS entrainements (          -- atelier d'entraînement (MiniMind) : un passage = un modèle
+    id TEXT PRIMARY KEY,
+    nom TEXT NOT NULL,
+    methode TEXT NOT NULL,               -- lora | sft | dpo
+    exemples INTEGER,
+    demande TEXT,                        -- réglages envoyés à l'atelier
+    etat TEXT NOT NULL DEFAULT 'attente', -- attente | en_cours | termine | erreur | annule
+    erreur TEXT,
+    courbe TEXT,                         -- [[pas, perte]]
+    resultat TEXT,                       -- essai avant / après, durée, taille du GGUF
+    modele TEXT,                         -- modèle rangé dans le stock
+    tache TEXT,
+    cree REAL NOT NULL,
+    fini REAL
+);
+CREATE INDEX IF NOT EXISTS morceaux_collection ON morceaux(collection);
 CREATE INDEX IF NOT EXISTS requetes_connexions_c ON requetes_connexions(connexion, cree);
 CREATE INDEX IF NOT EXISTS vitesses_appareil ON vitesses(appareil, cree);
 CREATE INDEX IF NOT EXISTS messages_discussion ON messages(discussion);
 CREATE INDEX IF NOT EXISTS taches_appareil ON taches(appareil, cree);
 """
 
-CHAMPS_JSON = {"membres", "connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur", "brouillon", "detail", "masques", "infos"}
+CHAMPS_JSON = {"membres", "connexion", "moteur", "materiel", "fichiers", "architecture", "reglages", "mesures", "parametres", "resultat", "projecteur", "brouillon", "detail", "masques", "infos", "courbe", "demande"}
 
 
 class Stockage:
@@ -191,6 +234,8 @@ class Stockage:
             for col in ("connexion", "moteur"):
                 if col not in colonnes:
                     c.execute(f"ALTER TABLE appareils ADD COLUMN {col} TEXT")
+            # version 1.12.0 : les dépôts GGUF de modèles d'embeddings sans tâche Hugging Face étaient rangés en « texte »
+            c.execute("UPDATE modeles SET categorie='embeddings' WHERE categorie='texte' AND lower(id) LIKE '%embed%'")
             # version 1.1 : détail de chaque observation (estimé, rapporté par llama.cpp, mesuré)
             if "detail" not in {r[1] for r in c.execute("PRAGMA table_info(observations)")}:
                 c.execute("ALTER TABLE observations ADD COLUMN detail TEXT")
@@ -457,6 +502,97 @@ class Stockage:
         if r:
             r["conversation"] = json.loads(r["conversation"])
         return r
+
+    # --- connaissances : collections de documents découpés en morceaux vectorisés ---------------------------
+    def collections(self):
+        cs = self._tous("SELECT * FROM collections ORDER BY systeme DESC, cree")
+        for c_ in cs:
+            c_["documents"] = self._tous("SELECT id, nom, titre, taille, morceaux, etat, erreur, modele, cree FROM documents "
+                                         "WHERE collection=? ORDER BY cree DESC", (c_["id"],))
+        return cs
+
+    def collection(self, id_):
+        return next((c_ for c_ in self.collections() if c_["id"] == id_), None)
+
+    def creer_collection(self, nom):
+        id_ = uuid.uuid4().hex[:12]
+        self._inserer("collections", {"id": id_, "nom": nom, "systeme": 0, "cree": time.time()})
+        return id_
+
+    def assurer_collection(self, id_, nom, systeme=False):
+        with self._c() as c:
+            c.execute("INSERT OR IGNORE INTO collections (id, nom, systeme, cree) VALUES (?,?,?,?)",
+                      (id_, nom, int(systeme), time.time()))
+
+    def renommer_collection(self, id_, nom):
+        with self._c() as c:
+            c.execute("UPDATE collections SET nom=? WHERE id=? AND systeme=0", (nom, id_))
+
+    def supprimer_collection(self, id_):
+        with self._c() as c:
+            c.execute("DELETE FROM collections WHERE id=?", (id_,))
+            c.execute("DELETE FROM documents WHERE collection=?", (id_,))
+            c.execute("DELETE FROM morceaux WHERE collection=?", (id_,))
+
+    def ajouter_document(self, collection, nom, taille, titre=None):
+        with self._c() as c:
+            return c.execute("INSERT INTO documents (collection, nom, titre, taille, cree) VALUES (?,?,?,?,?)",
+                             (collection, nom, titre, taille, time.time())).lastrowid
+
+    def document(self, id_):
+        return self._un("SELECT * FROM documents WHERE id=?", (id_,))
+
+    def modifier_document(self, id_, **champs):
+        with self._c() as c:
+            c.execute(f"UPDATE documents SET {', '.join(f'{k}=?' for k in champs)} WHERE id=?", (*champs.values(), id_))
+
+    def enregistrer_morceaux(self, document, morceaux, modele):
+        """morceaux : [(texte, vecteur en octets)] ; remplace ceux du document et le met à l'état « pret »."""
+        with self._c() as c:
+            col = c.execute("SELECT collection FROM documents WHERE id=?", (document,)).fetchone()
+            if not col:
+                return
+            c.execute("DELETE FROM morceaux WHERE document=?", (document,))
+            c.executemany("INSERT INTO morceaux (document, collection, rang, texte, vecteur, modele) VALUES (?,?,?,?,?,?)",
+                          [(document, col[0], i, t, v, modele) for i, (t, v) in enumerate(morceaux)])
+            c.execute("UPDATE documents SET morceaux=?, etat='pret', erreur=NULL, modele=? WHERE id=?",
+                      (len(morceaux), modele, document))
+
+    def morceaux(self, collections):
+        if not collections:
+            return []
+        q = ",".join("?" * len(collections))
+        with self._c() as c:
+            return [dict(r) for r in c.execute(
+                f"SELECT m.id, m.document, m.collection, m.rang, m.texte, m.vecteur, m.modele, d.nom AS document_nom "
+                f"FROM morceaux m JOIN documents d ON d.id=m.document WHERE m.collection IN ({q})", list(collections))]
+
+    def supprimer_document(self, id_):
+        with self._c() as c:
+            c.execute("DELETE FROM documents WHERE id=?", (id_,))
+            c.execute("DELETE FROM morceaux WHERE document=?", (id_,))
+
+    def supprimer_document_nomme(self, collection, nom):
+        for d in self._tous("SELECT id FROM documents WHERE collection=? AND nom=?", (collection, nom)):
+            self.supprimer_document(d["id"])
+
+    # --- atelier d'entraînement ---------------------------------------------------------------------------
+    def creer_entrainement(self, id_, nom, methode, exemples, demande):
+        self._inserer("entrainements", {"id": id_, "nom": nom, "methode": methode, "exemples": exemples,
+                                        "demande": demande, "etat": "attente", "cree": time.time()})
+
+    def entrainement(self, id_):
+        return self._un("SELECT * FROM entrainements WHERE id=?", (id_,))
+
+    def entrainements(self):
+        return self._tous("SELECT * FROM entrainements ORDER BY cree DESC")
+
+    def modifier_entrainement(self, id_, **champs):
+        self._modifier("entrainements", id_, champs)
+
+    def supprimer_entrainement(self, id_):
+        with self._c() as c:
+            c.execute("DELETE FROM entrainements WHERE id=?", (id_,))
 
     def supprimer_message(self, id_):
         with self._c() as c:
