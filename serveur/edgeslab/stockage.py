@@ -213,6 +213,17 @@ CREATE TABLE IF NOT EXISTS entrainements (          -- atelier d'entraînement (
     cree REAL NOT NULL,
     fini REAL
 );
+CREATE TABLE IF NOT EXISTS lignees (               -- versions successives d'un même modèle entraîné (même nom)
+    id TEXT PRIMARY KEY,                 -- nom court : « assistant-edgeslab »
+    nom TEXT NOT NULL,
+    methode TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'retours', -- retours | fichier : d'où viennent les données de départ
+    source_modele TEXT,                  -- retours d'un seul modèle (sinon tous)
+    servi TEXT,                          -- version utilisée par « Essayer » et par l'API sous le nom court
+    seuil INTEGER NOT NULL DEFAULT 10,   -- nouveaux retours à partir desquels un nouvel entraînement est proposé
+    derniere REAL,                       -- début du dernier entraînement : les retours d'après sont « nouveaux »
+    cree REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS morceaux_collection ON morceaux(collection);
 CREATE INDEX IF NOT EXISTS requetes_connexions_c ON requetes_connexions(connexion, cree);
 CREATE INDEX IF NOT EXISTS vitesses_appareil ON vitesses(appareil, cree);
@@ -236,6 +247,9 @@ class Stockage:
                     c.execute(f"ALTER TABLE appareils ADD COLUMN {col} TEXT")
             # version 1.12.0 : les dépôts GGUF de modèles d'embeddings sans tâche Hugging Face étaient rangés en « texte »
             c.execute("UPDATE modeles SET categorie='embeddings' WHERE categorie='texte' AND lower(id) LIKE '%embed%'")
+            # version 1.14.0 : chaque entraînement appartient à une lignée (versions d'un même modèle)
+            if "lignee" not in {r[1] for r in c.execute("PRAGMA table_info(entrainements)")}:
+                c.execute("ALTER TABLE entrainements ADD COLUMN lignee TEXT")
             # version 1.1 : détail de chaque observation (estimé, rapporté par llama.cpp, mesuré)
             if "detail" not in {r[1] for r in c.execute("PRAGMA table_info(observations)")}:
                 c.execute("ALTER TABLE observations ADD COLUMN detail TEXT")
@@ -589,6 +603,18 @@ class Stockage:
 
     def modifier_entrainement(self, id_, **champs):
         self._modifier("entrainements", id_, champs)
+
+    def lignee(self, id_):
+        return self._un("SELECT * FROM lignees WHERE id=?", (id_,))
+
+    def lignees(self):
+        return self._tous("SELECT * FROM lignees ORDER BY cree")
+
+    def creer_lignee(self, **champs):
+        self._inserer("lignees", {"cree": time.time(), **champs})
+
+    def modifier_lignee(self, id_, **champs):
+        self._modifier("lignees", id_, champs)
 
     def supprimer_entrainement(self, id_):
         with self._c() as c:

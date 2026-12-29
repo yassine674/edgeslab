@@ -1146,6 +1146,8 @@ async def v1_modeles():
 async def _cible_v1(demande):
     """Où répondre : un modèle déjà chargé, sinon un modèle du stock du PC chargé tout de suite sur le meilleur edge
     (ou sur le groupe demandé avec `modele@groupe`)."""
+    if getattr(etat, "atelier", None):          # « minimind-3-<nom> » : la version servie du modèle entraîné
+        demande = etat.atelier.alias(demande)
     try:
         return OA.choisir(_etats_pour_api(), demande, etat.execution.file, _groupes_pour_api())
     except OA.ErreurApi as e:
@@ -1809,12 +1811,39 @@ async def api_entrainer(corps: dict):
     else:
         donnees, _ = RET.exporter(etat.stockage.retours(corps.get("modele") or None), "dpo" if methode == "dpo" else "sft")
     try:
-        id_, tache = etat.atelier.lancer(nom, methode, donnees, corps)
+        id_, tache = etat.atelier.lancer(nom, methode, donnees,
+                                         {**corps, "fichier_brut": donnees if corps.get("source") == "fichier" else None})
     except ValueError as e:
         raise HTTPException(400, f"données : {e}")
     except ENT.ErreurAtelier as e:
         raise HTTPException(409, str(e))
     return {"entrainement": etat.stockage.entrainement(id_), "tache": tache}
+
+
+@app.post("/api/lignees/{id_}/reentrainer")
+async def api_reentrainer(id_: str):
+    """Phase 4 : nouvel entraînement proposé quand assez de retours sont arrivés ; jamais lancé sans ce clic."""
+    try:
+        e_id, tache = etat.atelier.reentrainer(id_)
+    except ValueError as e:
+        raise HTTPException(400, f"données : {e}")
+    except ENT.ErreurAtelier as e:
+        raise HTTPException(409, str(e))
+    return {"entrainement": etat.stockage.entrainement(e_id), "tache": tache}
+
+
+@app.patch("/api/lignees/{id_}")
+async def api_modifier_lignee(id_: str, corps: dict):
+    if not etat.stockage.lignee(id_):
+        raise HTTPException(404, "lignée introuvable")
+    if "seuil" in corps:
+        etat.stockage.modifier_lignee(id_, seuil=max(1, min(1000, int(corps["seuil"]))))
+    if corps.get("servi"):
+        try:
+            etat.atelier.servir(id_, corps["servi"])
+        except ENT.ErreurAtelier as e:
+            raise HTTPException(400, str(e))
+    return etat.atelier.vue_lignee(etat.stockage.lignee(id_))
 
 
 @app.get("/api/entrainements/{id_}")
@@ -1837,7 +1866,10 @@ async def api_annuler_entrainement(id_: str):
 
 @app.delete("/api/entrainements/{id_}")
 async def api_supprimer_entrainement(id_: str):
-    etat.atelier.supprimer(id_)
+    try:
+        etat.atelier.supprimer(id_)
+    except ENT.ErreurAtelier as e:
+        raise HTTPException(409, str(e))
     return {"ok": True}
 
 

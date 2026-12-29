@@ -202,8 +202,9 @@ def entrainer(tr):
     else:
         cibles = [(question_de(e["conversations"]), e["conversations"][-1]["content"]) for e in exemples]
     vues = list(dict.fromkeys(q for q, _ in cibles if q))
-    essai_q = random.sample(vues, min(8, len(vues)))
     attendu = {q: r for q, r in cibles}
+    # EdgesLab choisit les questions quand il compare deux versions (les mêmes pour l'ancienne et la nouvelle)
+    essai_q = [q for q in d.get("questions") or [] if q in attendu] or random.sample(vues, min(8, len(vues)))
     tr.dire(type="etape", etape="avant", message="Réponses du modèle de base")
     avant = repondre(torch, modele, tok, essai_q) + repondre_base(torch, modele, tok, TEMOINS)
     if tr.annule():
@@ -288,6 +289,21 @@ def entrainer(tr):
         essai.append({"question": q, "avant": a, "apres": b, "attendu": cible, "temoin": q in TEMOINS,
                       "proximite_avant": proximite(a, cible) if cible else None,
                       "proximite_apres": proximite(b, cible) if cible else proximite(a, b)})
+    comparaison = None
+    if d.get("ancien"):
+        # version servie jusqu'ici : mêmes questions, même mesure ; EdgesLab ne la remplace que si la nouvelle fait mieux
+        tr.dire(type="etape", etape="comparaison", message="Réponses de la version servie")
+        ancien = charger_version(torch, base, RACINE / "travaux" / d["ancien"]["dossier"], d["ancien"])
+        if ancien is not None:
+            rep_anc = repondre(torch, ancien, tok, essai_q)
+            del ancien
+            for x, r in zip(essai, rep_anc):
+                x["ancien"] = r
+                x["proximite_ancien"] = proximite(r, x["attendu"])
+            n = max(1, len(essai_q))
+            comparaison = {"ancien": round(sum(x["proximite_ancien"] for x in essai[:len(essai_q)]) / n, 3),
+                           "nouveau": round(sum(x["proximite_apres"] for x in essai[:len(essai_q)]) / n, 3),
+                           "questions": len(essai_q), "modele": d["ancien"].get("modele")}
 
     # poids complets (LoRA fusionné dans le modèle) pour l'export
     tr.dire(type="etape", etape="export", message="Export GGUF")
@@ -307,8 +323,27 @@ def entrainer(tr):
     torch.save(etat, poids)
     del modele, reference
     gguf = exporter(tr, poids)
+    # gardé pour comparer plus tard cette version à la suivante : le LoRA (2 Mo) suffit, sinon les poids (130 Mo)
+    if methode == "lora":
+        poids.unlink(missing_ok=True)
+    else:
+        poids.replace(tr.dossier / "version_768.pth")
     return {"essai": essai, "gguf": gguf.name, "taille_octets": gguf.stat().st_size, "methode": methode,
-            "passes": passes, "lr": lr, "exemples": len(lots_donnees), "duree_s": round(time.time() - debut, 1)}
+            "passes": passes, "lr": lr, "rang": rang, "exemples": len(lots_donnees), "comparaison": comparaison,
+            "duree_s": round(time.time() - debut, 1)}
+
+
+def charger_version(torch, base, dossier, infos):
+    """Une version déjà entraînée : modèle de base + son LoRA, ou ses poids complets. None si ses fichiers ont disparu."""
+    from model.model_lora import apply_lora, load_lora
+    if (dossier / "lora_768.pth").exists():
+        m = charger(torch, base)
+        apply_lora(m, rank=int(infos.get("rang") or 16))
+        load_lora(m, str(dossier / "lora_768.pth"))
+        return m
+    if (dossier / "version_768.pth").exists():
+        return charger(torch, dossier / "version_768.pth")
+    return None
 
 
 def exporter(tr, poids):
@@ -348,7 +383,6 @@ runpy.run_path({str(CONVERSION / 'convert_hf_to_gguf.py')!r}, run_name='__main__
     if r.returncode != 0 or not sortie.exists():
         raise RuntimeError("conversion GGUF : " + (r.stderr or r.stdout).strip().splitlines()[-1][:300])
     shutil.rmtree(hf, ignore_errors=True)
-    poids.unlink(missing_ok=True)
     return sortie
 
 

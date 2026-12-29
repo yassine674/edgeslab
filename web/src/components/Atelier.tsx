@@ -151,14 +151,66 @@ export function Atelier({ exemples }: { exemples: { sft: number; dpo: number } }
         </div>
       )}
 
+      {(etat.lignees ?? []).length > 0 && (
+        <div className="grid gap-2">
+          <h3 className="m-0 text-[14px] font-semibold">{fr("Vos modèles entraînés", "Your trained models")}</h3>
+          {etat.lignees.map((l: any) => <Lignee key={l.id} l={l} apres={charger} occupe={!!enCours || !etat.vivant} />)}
+        </div>
+      )}
+
+      {(etat.entrainements ?? []).length > 0 && <h3 className="m-0 text-[14px] font-semibold">{fr("Entraînements", "Training runs")}</h3>}
       <ul className="m-0 grid list-none gap-2 p-0">
-        {(etat.entrainements ?? []).map((e: any) => <Passage key={e.id} e={e} apres={charger} />)}
+        {(etat.entrainements ?? []).map((e: any) => <Passage key={e.id} e={e} apres={charger}
+          servi={(etat.lignees ?? []).find((l: any) => l.id === e.lignee)?.servi} />)}
       </ul>
     </section>
   );
 }
 
-function Passage({ e, apres }: { e: any; apres: () => void }) {
+// Une lignée : les versions successives d'un modèle entraîné. Quand assez de nouveaux retours sont arrivés, un nouvel
+// entraînement est proposé (jamais lancé sans ce clic) ; la nouvelle version n'est servie que si elle fait mieux.
+function Lignee({ l, apres, occupe }: { l: any; apres: () => void; occupe: boolean }) {
+  const [seuil, setSeuil] = useState(String(l.seuil));
+  useEffect(() => setSeuil(String(l.seuil)), [l.seuil]);
+  const court = (m: string) => m?.split("/").pop()?.replace(/:Q8_0$/, "");
+  const reentrainer = () => api(`/api/lignees/${l.id}/reentrainer`, { methode: "POST" }).then(apres, (x) => toast(x.message, "erreur"));
+  const changerSeuil = () => { if (+seuil && +seuil !== l.seuil) api(`/api/lignees/${l.id}`, { methode: "PATCH", corps: { seuil: +seuil } }).then(apres, (x) => toast(x.message, "erreur")); };
+  return (
+    <div className="grid gap-2 rounded-xl border-[0.5px] border-border px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-[14px] font-medium">{l.nom} <span className="font-normal text-muted-foreground">· {METHODES[l.methode]?.[0]} · {l.versions.length} {l.versions.length > 1 ? fr("versions", "versions") : fr("version", "version")}</span></div>
+          <div className="text-[12px] text-muted-foreground">
+            {l.servi ? <>{fr("Version servie", "Served version")} : <span className="text-foreground">{court(l.servi)}</span> · API : <code>minimind-3-{l.id}</code></> : fr("Aucune version servie", "No served version")}
+          </div>
+        </div>
+        {l.servi && <a className="inline-flex h-8 items-center rounded-lg border-[0.5px] border-border px-3 text-[13px] !text-foreground !no-underline hover:bg-accent"
+          href={`/discuter?modele=${encodeURIComponent(l.servi)}`} onClick={(ev) => lien(ev, `/discuter?modele=${encodeURIComponent(l.servi)}`)}>{fr("Essayer", "Try")}</a>}
+      </div>
+      <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 text-[12.5px] ${l.proposition ? "rounded-lg bg-foreground/[0.04] px-3 py-2" : ""}`}>
+        <span className="tabular-nums">
+          {l.nouveaux === 1 ? fr("1 nouveau retour", "1 new rating") : fr(`${l.nouveaux} nouveaux retours`, `${l.nouveaux} new ratings`)}
+          <span className="text-muted-foreground"> {fr("depuis le dernier entraînement", "since the last training")}</span>
+        </span>
+        {l.proposition && <span className="text-muted-foreground">{fr("Assez pour un nouvel entraînement. La version servie ne change que si la nouvelle répond mieux.", "Enough for a new training. The served version only changes if the new one answers better.")}</span>}
+        <span className="flex-1" />
+        <label className="flex items-center gap-1.5 whitespace-nowrap text-muted-foreground">
+          {fr("proposer à partir de", "suggest from")}
+          <input className="champ text-center" style={{ width: 56, height: 28 }} inputMode="numeric" value={seuil} onChange={(e) => setSeuil(e.target.value.replace(/\D/g, ""))}
+            onBlur={changerSeuil} onKeyDown={(e) => { if (e.key === "Enter") changerSeuil(); }} aria-label={fr("Seuil de nouveaux retours", "New ratings threshold")} />
+        </label>
+        <button type="button" disabled={occupe || l.en_cours || !l.nouveaux} onClick={reentrainer}
+          className={`inline-flex h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium disabled:opacity-40 ${l.proposition ? "bg-foreground text-background" : "border-[0.5px] border-border hover:bg-accent"}`}>
+          <FlaskConical size={14} /> {fr("Réentraîner", "Retrain")}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const pc = (x: number) => `${Math.round(x * 100)} %`;
+
+function Passage({ e, apres, servi }: { e: any; apres: () => void; servi?: string }) {
   const actif = e.etat === "attente" || e.etat === "en_cours";
   const [courbe, setCourbe] = useState<number[][]>(e.courbe ?? []);
   const [direct, setDirect] = useState<{ etape?: string; reste_s?: number; total?: number }>({});
@@ -179,6 +231,7 @@ function Passage({ e, apres }: { e: any; apres: () => void }) {
   const nAppris = appris.filter((x) => x.proximite_apres >= APPRIS).length;
   const nAvant = appris.filter((x) => x.proximite_avant >= APPRIS).length;
   const derniere = courbe.length ? courbe[courbe.length - 1][1] : null;
+  const compare = essai.some((x) => x.ancien != null);
   const point = e.etat === "termine" ? "pret" : e.etat === "erreur" ? "erreur" : actif ? "travail" : "";
 
   return (
@@ -195,12 +248,27 @@ function Passage({ e, apres }: { e: any; apres: () => void }) {
                 r.taille_octets ? octets(r.taille_octets) : null].filter(Boolean).join(" · ")}
           </div>
         </div>
+        {r.verdict && e.modele && (
+          <span className="flex items-center gap-1.5 text-[12.5px] tabular-nums text-muted-foreground"
+            title={r.comparaison ? fr(`Proximité moyenne avec les réponses attendues, sur ${r.comparaison.questions} questions : version servie avant ${pc(r.comparaison.ancien)}, celle-ci ${pc(r.comparaison.nouveau)}`, `Mean closeness to expected answers on ${r.comparaison.questions} questions: previous ${pc(r.comparaison.ancien)}, this one ${pc(r.comparaison.nouveau)}`) : undefined}>
+            {servi === e.modele ? <><span className="point pret" />{fr("servie", "served")}</> :
+              r.verdict === "pas_meilleure" ? fr(`pas mieux (${pc(r.comparaison.ancien)} → ${pc(r.comparaison.nouveau)})`, `not better (${pc(r.comparaison.ancien)} → ${pc(r.comparaison.nouveau)})`) :
+              r.verdict === "sans_comparaison" ? fr("non comparée", "not compared") : fr("remplacée", "replaced")}
+            {r.verdict === "meilleure" && r.comparaison && servi === e.modele && <span>· {pc(r.comparaison.ancien)} → {pc(r.comparaison.nouveau)}</span>}
+            {servi !== e.modele && e.lignee && (
+              <button type="button" className="underline-offset-2 hover:text-foreground hover:underline"
+                onClick={() => api(`/api/lignees/${e.lignee}`, { methode: "PATCH", corps: { servi: e.modele } }).then(apres, (x) => toast(x.message, "erreur"))}>
+                {fr("servir", "serve")}
+              </button>
+            )}
+          </span>
+        )}
         {e.etat === "termine" && appris.length > 0 && (
           <span className="text-[12.5px] tabular-nums text-muted-foreground" title={fr("Réponses de vos données proches de la réponse attendue, avant puis après l'entraînement", "Answers from your data close to the expected one, before then after training")}>
             {fr("appris", "learned")} {nAvant} → {nAppris}/{appris.length}
           </span>
         )}
-        {e.modele && <a className="inline-flex h-8 items-center rounded-lg border-[0.5px] border-border px-3 text-[13px] !text-foreground !no-underline hover:bg-accent"
+        {e.modele && !e.lignee && <a className="inline-flex h-8 items-center rounded-lg border-[0.5px] border-border px-3 text-[13px] !text-foreground !no-underline hover:bg-accent"
           href={`/discuter?modele=${encodeURIComponent(e.modele)}`} onClick={(ev) => lien(ev, `/discuter?modele=${encodeURIComponent(e.modele)}`)}>{fr("Essayer", "Try")}</a>}
         {actif ? (
           <button type="button" title={fr("Arrêter", "Stop")} className="grid size-8 place-items-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -227,8 +295,9 @@ function Passage({ e, apres }: { e: any; apres: () => void }) {
             <thead>
               <tr className="text-left text-[11.5px] text-muted-foreground">
                 <th className="w-[26%] px-4 py-2 font-normal">{fr("Question", "Question")}</th>
-                <th className="w-[37%] px-3 py-2 font-normal">{fr("Avant", "Before")}</th>
-                <th className="w-[37%] px-3 py-2 font-normal">{fr("Après", "After")}</th>
+                <th className="px-3 py-2 font-normal">{fr("Modèle de base", "Base model")}</th>
+                {compare && <th className="px-3 py-2 font-normal">{fr("Version servie avant", "Previously served")}</th>}
+                <th className="px-3 py-2 font-normal">{fr("Cette version", "This version")}</th>
               </tr>
             </thead>
             <tbody>
@@ -239,6 +308,7 @@ function Passage({ e, apres }: { e: any; apres: () => void }) {
                     <div className="mt-0.5 text-[11px] text-muted-foreground">{x.temoin ? fr("question générale (témoin)", "general question (control)") : fr("de vos données", "from your data")}</div>
                   </td>
                   <td className="px-3 py-2 text-muted-foreground">{x.avant}</td>
+                  {compare && <td className="px-3 py-2 text-muted-foreground">{x.ancien ?? ""}{x.ancien != null && <div className="mt-0.5 text-[11px] tabular-nums">{fr("proche de la cible", "close to target")} : {pc(x.proximite_ancien)}</div>}</td>}
                   <td className="px-3 py-2">
                     {x.apres}
                     <div className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">

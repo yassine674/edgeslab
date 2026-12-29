@@ -14,11 +14,14 @@ import uuid
 from pathlib import Path
 
 from . import gguf as G
+from . import retours as RET
 from .stock import dossier_modele
 
 URL_BASE = "https://huggingface.co/jingyaogong/minimind-3-pytorch/resolve/main/full_sft_768.pth"
 TAILLE_BASE = 137_683_346
 VIVANT_S = 20            # l'atelier réécrit vivant.json toutes les 5 s
+SEUIL = 10              # nouveaux retours qui déclenchent la proposition d'un nouvel entraînement (réglable par lignée)
+QUESTIONS_ESSAI = 16     # questions de la comparaison ancienne / nouvelle version
 METHODES = {"lora": "LoRA", "sft": "SFT complet", "dpo": "DPO"}
 REGLAGES = {             # passes : None = choisies par l'atelier pour faire assez de pas (voir PAS_VISES d'atelier.py)
     "lora": {"passes": None, "lr": 5e-4},
@@ -56,6 +59,21 @@ def verifier_donnees(texte, methode):
     return n
 
 
+def questions_essai(donnees, methode, n=QUESTIONS_ESSAI):
+    """Questions de l'essai, les mêmes pour l'ancienne et la nouvelle version : toutes s'il y en a peu, sinon les
+    premières (les retours les plus récents sont en tête de l'export) et les dernières (les plus anciennes)."""
+    vues = []
+    for ligne in donnees.splitlines():
+        if not ligne.strip():
+            continue
+        x = json.loads(ligne)
+        conv = x["chosen"] if methode == "dpo" else x["conversations"]
+        q = next((m["content"] for m in reversed(conv[:-1]) if m["role"] == "user"), "")
+        if q and q not in vues:
+            vues.append(q)
+    return vues if len(vues) <= n else vues[:n // 2] + vues[-(n - n // 2):]
+
+
 def nom_modele(nom):
     return re.sub(r"[^a-z0-9]+", "-", nom.lower()).strip("-")[:40] or "perso"
 
@@ -79,7 +97,59 @@ class Atelier:
         v = self.vivant()
         return {"vivant": bool(v), "occupe": (v or {}).get("occupe"), "fils": (v or {}).get("fils"),
                 "base": self.base.exists(), "taille_base": TAILLE_BASE, "methodes": METHODES, "reglages": REGLAGES,
-                "entrainements": self.stockage.entrainements()}
+                "entrainements": self.stockage.entrainements(), "lignees": [self.vue_lignee(l) for l in self.stockage.lignees()]}
+
+    # --- lignées : versions successives d'un modèle, et la boucle « il apprend tout seul » ---------------------------
+    def versions(self, lid):
+        return [e for e in self.stockage.entrainements() if e.get("lignee") == lid]
+
+    def retours_lignee(self, lig):
+        """Retours qui nourrissent la lignée : ceux donnés aux réponses de ses versions, plus ceux du modèle de départ
+        (tous les modèles si aucun n'a été choisi) quand la lignée est partie des réponses notées."""
+        siens = {e["modele"] for e in self.versions(lig["id"]) if e.get("modele")}
+        if lig["source"] == "fichier":
+            return [r for r in self.stockage.retours() if r["modele"] in siens]
+        return [r for r in self.stockage.retours()
+                if r["modele"] in siens or not lig.get("source_modele") or r["modele"] == lig["source_modele"]]
+
+    def utiles(self, retours, methode):
+        return [r for r in retours if (r["note"] < 0 and r.get("correction")) or
+                (methode != "dpo" and (r["note"] > 0 or r.get("correction")))]
+
+    def vue_lignee(self, lig):
+        nouveaux = [r for r in self.utiles(self.retours_lignee(lig), lig["methode"]) if r["modifie"] > (lig["derniere"] or 0)]
+        enCours = any(e["etat"] in ("attente", "en_cours") for e in self.versions(lig["id"]))
+        return {**lig, "nouveaux": len(nouveaux), "proposition": len(nouveaux) >= lig["seuil"] and not enCours,
+                "en_cours": enCours, "versions": [e["modele"] for e in self.versions(lig["id"]) if e.get("modele")]}
+
+    def reentrainer(self, lid):
+        """Nouvel entraînement de la lignée, sur toutes ses données (fichier de départ + retours), toujours à partir du
+        modèle de base : il ne dérive pas d'une version à l'autre. Lancé seulement à la demande de l'utilisateur."""
+        lig = self.stockage.lignee(lid)
+        if not lig:
+            raise ErreurAtelier("lignée introuvable", "introuvable")
+        fichier = self.racine / "lignees" / lid / "fichier.jsonl"
+        texte = fichier.read_text(encoding="utf-8") if fichier.exists() else ""
+        texte_r, n = RET.exporter(self.retours_lignee(lig), "dpo" if lig["methode"] == "dpo" else "sft")
+        donnees = texte_r + ("\n" if texte_r and not texte_r.endswith("\n") else "") + texte
+        return self.lancer(lig["nom"], lig["methode"], donnees, {"source": lig["source"], "modele": lig.get("source_modele")})
+
+    def alias(self, demande):
+        """API /v1 : « minimind-3-<nom> » (avec ou sans « edgeslab/ », avec ou sans « @edge ») désigne la version servie."""
+        modele, at, edge = (demande or "").rpartition("@")
+        modele = modele or edge
+        edge = edge if at and modele != edge else ""
+        court = modele.split("/")[-1].lower()
+        for lig in self.stockage.lignees():
+            if lig.get("servi") and court == f"minimind-3-{lig['id']}":
+                return lig["servi"] + (f"@{edge}" if edge else "")
+        return demande
+
+    def servir(self, lid, modele):
+        lig = self.stockage.lignee(lid)
+        if not lig or modele not in [e["modele"] for e in self.versions(lid)]:
+            raise ErreurAtelier("cette version n'appartient pas à la lignée", "introuvable")
+        self.stockage.modifier_lignee(lid, servi=modele)
 
     async def telecharger_base(self, ctx):
         self.base.parent.mkdir(parents=True, exist_ok=True)
@@ -89,6 +159,7 @@ class Atelier:
 
     # --- lancer et suivre ----------------------------------------------------------------------------------------
     def lancer(self, nom, methode, donnees, reglages):
+        """Un entraînement. Même nom qu'une lignée existante : nouvelle version, comparée à la version servie."""
         if methode not in METHODES:
             raise ErreurAtelier("méthode : lora, sft ou dpo", "methode")
         if not self.base.exists():
@@ -96,6 +167,24 @@ class Atelier:
         if not self.vivant():
             raise ErreurAtelier("l'atelier ne répond pas : son conteneur (edgeslab-entrainement) est arrêté", "arrete")
         n = verifier_donnees(donnees, methode)
+        if any(e["etat"] in ("attente", "en_cours") for e in self.stockage.entrainements()):
+            raise ErreurAtelier("un entraînement est déjà en cours", "occupe")
+        lid = nom_modele(nom)
+        lig = self.stockage.lignee(lid)
+        source = "fichier" if reglages.get("source") == "fichier" else "retours"
+        if not lig:
+            self.stockage.creer_lignee(id=lid, nom=nom, methode=methode, source=source,
+                                       source_modele=reglages.get("modele") or None, seuil=SEUIL, derniere=time.time())
+        else:
+            self.stockage.modifier_lignee(lid, methode=methode, derniere=time.time())
+        if source == "fichier" and reglages.get("fichier_brut"):
+            (self.racine / "lignees" / lid).mkdir(parents=True, exist_ok=True)
+            (self.racine / "lignees" / lid / "fichier.jsonl").write_text(reglages["fichier_brut"], encoding="utf-8")
+        ancien = None
+        if lig and lig.get("servi"):
+            e_anc = next((e for e in self.versions(lid) if e.get("modele") == lig["servi"]), None)
+            if e_anc:
+                ancien = {"dossier": e_anc["id"], "rang": (e_anc.get("resultat") or {}).get("rang") or 16, "modele": lig["servi"]}
         id_ = uuid.uuid4().hex[:12]
         dossier = self.travaux / id_
         dossier.mkdir(parents=True)
@@ -103,9 +192,11 @@ class Atelier:
         regl = {**REGLAGES[methode], **{k: v for k, v in reglages.items() if k in ("passes", "lr", "melange") and v is not None}}
         if regl["passes"] is not None:
             regl["passes"] = max(1, min(50, int(regl["passes"])))
-        demande = {"methode": methode, **regl}
+        demande = {"methode": methode, **regl, "source": source, "questions": questions_essai(donnees, methode),
+                   **({"ancien": ancien} if ancien else {})}
         (dossier / "demande.json").write_text(json.dumps(demande))       # en dernier : l'atelier la prend dès qu'elle existe
         self.stockage.creer_entrainement(id_, nom, methode, n, demande)
+        self.stockage.modifier_entrainement(id_, lignee=lid)
         tache = self.taches.lancer("entrainement", lambda ctx: self.suivre(ctx, id_), modele=nom,
                                    parametres={"entrainement": id_})
         self.stockage.modifier_entrainement(id_, tache=tache)
@@ -133,9 +224,10 @@ class Atelier:
                                               {"etape": ev["etape"]}, force=True)
                     elif ev["type"] == "fin":
                         modele = self.ranger(id_, ev["resultat"])
-                        self.stockage.modifier_entrainement(id_, etat="termine", courbe=courbe, resultat=ev["resultat"],
+                        resultat = {**ev["resultat"], "verdict": self.trancher(id_, modele, ev["resultat"])}
+                        self.stockage.modifier_entrainement(id_, etat="termine", courbe=courbe, resultat=resultat,
                                                             modele=modele, fini=time.time())
-                        return {"entrainement": id_, "modele": modele}
+                        return {"entrainement": id_, "modele": modele, "verdict": resultat["verdict"]}
                     elif ev["type"] == "erreur":
                         raise ErreurAtelier(ev["message"], "entrainement")
                     elif ev["type"] == "annule":
@@ -157,6 +249,26 @@ class Atelier:
         except Exception as e:
             self.stockage.modifier_entrainement(id_, etat="erreur", erreur=str(e)[:300], courbe=courbe, fini=time.time())
             raise
+
+    def trancher(self, id_, modele, resultat):
+        """La nouvelle version n'est servie que si elle fait mieux que la version servie, sur les mêmes questions.
+        Sinon l'ancienne reste servie ; la nouvelle reste dans le stock (on peut la servir à la main)."""
+        lid = (self.stockage.entrainement(id_) or {}).get("lignee")
+        lig = self.stockage.lignee(lid) if lid else None
+        if not lig:
+            return None
+        comp = resultat.get("comparaison")
+        if not lig.get("servi") or not self.stockage.modele(lig["servi"]):
+            verdict = "premiere"
+        elif not comp:
+            verdict = "sans_comparaison"
+        elif comp["nouveau"] > comp["ancien"]:
+            verdict = "meilleure"
+        else:
+            verdict = "pas_meilleure"
+        if verdict in ("premiere", "meilleure"):
+            self.stockage.modifier_lignee(lid, servi=modele)
+        return verdict
 
     def ranger(self, id_, resultat):
         """Le GGUF produit entre dans le stock du PC : EdgesLab l'envoie ensuite aux edges comme les autres."""
@@ -184,6 +296,16 @@ class Atelier:
     def reprendre(self):
         """Au démarrage d'EdgesLab : les entraînements encore en cours sont de nouveau suivis."""
         for e in self.stockage.entrainements():
+            if not e.get("lignee") and e.get("modele"):       # entraînements d'avant les lignées (1.13.0)
+                lid = nom_modele(e["nom"])
+                if not self.stockage.lignee(lid):
+                    self.stockage.creer_lignee(id=lid, nom=e["nom"], methode=e["methode"], source="fichier", seuil=SEUIL,
+                                               servi=e["modele"], derniere=e["cree"])
+                    donnees = self.travaux / e["id"] / "donnees.jsonl"
+                    if donnees.exists():
+                        (self.racine / "lignees" / lid).mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(donnees, self.racine / "lignees" / lid / "fichier.jsonl")
+                self.stockage.modifier_entrainement(e["id"], lignee=lid)
             if e["etat"] in ("attente", "en_cours") and (self.travaux / e["id"]).exists():
                 tache = self.taches.lancer("entrainement", lambda ctx, i=e["id"]: self.suivre(ctx, i), modele=e["nom"],
                                            parametres={"entrainement": e["id"]})
@@ -193,6 +315,9 @@ class Atelier:
 
     def supprimer(self, id_):
         e = self.stockage.entrainement(id_)
+        lig = self.stockage.lignee(e["lignee"]) if e and e.get("lignee") else None
+        if lig and e.get("modele") and lig.get("servi") == e["modele"]:
+            raise ErreurAtelier("c'est la version servie : servez-en une autre avant de la supprimer", "servie")
         if e and e.get("tache"):
             self.taches.annuler(e["tache"])
         shutil.rmtree(self.travaux / id_, ignore_errors=True)
