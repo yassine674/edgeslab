@@ -29,6 +29,7 @@ from . import effacement as EF
 from .erreurs import clair
 from . import explication as EX
 from . import repartiteur as RT
+from . import retours as RET
 from . import roofline as RL
 from . import routes as R_ROUTES
 from .tailscale import ClientTailscale, ErreurTailscale
@@ -1724,6 +1725,40 @@ async def api_modifier_discussion(id_: str, corps: dict):
         champs["reglages"] = reglages
     etat.stockage.modifier_discussion(id_, **champs)
     return etat.stockage.discussion(id_)
+
+
+# --- retours : notes des réponses, base des données d'entraînement (plan « spécialiser les modèles », phase 1) ---
+@app.put("/api/messages/{message}/retour")
+async def api_noter_message(message: int, corps: dict):
+    note = corps.get("note", 0)
+    if note not in (-1, 0, 1):
+        raise HTTPException(400, "note : -1, 0 ou 1")
+    try:
+        return {"retour": etat.stockage.noter_message(message, note, corps.get("correction"))}
+    except KeyError:
+        raise HTTPException(404, "réponse introuvable")
+
+
+@app.get("/api/retours")
+async def api_retours(modele: str | None = None):
+    liste = etat.stockage.retours(modele)
+    return {"retours": liste, "resume": RET.resume(etat.stockage.retours())}
+
+
+@app.delete("/api/retours/{id_}")
+async def api_supprimer_retour(id_: int):
+    etat.stockage.supprimer_retour(id_)
+    return {"ok": True}
+
+
+@app.get("/api/retours/export")
+async def api_exporter_retours(format: str = "sft", modele: str | None = None):
+    if format not in RET.FORMATS:
+        raise HTTPException(400, "format : sft ou dpo")
+    texte, n = RET.exporter(etat.stockage.retours(modele), format)
+    nom = f"edgeslab-{format}{'-' + re.sub(r'[^A-Za-z0-9._-]+', '_', modele) if modele else ''}.jsonl"
+    return StreamingResponse(iter([texte.encode()]), media_type="application/jsonl",
+                             headers={"Content-Disposition": f'attachment; filename="{nom}"', "X-Exemples": str(n)})
 
 
 _EN_FOND = set()

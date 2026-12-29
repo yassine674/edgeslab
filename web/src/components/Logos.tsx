@@ -59,18 +59,19 @@ export function LogoTest({ question, taille = 30, className }: { question: strin
 // moteur d'inférence -> logo (public/moteurs, voir SOURCES.txt), ou monogramme pour ceux qui n'en publient pas
 const LOGOS_MOTEURS: [RegExp, string][] = [
   [/ollama/i, "ollama.svg"], [/lm ?studio/i, "lmstudio.svg"], [/vllm/i, "vllm.svg"], [/sglang/i, "sglang.png"],
-  [/^mlx|mlx-lm/i, "mlx.png"], [/prima/i, "prima.png"], [/llama\.?cpp|llama-server|^ggml/i, "llamacpp.svg"],
+  [/omlx/i, "omlx.svg"], [/^mlx|mlx-lm/i, "mlx.png"], [/mistral\.?rs/i, "mistralrs.svg"],
+  [/distributed-llama|dllama/i, "dllama.png"], [/bitnet/i, "microsoft.svg"], [/prima/i, "prima.png"], [/llama\.?cpp|llama-server|^ggml/i, "llamacpp.svg"],
 ];
 const MONOGRAMMES: [RegExp, string][] = [
-  [/mistral\.?rs/i, "rs"], [/distributed-llama|dllama/i, "dl"], [/strata/i, "St"], [/basalt/i, "Ba"],
-  [/splash/i, "Sp"], [/omlx/i, "OM"],
+  [/strata/i, "St"], [/basalt/i, "Ba"],
+  [/splash/i, "Sp"],
 ];
 export function LogoMoteur({ moteur, taille = 32, className = "" }: { moteur?: string | null; taille?: number; className?: string }) {
   const m = moteur ?? "";
   const fichier = LOGOS_MOTEURS.find(([r]) => r.test(m))?.[1];
   const rayon = Math.round(taille * 0.27);
   if (fichier) {
-    const plein = fichier.endsWith(".png") || fichier === "llamacpp.svg";
+    const plein = fichier.endsWith(".png") || ["llamacpp.svg", "mistralrs.svg", "omlx.svg"].includes(fichier);
     return (
       <span aria-hidden="true" className={`grid shrink-0 place-items-center overflow-hidden border-[0.5px] border-black/10 bg-white ${className}`}
         style={{ width: taille, height: taille, borderRadius: rayon }}>

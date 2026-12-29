@@ -159,6 +159,18 @@ CREATE TABLE IF NOT EXISTS requetes_connexions (    -- chaque requête envoyée 
     erreur TEXT,
     cree REAL NOT NULL
 );
+CREATE TABLE IF NOT EXISTS retours (                -- notes données aux réponses : données pour spécialiser les modèles
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    message INTEGER UNIQUE,              -- message noté (il peut disparaître ensuite : relance, discussion supprimée)
+    discussion TEXT,
+    modele TEXT,
+    appareil TEXT,
+    note INTEGER NOT NULL DEFAULT 0,     -- 1 bonne réponse, -1 mauvaise, 0 sans avis (seulement corrigée)
+    correction TEXT,                     -- la bonne réponse écrite par l'utilisateur
+    conversation TEXT NOT NULL,          -- copie [{role, content}] jusqu'à la réponse notée incluse
+    cree REAL NOT NULL,
+    modifie REAL NOT NULL
+);
 CREATE INDEX IF NOT EXISTS requetes_connexions_c ON requetes_connexions(connexion, cree);
 CREATE INDEX IF NOT EXISTS vitesses_appareil ON vitesses(appareil, cree);
 CREATE INDEX IF NOT EXISTS messages_discussion ON messages(discussion);
@@ -382,6 +394,10 @@ class Stockage:
         d = self._un("SELECT * FROM discussions WHERE id=?", (id_,))
         if d:
             d["messages"] = self._tous("SELECT * FROM messages WHERE discussion=? ORDER BY id", (id_,))
+            notes = {r["message"]: {"note": r["note"], "correction": r["correction"]}
+                     for r in self._tous("SELECT message, note, correction FROM retours WHERE discussion=?", (id_,))}
+            for m in d["messages"]:
+                m["retour"] = notes.get(m["id"])
         return d
 
     def creer_discussion(self, appareil, modele, reglages, titre=""):
@@ -398,6 +414,49 @@ class Stockage:
         with self._c() as c:
             c.execute("DELETE FROM discussions WHERE id=?", (id_,))
             c.execute("DELETE FROM messages WHERE discussion=?", (id_,))
+
+    # --- retours : notes et corrections, gardées même si la discussion disparaît -----------------
+    def noter_message(self, message, note, correction=None):
+        """Note une réponse. La conversation est copiée maintenant : relancer la réponse ou supprimer la discussion
+        n'efface pas les données. Sans note ni correction, le retour est retiré. Renvoie le retour ou None."""
+        m = self._un("SELECT * FROM messages WHERE id=?", (message,))
+        if not m or m["role"] != "assistant":
+            raise KeyError(message)
+        correction = (correction or "").strip() or None
+        with self._c() as c:
+            if not note and not correction:
+                c.execute("DELETE FROM retours WHERE message=?", (message,))
+                return None
+            d = self._un("SELECT * FROM discussions WHERE id=?", (m["discussion"],)) or {}
+            fil = self._tous("SELECT role, contenu FROM messages WHERE discussion=? AND id<=? ORDER BY id",
+                             (m["discussion"], message))
+            conversation = json.dumps([{"role": x["role"], "content": x["contenu"]} for x in fil], ensure_ascii=False)
+            t = time.time()
+            c.execute("""INSERT INTO retours (message, discussion, modele, appareil, note, correction, conversation, cree, modifie)
+                         VALUES (?,?,?,?,?,?,?,?,?)
+                         ON CONFLICT(message) DO UPDATE SET note=excluded.note, correction=excluded.correction,
+                         conversation=excluded.conversation, modifie=excluded.modifie""",
+                      (message, m["discussion"], d.get("modele"), d.get("appareil"), int(note or 0), correction, conversation, t, t))
+        return self.retour_message(message)
+
+    def retour_message(self, message):
+        return self._decoder_retour(self._un("SELECT * FROM retours WHERE message=?", (message,)))
+
+    def retours(self, modele=None):
+        sql, args = "SELECT * FROM retours", ()
+        if modele:
+            sql, args = sql + " WHERE modele=?", (modele,)
+        return [self._decoder_retour(r) for r in self._tous(sql + " ORDER BY modifie DESC", args)]
+
+    def supprimer_retour(self, id_):
+        with self._c() as c:
+            c.execute("DELETE FROM retours WHERE id=?", (id_,))
+
+    @staticmethod
+    def _decoder_retour(r):
+        if r:
+            r["conversation"] = json.loads(r["conversation"])
+        return r
 
     def supprimer_message(self, id_):
         with self._c() as c:

@@ -4,4 +4,8 @@ Logos des moteurs d'inférence (identification seulement ; marques de leurs prop
 - mlx.png : avatar de l'organisation GitHub ml-explore (MLX)
 - sglang.png : avatar de l'organisation GitHub sgl-project (SGLang)
 - prima.png : icône recadrée de figures/prima-logo.png, dépôt OpenCPIL/prima.cpp, licence MIT
-Les moteurs sans logo publié (mistral.rs, distributed-llama, Strata, Basalt, Splash, OMLX) ont un monogramme.
+- dllama.png : lama du visuel cover.png, dépôt b4rtaz/distributed-llama (.github/cover.png), licence MIT
+- omlx.svg : icon-rounded-light.svg, dépôt jundot/omlx, licence Apache-2.0
+- microsoft.svg (BitNet, de Microsoft) : @lobehub/icons-static-svg 1.107.0, licence MIT
+- mistralrs.svg : tuile faite d'après les couleurs de la bannière de EricLBuehler/mistral.rs (res/banner-light.png), le projet ne publie pas d'icône
+Les moteurs sans logo publié trouvé (Strata, Basalt, Splash) gardent un monogramme.

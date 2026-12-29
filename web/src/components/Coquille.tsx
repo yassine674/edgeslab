@@ -1,11 +1,11 @@
 import { Guide } from "./Guide";
-import { FenetreConnexions, MarqueConnexion, ouvrirConnexion, useConnexions } from "./Connexions";
+import { FenetreConnexions, grouperParMachine, libelleMoteur, MarqueConnexion, ouvrirConnexion, useConnexions } from "./Connexions";
 import { IconePleine } from "./IconesPleines";
 import { BarreOnglets, ouvrir, suivreVolets, useOngletActif } from "./Onglets";
 // Coquille d'EdgesLab dans le moule de Cherry Studio (AGPL-3.0) : leur barre latérale (src/renderer/components/Sidebar)
 // et leur zone de contenu arrondie (src/renderer/components/layout/AppShell.tsx), remplies avec nos pages et nos edges.
 import { IconeGroupe } from "./IconeEdge";
-import { Gauge, House, MessagesSquare, MonitorSmartphone, Package, Plus, Settings2 } from "lucide-react";
+import { Gauge, GraduationCap, House, MessagesSquare, MonitorSmartphone, Package, Plus, Settings2 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@cherrystudio/ui/components/primitives/button";
 import { Sidebar } from "../cherry/Sidebar/Sidebar";
@@ -24,6 +24,7 @@ const PAGES = [
   { chemin: "/modeles", nom: "Modèles", icone: Package },
   { chemin: "/appareils", nom: "Appareils", icone: MonitorSmartphone },
   { chemin: "/benchmark", nom: "Benchmark", icone: Gauge },
+  { chemin: "/entrainer", nom: "Entraîner", icone: GraduationCap },
 ] as const;
 const CLE_LARGEUR = "edgeslab.sidebar.largeur";
 
@@ -166,15 +167,16 @@ function CoquillePleine({ children }: { children: ReactNode }) {
       isActive: false,
       onOpen: () => ouvrir(`/discuter?appareil=groupe:${g.id}`),
     })),
-    ...connexions.filter((c) => c.actif).map((c, i) => ({
-      key: `connexion:${c.id}`,
-      label: c.nom,
+    // une machine API une seule fois (le PC sert souvent plusieurs moteurs : Ollama, llama.cpp, llama.cpp Vulkan)
+    ...grouperParMachine(connexions.filter((c) => c.actif)).map((g, i) => ({
+      key: `machine:${g.cle}`,
+      label: g.nom,
       sectionTitle: i === 0 ? "API" : undefined,
-      description: `${c.infos.moteur} · ${c.infos.modeles.length - c.masques.length} ${t("modèles")}`,
-      statusLabel: c.infos.moteur,
-      renderIcon: () => <span className="inline-flex size-5 items-center justify-center"><MarqueConnexion genre={c.genre} /></span>,
+      description: g.connexions.length > 1 ? `${g.connexions.length} ${t("moteurs")}` : libelleMoteur(g.connexions[0]),
+      statusLabel: g.connexions.map(libelleMoteur).join(" · "),
+      renderIcon: () => <span className="inline-flex size-5 items-center justify-center"><MarqueConnexion genre={g.connexions[0].genre} /></span>,
       isActive: false,
-      onOpen: () => ouvrirConnexion(c.id),
+      onOpen: () => ouvrirConnexion(g.connexions[0].id),
     })),
   ];
 

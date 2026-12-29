@@ -533,6 +533,29 @@ export function useConnexions() {
   return l;
 }
 export const nomConnexion = (cs: Connexion[], appareil: string) => cs.find((c) => `cnx:${c.id}` === appareil);
+// Plusieurs connexions peuvent viser la même machine (le PC avec Ollama, llama.cpp et llama.cpp Vulkan) : on les
+// regroupe par hôte pour n'afficher la machine qu'une fois, le moteur se choisissant ensuite.
+const LOCAUX = new Set(["127.0.0.1", "localhost", "::1", "[::1]", "host.docker.internal"]);
+export function machineConnexion(c: Connexion): { cle: string; nom: string; cePc: boolean } {
+  let hote = c.infos?.hote ?? "";
+  try { hote = new URL(c.url).hostname || hote; } catch { /* adresse illisible : on garde l'hôte connu */ }
+  const cePc = LOCAUX.has(hote) || !!(c.infos as any)?.gere;
+  return { cle: cePc ? "pc" : hote || c.id, nom: cePc ? (langueActuelle() === "en" ? "This PC" : "Ce PC") : (c.infos?.nom_machine?.split(".")[0] || hote || c.nom), cePc };
+}
+// « llama.cpp Vulkan », « Ollama »… : le moteur et, s'il n'est pas sur processeur, son accélération (sans la parenthèse)
+export function libelleMoteur(c: Connexion): string {
+  const acc = String(c.infos?.acceleration ?? "").replace(/\s*\(.*\)$/, "");
+  return [c.infos?.moteur ?? c.nom, acc && !/processeur|cpu/i.test(acc) ? acc : ""].filter(Boolean).join(" ");
+}
+export function grouperParMachine(cs: Connexion[]) {
+  const m = new Map<string, { cle: string; nom: string; cePc: boolean; connexions: Connexion[] }>();
+  for (const c of cs) {
+    const k = machineConnexion(c);
+    if (!m.has(k.cle)) m.set(k.cle, { ...k, connexions: [] });
+    m.get(k.cle)!.connexions.push(c);
+  }
+  return [...m.values()];
+}
 
 // ---------- Servir EdgesLab : le PC comme point d'accès /v1, et l'analyse des requêtes reçues ----------
 

@@ -5,7 +5,7 @@ import { langueActuelle } from "../i18n";
 import { lien, nomModele } from "../outils";
 import { ChevronRight, KeyRound, Network, X } from "lucide-react";
 import { LogoActivite, LogoAppareil, LogoGroupe, LogoPC } from "./Logos";
-import { ouvrirConnexion, useConnexions } from "./Connexions";
+import { grouperParMachine, libelleMoteur, ouvrirConnexion, useConnexions } from "./Connexions";
 import { Tuile } from "../pages/Accueil";
 
 const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
@@ -134,11 +134,12 @@ export function TableauAppareils({ liste, taches: _taches }: { liste: Appareil[]
           })}
           <Tuile href="/appareils?groupe=nouveau" logo={<LogoActivite type="ajouter" taille={56} className="logo-appareil" />} nom={fr("Créer", "Create")} detail="" />
         </Rayon>
-        <Rayon titre={fr("Machines API", "API machines")} nombre={connexions.length}>
-          {connexions.map((c) => (
-            <Tuile key={c.id} href="#" auClic={() => ouvrirConnexion(c.id)} logo={<LogoPC />} nom={c.nom}
-              detail={`${c.infos?.moteur ?? "API"} · ${c.infos?.modeles?.length ?? 0} ${fr("modèles", "models")}`} point={c.actif ? "ok" : "hors"} pale={!c.actif} />
-          ))}
+        <Rayon titre={fr("Machines API", "API machines")} nombre={grouperParMachine(connexions).length}>
+          {grouperParMachine(connexions).map((g) => {
+            const actif = g.connexions.some((c) => c.actif);
+            return <Tuile key={g.cle} href="#" auClic={() => ouvrirConnexion(g.connexions[0].id)} logo={<LogoPC />} nom={g.nom}
+              detail={g.connexions.length > 1 ? `${g.connexions.length} ${fr("moteurs", "engines")}` : libelleMoteur(g.connexions[0])} point={actif ? "ok" : "hors"} pale={!actif} />;
+          })}
           <Tuile href="#" auClic={() => ouvrirConnexion("ajouter")} logo={<LogoActivite type="ajouter" taille={56} className="logo-appareil" />} nom={fr("Ajouter", "Add")} detail="" />
         </Rayon>
       </div>

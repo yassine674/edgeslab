@@ -1,6 +1,6 @@
 // Onglets en haut de la fenêtre, dans le moule de Cherry Studio (AppShellTabBar.tsx) :
 // chaque page ouverte reste en onglet, la navigation à l'intérieur d'une page met à jour son onglet.
-import { PanelLeftClose, FlaskConical, Gauge, House, MessagesSquare, MonitorSmartphone, Package, Plus, Settings2, X } from "lucide-react";
+import { PanelLeftClose, FlaskConical, Gauge, GraduationCap, House, MessagesSquare, MonitorSmartphone, Package, Plus, Settings2, X } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useEtat } from "../api";
 import { t } from "../i18n";
@@ -16,6 +16,7 @@ const SECTIONS: Record<string, { nom: string; icone: typeof House }> = {
   modeles: { nom: "Modèles", icone: Package },
   appareils: { nom: "Appareils", icone: MonitorSmartphone },
   benchmark: { nom: "Benchmark", icone: Gauge },
+  entrainer: { nom: "Entraîner", icone: GraduationCap },
   tests: { nom: "Tests", icone: FlaskConical },
   parametres: { nom: "Paramètres", icone: Settings2 },
 };

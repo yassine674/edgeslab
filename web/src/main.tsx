@@ -14,6 +14,7 @@ import { Parametres } from "./pages/Parametres";
 import { Discussion } from "./pages/Discussion";
 import { Modeles } from "./pages/Modeles";
 import { Benchmark } from "./pages/Benchmark";
+import { Entrainer } from "./pages/Entrainer";
 import { Tests } from "./pages/Tests";
 
 // les composants repris de Cherry Studio lisent le mode sombre dans la classe « dark » de <html>
@@ -47,6 +48,8 @@ function Page() {
       return <Tests />;
     case "benchmark":
       return <Benchmark />;
+    case "entrainer":
+      return <Entrainer />;
     case "resultats":
       return <Rediriger vers="/benchmark/resultats" />;
     case "parametres":

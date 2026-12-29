@@ -15,6 +15,7 @@ const EN: Record<string, string> = {
   "Régler": "Tune",
   "Disponible": "Available",
   Benchmark: "Benchmark",
+  "Entraîner": "Train",
   "Tableau de bord": "Dashboard",
   "Exécuter un modèle": "Run a model",
   "Ajouter un appareil": "Add a device",

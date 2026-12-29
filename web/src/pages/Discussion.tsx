@@ -1,8 +1,8 @@
 import { LogoAppareil, LogoMoteur } from "../components/Logos";
-import { MarqueConnexion, nomConnexion, ouvrirConnexion, useConnexions, type Connexion } from "../components/Connexions";
+import { grouperParMachine, libelleMoteur, machineConnexion, MarqueConnexion, nomConnexion, ouvrirConnexion, useConnexions, type Connexion } from "../components/Connexions";
 import { LogoDepot } from "../components/LogoDepot";
 import { ouvrirOnglet } from "../components/Onglets";
-import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, Trash2, WandSparkles, X, Zap, Download, SquareArrowOutUpRight, SlidersHorizontal } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Copy, FileText, Layers, MessageCircleDashed, PanelRightClose, PanelRightOpen, Plus, Ellipsis, Pencil, RefreshCw, Search, Shuffle, Sparkles, Square, SquarePen, ThumbsDown, ThumbsUp, Trash2, WandSparkles, X, Zap, Download, SquareArrowOutUpRight, SlidersHorizontal } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -165,6 +165,9 @@ export function useMenu() {
 export function MenuModeles({ modeles, valeur, onChange, compat, reseau = [], petit = false }: { modeles: any[]; valeur: string; onChange: (v: string) => void; compat: Record<string, any> | null; edge?: string; reseau?: any[]; petit?: boolean }) {
   const { ouvert, setOuvert, ref, place } = useMenu();
   const [filtre, setFiltre] = useState("");
+  const cnxs = useConnexions();
+  // « Ce PC · Ollama » plutôt que le nom de la connexion : la machine une fois, le moteur ensuite
+  const source = (m: any) => { const c = cnxs.find((x) => x.id === m.connexion); return c ? `${machineConnexion(c).nom} · ${libelleMoteur(c)}` : m.connexion_nom; };
   // modèles servis par une connexion (moteur joint par son adresse) : valeur « cnx:<connexion>|<modèle> »
   const cleReseau = (m: any) => `cnx:${m.connexion}|${m.id}`;
   const reseauChoisi = reseau.find((m) => cleReseau(m) === valeur);
@@ -214,7 +217,7 @@ export function MenuModeles({ modeles, valeur, onChange, compat, reseau = [], pe
                 <LogoDepot depot={m.id} editeur={m.editeur ?? undefined} taille={26} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px] font-medium">{m.nom}{m.quant && <span className="ml-1.5 text-[12px] font-normal text-muted-foreground">{m.quant}</span>}</span>
-                  <span className="block truncate text-[11.5px] text-muted-foreground">{m.connexion_nom}{m.taille ? ` · ${octets(m.taille)}` : ""}</span>
+                  <span className="block truncate text-[11.5px] text-muted-foreground">{source(m)}{m.taille ? ` · ${octets(m.taille)}` : ""}</span>
                 </span>
                 <span className="w-4 shrink-0">{cleReseau(m) === valeur && <Check size={15} />}</span>
               </button>))}</>}
@@ -267,7 +270,7 @@ export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, co
     <div ref={ref} className="relative">
       <button type="button" aria-haspopup="listbox" aria-expanded={ouvert} onClick={() => setOuvert(!ouvert)} className="flex h-8 items-center gap-1.5 rounded-full px-2.5 text-[13px] hover:bg-accent">
         {cnx ? <MarqueConnexion genre={cnx.genre} /> : groupe ? <IconeGroupe taille={16} className="text-foreground-secondary" /> : a ? <LogoAppareil famille={a.fiche?.famille} taille={20} /> : <IconeEdge taille={16} className="text-foreground-secondary" />}
-        <span>{cnx?.nom ?? groupe?.nom ?? a?.nom ?? fr("Choisir un appareil", "Pick a device")}</span>
+        <span>{cnx ? `${machineConnexion(cnx).nom} · ${libelleMoteur(cnx)}` : groupe?.nom ?? a?.nom ?? fr("Choisir un appareil", "Pick a device")}</span>
         {!cnx && <span className={`size-1.5 rounded-full ${enLigne ? "bg-green-500" : "bg-foreground-tertiary/50"}`} />}
         <ChevronDown size={14} className="text-muted-foreground" />
       </button>
@@ -286,17 +289,39 @@ export function MenuAppareils({ appareils, groupes, valeur, onChange, modele, co
           {groupes.map((g) => ligne(`groupe:${g.id}`, <IconeGroupe taille={16} />, g.nom, `${g.membres.length} edges · ${fr("Auto, découpage ou load balancing", "Auto, split or load balancing")}`, true, (g.membres_detail ?? []).some((m: any) => m.en_ligne) || g.membres.some((id: string) => appareils.find((x) => x.id === id)?.en_ligne)))}
           {connexions.length > 0 && <div className="mx-2 my-1 h-px bg-border" />}
           {connexions.length > 0 && <div className="px-2.5 pt-1 pb-1 text-[11.5px] text-muted-foreground">API</div>}
-          {connexions.map((c) => (
-            <button key={c.id} type="button" role="option" aria-selected={valeur === `cnx:${c.id}`} onClick={() => { onChange(`cnx:${c.id}`); setOuvert(false); }}
-              className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left ${valeur === `cnx:${c.id}` ? "bg-accent" : "hover:bg-accent/60"}`}>
-              <MarqueConnexion genre={c.genre} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-[13.5px]">{c.nom}</span>
-                <span className="block truncate text-[11.5px] text-muted-foreground">{c.infos.moteur} · {c.infos.modeles.length - c.masques.length} {fr("modèles", "models")}</span>
-              </span>
-              <span className="w-4 shrink-0">{valeur === `cnx:${c.id}` && <Check size={15} />}</span>
-            </button>
-          ))}
+          {grouperParMachine(connexions).map((g) => {
+            // une machine, une ligne ; le clic prend le moteur le plus rapide mesuré (ou garde celui déjà choisi)
+            const choisie = g.connexions.find((c) => valeur === `cnx:${c.id}`);
+            const rapide = [...g.connexions].sort((x, y) => (y.ecriture ?? 0) - (x.ecriture ?? 0))[0];
+            const cible = choisie ?? rapide;
+            const nbModeles = new Set(g.connexions.flatMap((c) => c.infos.modeles.filter((m) => !c.masques.includes(m.id)).map((m) => m.nom))).size;
+            return (
+              <div key={g.cle}>
+                <button type="button" role="option" aria-selected={!!choisie} onClick={() => { onChange(`cnx:${cible.id}`); setOuvert(false); }}
+                  className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left ${choisie ? "bg-accent" : "hover:bg-accent/60"}`}>
+                  <MarqueConnexion genre={g.connexions[0].genre} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[13.5px]">{g.nom}</span>
+                    <span className="block truncate text-[11.5px] text-muted-foreground">
+                      {g.connexions.length > 1 ? `${g.connexions.length} ${fr("moteurs", "engines")} · ` : `${libelleMoteur(g.connexions[0])} · `}{nbModeles} {fr("modèles", "models")}
+                    </span>
+                  </span>
+                  <span className="w-4 shrink-0">{choisie && <Check size={15} />}</span>
+                </button>
+                {g.connexions.length > 1 && (
+                  <div className="flex flex-wrap gap-1 pt-0.5 pb-1.5 pl-[46px] pr-2">
+                    {g.connexions.map((c) => (
+                      <button key={c.id} type="button" title={c.nom} onClick={() => { onChange(`cnx:${c.id}`); setOuvert(false); }}
+                        className={`flex h-6 items-center gap-1.5 rounded-full border-[0.5px] pl-1 pr-2 text-[11.5px] ${valeur === `cnx:${c.id}` ? "border-foreground/30 bg-accent text-foreground" : "border-border text-muted-foreground hover:bg-accent/60"}`}>
+                        <LogoMoteur moteur={c.infos.moteur} taille={16} />
+                        {libelleMoteur(c)}{c.ecriture ? <span className="tabular-nums">· {nombre(c.ecriture, 0)} t/s</span> : null}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </div>
@@ -327,6 +352,7 @@ function NouvelleDiscussion() {
   const [groupes, setGroupes] = useState<any[]>([]);
   const [reseau, setReseau] = useState<any[]>([]);
   useEffect(() => { api<any[]>("/api/connexions/modeles").then(setReseau, () => {}); }, []);
+  const cnxsN = useConnexions();
   const cnx = modele.startsWith("cnx:") ? { connexion: modele.slice(4).split("|")[0], id: modele.slice(4).split("|").slice(1).join("|") } : null;
   // choisir une connexion comme appareil prend son premier modèle ; choisir un modèle du réseau prend sa connexion
   const choisirAppareil = (v: string) => {
@@ -499,7 +525,7 @@ function NouvelleDiscussion() {
                       <div className="mb-3.5"><LogoDepot depot={cnx.id} editeur={m?.editeur ?? undefined} taille={56} /></div>
                       <h1 className="text-[26px] font-semibold">{m?.nom ?? cnx.id}</h1>
                       <div className="mt-2 mb-7 flex items-center gap-2 text-[13px] text-muted-foreground">
-                        <MarqueConnexion genre={m?.genre} />API · {m?.connexion_nom}{m?.quant ? ` · ${m.quant}` : ""}{m?.taille ? ` · ${octets(m.taille)}` : ""}
+                        <MarqueConnexion genre={m?.genre} />API · {(() => { const c = cnxsN.find((x) => x.id === m?.connexion); return c ? `${machineConnexion(c).nom} · ${libelleMoteur(c)}` : m?.connexion_nom; })()}{m?.quant ? ` · ${m.quant}` : ""}{m?.taille ? ` · ${octets(m.taille)}` : ""}
                       </div>
                     </>
                   );
@@ -1060,7 +1086,14 @@ function Message({ m, appareil, modele, format, derniere, relancer, editeur }: {
   const idEdge = m.mesures?.appareil?.id ?? appareil;
   const nomEdge = useEtat((e) => (idEdge ? e.appareils[idEdge]?.nom : undefined));
   const [copie, setCopie] = useState(false);
+  // note de la réponse (pouce, correction) : données pour spécialiser le modèle (page Entraîner)
+  const [retour, setRetour] = useState<{ note: number; correction: string | null } | null>(m.retour ?? null);
+  const [corrige, setCorrige] = useState<string | null>(null);
   const fr = (a: string, b: string) => (langueActuelle() === "fr" ? a : b);
+  const noter = (note: number, correction = retour?.correction ?? null) =>
+    api<{ retour: any }>(`/api/messages/${m.id}/retour`, { methode: "PUT", corps: { note, correction } })
+      .then((r) => setRetour(r.retour ? { note: r.retour.note, correction: r.retour.correction } : null),
+        (e) => toast(String(e.message ?? e)));
   if (m.role === "user")
     return <div className="max-w-[85%] self-end whitespace-pre-wrap rounded-3xl bg-muted/50 px-5 py-2.5 text-[15px]">{m.contenu}</div>;
   const x = m.mesures ?? {};
@@ -1106,6 +1139,27 @@ function Message({ m, appareil, modele, format, derniere, relancer, editeur }: {
               : fr(`Décodage spéculatif : ${nombre(x.speculatif.avec, 1)} t/s contre ${nombre(x.speculatif.sans, 1)} sans brouillon (×${nombre(x.speculatif.avec / x.speculatif.sans, 2)}${x.speculatif.source === "estimation" ? ", vitesse sans brouillon estimée" : ""}).`, `Speculative decoding: ${nombre(x.speculatif.avec, 1)} t/s vs ${nombre(x.speculatif.sans, 1)} without draft (×${nombre(x.speculatif.avec / x.speculatif.sans, 2)}).`)}
           </p>
         )}
+        {corrige !== null ? (
+          <div className="grid max-w-[720px] gap-2 rounded-xl border-[0.5px] border-border p-3">
+            <div className="text-[12.5px] text-muted-foreground">{fr("La bonne réponse (elle servira d'exemple pour entraîner le modèle) :", "The right answer (used as a training example):")}</div>
+            <textarea autoFocus value={corrige} onChange={(e) => setCorrige(e.target.value)} rows={Math.min(12, Math.max(3, corrige.split("\n").length + 1))}
+              className="w-full resize-y rounded-lg border-[0.5px] border-border bg-transparent px-3 py-2 text-[14px] outline-none focus:border-foreground/30" />
+            <div className="flex justify-end gap-2">
+              <button className="h-8 rounded-lg px-3 text-[13px] text-muted-foreground hover:bg-accent" onClick={() => setCorrige(null)}>{fr("Annuler", "Cancel")}</button>
+              <button className="h-8 rounded-lg bg-foreground px-3 text-[13px] text-background disabled:opacity-40" disabled={!corrige.trim() || corrige.trim() === m.contenu.trim()}
+                onClick={() => noter(retour?.note === 1 ? 0 : (retour?.note ?? 0), corrige).then(() => setCorrige(null))}>{fr("Enregistrer la correction", "Save correction")}</button>
+            </div>
+          </div>
+        ) : retour?.correction ? (
+          <div className="grid max-w-[720px] gap-1 border-l-2 border-foreground/20 pl-3">
+            <div className="flex items-center gap-2 text-[12px] text-muted-foreground">
+              {fr("Votre correction", "Your correction")}
+              <button className="underline-offset-2 hover:underline" onClick={() => setCorrige(retour.correction)}>{fr("modifier", "edit")}</button>
+              <button className="underline-offset-2 hover:underline" onClick={() => noter(retour.note, null)}>{fr("retirer", "remove")}</button>
+            </div>
+            <div className="markdown text-[14px]"><Markdown remarkPlugins={[remarkGfm]}>{retour.correction}</Markdown></div>
+          </div>
+        ) : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <div className="-ml-1.5 flex items-center">
             {m.contenu && (
@@ -1115,6 +1169,23 @@ function Message({ m, appareil, modele, format, derniere, relancer, editeur }: {
               </button>
             )}
             {derniere && <button className={action} title={fr("Régénérer", "Regenerate")} onClick={relancer}><RefreshCw size={15} /></button>}
+            {typeof m.id === "number" && m.contenu && (
+              <>
+                <button className={`${action} ${retour?.note === 1 ? "text-foreground" : ""}`} aria-pressed={retour?.note === 1}
+                  title={fr("Bonne réponse : la garder pour l'entraînement", "Good answer: keep it for training")}
+                  onClick={() => noter(retour?.note === 1 ? 0 : 1)}>
+                  <ThumbsUp size={15} fill={retour?.note === 1 ? "currentColor" : "none"} />
+                </button>
+                <button className={`${action} ${retour?.note === -1 ? "text-foreground" : ""}`} aria-pressed={retour?.note === -1}
+                  title={fr("Mauvaise réponse", "Bad answer")}
+                  onClick={() => { const n = retour?.note === -1 ? 0 : -1; noter(n); if (n === -1 && !retour?.correction) setCorrige(m.contenu); }}>
+                  <ThumbsDown size={15} fill={retour?.note === -1 ? "currentColor" : "none"} />
+                </button>
+                <button className={action} title={fr("Écrire la bonne réponse", "Write the right answer")} onClick={() => setCorrige(retour?.correction ?? m.contenu)}>
+                  <Pencil size={14} />
+                </button>
+              </>
+            )}
             {x.ecriture_tokens_s != null && cible && !String(cible).startsWith("cnx:") && !x.diagnostic?.length && (
               <button className="ml-1 flex h-7 items-center gap-1.5 rounded-md px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground" onClick={() => setDepannage(true)}>
                 <WandSparkles size={14} /> {fr("Optimiser", "Optimize")}

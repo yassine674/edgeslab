@@ -34,6 +34,13 @@ const ICONES: Record<string, { trait: string[]; rect?: [number, number, number, 
     trait: ["m12 14 4-4", "M3.34 19a10 10 0 1 1 17.32 0"],
     teintes: [["M3.34 19a10 10 0 1 1 17.32 0z", -0.3]],
   },
+  "/entrainer": {
+    trait: ["M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z", "M22 10v6", "M6 12.5V16a6 3 0 0 0 12 0v-3.5"],
+    teintes: [
+      ["M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z", 0.34],
+      ["M6 12.5V16a6 3 0 0 0 12 0v-3.5l-5.17 2.32a2 2 0 0 1-1.66 0z", 0.16],
+    ],
+  },
 };
 
 export function IconePleine({ chemin, taille }: { chemin: string; taille: number }) {
